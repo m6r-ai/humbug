@@ -765,6 +765,7 @@ def get_arabic_strings() -> LanguageStrings:
         mission_lead_waiting="بانتظار ردّك",
         mission_reply="ردّ",
         mission_composer_reply="اكتب ردّك لقائد المهمة… ({key} للإرسال)",
+        mission_composer_suggestion="جرّب: {0}  (اضغط Tab لاستخدامه)",
         mission_task_progress="التقدّم",
         mission_task_evidence="الدليل",
         mission_task_worked_by="يعمل عليها {0}",
@@ -786,6 +787,7 @@ def get_arabic_strings() -> LanguageStrings:
         mission_milestone_planning="التالي: التخطيط لما تبقى من الهدف",
         mission_milestone_checks="التالي: إنجاح فحوص الإنجاز",
         mission_milestone_follow_up="التالي: التخطيط لطلبك الجديد",
+        mission_glance_asked="طلبك",
         mission_glance_now="الآن",
         mission_glance_progress="التقدّم",
         mission_glance_blocked_step="خطوة متوقفة: {0}",
@@ -1043,16 +1045,19 @@ def get_arabic_strings() -> LanguageStrings:
         mission_search="البحث في المهام",
         mission_search_none="لا توجد مهام مطابقة",
         mission_report_save_word="حفظ كمستند Word…",
+        mission_report_save_pdf="حفظ كملف PDF…",
         mission_report_copy_image="نسخ كصورة",
         mission_report_files="في هذا التقرير:",
         mission_report_open_file="فتح {0}",
         mission_report_save_word_title="حفظ التقرير كمستند Word",
         mission_report_word_filter="مستندات Word (*.docx)",
+        mission_report_save_pdf_title="حفظ التقرير كملف PDF",
+        mission_report_pdf_filter="مستندات PDF (*.pdf)",
         mission_report_save_failed="تعذّر حفظ التقرير: {0}",
         mission_files_title="الملفات المعدَّلة",
         mission_files_hint=(
-            "التعديلات التي أُجريت بأدوات Humbug كما سجلها سجل التعديلات. قد يغيّر أمر شُغِّل في "
-            "الطرفية ملفات دون أن تُدرج هنا."
+            "التعديلات التي أُجريت في هذه الجولة من المهمة، منذ آخر طلب عمل منك، بأدوات Humbug كما سجلها "
+            "سجل التعديلات. قد يغيّر أمر شُغِّل في الطرفية ملفات دون أن تُدرج هنا."
         ),
         mission_files_undo_all="تراجع عن الكل",
         mission_files_created="أُنشئ {0}",
@@ -1074,6 +1079,8 @@ def get_arabic_strings() -> LanguageStrings:
             "لإصلاحه، حتى 3 مرات."
         ),
         mission_checks_title="فحوص الإنجاز",
+        mission_checks_run_again="أعد التشغيل",
+        mission_checks_run_again_tip="اطلب من القائد تشغيل كل فحوص الإنجاز مجددًا الآن",
         mission_checks_hint="يشغّل القائد كل فحص ويفيد بما رآه. الأوامر التي يشغّلها ما زالت تحتاج إلى موافقتك.",
         mission_checks_count="نجح {0} من {1}",
         mission_check_passed="نجح",
@@ -1083,6 +1090,7 @@ def get_arabic_strings() -> LanguageStrings:
             "ظلت فحوص الإنجاز تفشل بعد {0} محاولات، فتوقف مركز المهام عن إعادة القائد. اطّلع على "
             "النتائج، ثم أرسل توجيهًا أو اضغط «تابع» لمنحه {0} محاولات أخرى."
         ),
+        mission_activity_checks_requested="طُلب من القائد تشغيل فحوص الإنجاز ({0}) مجددًا",
         mission_activity_checks_passed="نجحت جميع فحوص الإنجاز ({0})",
         mission_activity_checks_failed="فحوص الإنجاز غير الناجحة: {0}",
         mission_activity_files_undone="تراجعت عن التغييرات في {0} ملفات",
@@ -1098,8 +1106,9 @@ def get_arabic_strings() -> LanguageStrings:
         mission_file_changed_since="تغيّر منذ ذلك",
         mission_files_undo_title="التراجع عن التعديلات",
         mission_files_undo_confirm="هل تريد إعادة {0} كما كان قبل أن تعدّله هذه المهمة؟",
-        mission_files_undo_all_confirm="هل تريد إعادة كل ملف عدّلته هذه المهمة كما كان من قبل؟",
+        mission_files_undo_all_confirm="هل تريد إعادة كل ملف مدرج هنا كما كان قبل هذه الجولة؟",
         mission_files_undo_failed="تعذّر التراجع عن بعض التعديلات:\n{0}",
+        mission_tokens_round="{0} في هذه الجولة",
         mission_tokens="{0} رمز",
         mission_tokens_detail="الإدخال {0} · الإخراج {1}. تُحسب أثناء متابعة Humbug للمهمة",
         mission_working_for="تعمل منذ {0}",
@@ -1164,6 +1173,8 @@ def get_arabic_strings() -> LanguageStrings:
         ),
         mission_report_stats="الخطوات المكتملة: {0} من {1}  ·  الوكلاء في الفريق: {2}",
         mission_follow_up="اطرح سؤال متابعة",
+        mission_next_steps="ما الخطوة التالية؟",
+        mission_next_step_tooltip="اطلب من القائد تنفيذ هذا بعد ذلك",
         mission_activity_reversible_approved="تمت الموافقة على {0} — مُسجَّل في السجل",
         mission_activity_everything_approved="تمت الموافقة على {0} — الموافقة التلقائية مضبوطة على كل شيء",
         mission_activity_user_message="أنت، إلى {0}: «{1}»",

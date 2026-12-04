@@ -188,6 +188,12 @@ class MissionPhase:
         finished_at: When the plan was moved to history, as an ISO timestamp
         request: What the user asked for that started the plan, or "" if it is not known
         report: The lead's final report on the plan, or "" if there was none
+        tokens: Tokens the mission used in the round, or 0 for a round from before they were kept
+        files_created: Files the round created
+        files_changed: Files the round changed
+        files_deleted: Files the round deleted
+        lines_added: Lines the round added, where they could be counted
+        lines_removed: Lines the round removed, where they could be counted
     """
     title: str
     summary: str
@@ -195,6 +201,12 @@ class MissionPhase:
     finished_at: str
     request: str = ""
     report: str = ""
+    tokens: int = 0
+    files_created: int = 0
+    files_changed: int = 0
+    files_deleted: int = 0
+    lines_added: int = 0
+    lines_removed: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Return the phase as a JSON-safe dictionary."""
@@ -205,6 +217,12 @@ class MissionPhase:
             "finishedAt": self.finished_at,
             "request": self.request,
             "report": self.report,
+            "tokens": self.tokens,
+            "filesCreated": self.files_created,
+            "filesChanged": self.files_changed,
+            "filesDeleted": self.files_deleted,
+            "linesAdded": self.lines_added,
+            "linesRemoved": self.lines_removed,
         }
 
     @classmethod
@@ -225,6 +243,12 @@ class MissionPhase:
             finished_at=str(data.get("finishedAt", "")),
             request=str(data.get("request", "")),
             report=str(data.get("report", "")),
+            tokens=_count(data.get("tokens")),
+            files_created=_count(data.get("filesCreated")),
+            files_changed=_count(data.get("filesChanged")),
+            files_deleted=_count(data.get("filesDeleted")),
+            lines_added=_count(data.get("linesAdded")),
+            lines_removed=_count(data.get("linesRemoved")),
         )
 
 
@@ -264,7 +288,13 @@ class Mission:
     `conversation_ids` identifies every conversation that has taken part, lead
     and helpers, which is how the change journal's records of the mission's file
     changes are found; `journal_from` is the journal's first record that can be
-    the mission's, or 0 for a record from before it was kept; and `undone_paths`
+    the mission's, or 0 for a record from before it was kept; `round_journal_from` is
+    the first record of the current round of work, which is what Mission Control lists
+    the file changes of, or 0 while the first round runs; `follow_up_journal_from` is
+    the first record after the user followed up a finished plan, which becomes the
+    round's start if the lead answers with new work, or 0 when they have not;
+    `round_tokens_from` and `follow_up_tokens_from` are the tokens used before the
+    current round and before that follow-up, in the same way; and `undone_paths`
     are the files whose changes the user undid from Mission Control.  `archived`
     is set when the user has put the mission away, out of the mission switcher.
     `done_checks` are the checks the user asked to be passed before the mission
@@ -277,7 +307,10 @@ class Mission:
     `reviewed_skipped` are the plan as the lead last knew it, kept from the user's
     first change until the lead is told, so that what changed can be told and the
     lead's unchanged plan is not taken as a new one; both are empty when the lead
-    knows the plan as it is.
+    knows the plan as it is.  `working_helpers` are the delegated conversations, by
+    session id, that started a turn and have not finished it, so a lead resumed after
+    Humbug closed can be told which of them never reported.  `next_steps` are what the lead suggests the user could ask for
+    next once the goal is met, each a request in the user's words, or none when it suggested none.
     """
     mission_id: str
     objective: str
@@ -309,6 +342,10 @@ class Mission:
     token_budget: int = 0
     conversation_ids: list[str] = field(default_factory=list)
     journal_from: int = 0
+    round_journal_from: int = 0
+    follow_up_journal_from: int = 0
+    round_tokens_from: int = 0
+    follow_up_tokens_from: int = 0
     undone_paths: list[str] = field(default_factory=list)
     archived: bool = False
     done_checks: list[str] = field(default_factory=list)
@@ -317,6 +354,8 @@ class Mission:
     skipped_tasks: list[str] = field(default_factory=list)
     reviewed_order: list[str] = field(default_factory=list)
     reviewed_skipped: list[str] = field(default_factory=list)
+    next_steps: list[str] = field(default_factory=list)
+    working_helpers: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the mission as a JSON-safe dictionary."""
@@ -352,6 +391,10 @@ class Mission:
             "tokenBudget": self.token_budget,
             "conversationIds": list(self.conversation_ids),
             "journalFrom": self.journal_from,
+            "roundJournalFrom": self.round_journal_from,
+            "followUpJournalFrom": self.follow_up_journal_from,
+            "roundTokensFrom": self.round_tokens_from,
+            "followUpTokensFrom": self.follow_up_tokens_from,
             "undonePaths": list(self.undone_paths),
             "archived": self.archived,
             "doneChecks": list(self.done_checks),
@@ -360,6 +403,8 @@ class Mission:
             "skippedTasks": list(self.skipped_tasks),
             "reviewedOrder": list(self.reviewed_order),
             "reviewedSkipped": list(self.reviewed_skipped),
+            "nextSteps": list(self.next_steps),
+            "workingHelpers": list(self.working_helpers),
         }
 
     @classmethod
@@ -417,6 +462,10 @@ class Mission:
             token_budget=_count(data.get("tokenBudget")),
             conversation_ids=_texts(data.get("conversationIds")),
             journal_from=_count(data.get("journalFrom")),
+            round_journal_from=_count(data.get("roundJournalFrom")),
+            follow_up_journal_from=_count(data.get("followUpJournalFrom")),
+            round_tokens_from=_count(data.get("roundTokensFrom")),
+            follow_up_tokens_from=_count(data.get("followUpTokensFrom")),
             undone_paths=_texts(data.get("undonePaths")),
             archived=bool(data.get("archived", False)),
             done_checks=_texts(data.get("doneChecks")),
@@ -427,6 +476,8 @@ class Mission:
             skipped_tasks=_texts(data.get("skippedTasks")),
             reviewed_order=_texts(data.get("reviewedOrder")),
             reviewed_skipped=_texts(data.get("reviewedSkipped")),
+            next_steps=_texts(data.get("nextSteps")),
+            working_helpers=_texts(data.get("workingHelpers")),
         )
         if "celebrated" not in data:
             # A record from before completions were remembered: one already finished has been seen finished.
@@ -437,6 +488,10 @@ class Mission:
     def tokens_used(self) -> int:
         """Return how many tokens the mission's conversations have used, as far as Mission Control has seen."""
         return self.input_tokens + self.output_tokens
+
+    def round_tokens_used(self) -> int:
+        """Return how many tokens the mission has used in its current round of work."""
+        return max(0, self.tokens_used() - self.round_tokens_from)
 
     def over_budget(self) -> bool:
         """Return True when the mission has a token limit and has used all of it."""

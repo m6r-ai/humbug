@@ -400,6 +400,10 @@ class ConversationWidget(QWidget):
         if transcript_parent is not None:
             self._ai_conversation.get_conversation_history().set_parent(transcript_parent)
 
+        # A conversation this tab loads, rather than one already running, takes up where it was left.
+        if ai_transcript_conversation is None:
+            self._ai_conversation.restore_saved_state(conversation_history)
+
         self._is_delegated_conversation = os.path.basename(self._ai_conversation.path()).startswith("dAI-")
 
         # Any active tool approval

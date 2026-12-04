@@ -30,7 +30,7 @@ from mission.mission_audit import MissionConversationAuditor
 from mission.mission_tool_label import tool_call_target
 from mission.mission_error import MissionError
 from mission.mission_plan_parser import parse_mission_plan, strip_mission_plan
-from mission.mission_prompt import build_lead_prompt
+from mission.mission_prompt import build_lead_prompt, build_round_note
 from mission.mission_approvals import MissionApprovals, MissionApprovalsHost
 from mission.mission_reviewer import MissionApprovalReviewer
 from mission.mission_snapshot import (
@@ -85,16 +85,23 @@ _MAX_DIFF_LINES = 400
 # Runs of unchanged lines between changes no longer than this are shown rather than folded away.
 _MAX_UNFOLDED_GAP = 3
 
+_NEXT_STEPS_REMINDER = (
+    "When you report \"goal_met\": true, add to the plan block a `next_steps` list of two to four short requests, "
+    "in the user's words, for what they could sensibly ask for next."
+)
+
 _CONTINUE_MESSAGE = (
     "Continue the mission: work on the next unfinished task. Make reasonable assumptions for details "
     "you can decide yourself, note them in the task's progress, and report the updated plan. Only stop "
-    "and mark a task blocked if you truly need a decision or information that only the user can give."
+    "and mark a task blocked if you truly need a decision or information that only the user can give. "
+    + _NEXT_STEPS_REMINDER
 )
 
 _CONTINUE_TO_GOAL_MESSAGE = (
     "Every task in your plan is done, but you have not reported the user's goal as met. If the whole request "
     "is now achieved, check it and report the plan once more with \"goal_met\": true and a short summary. "
-    "Otherwise plan the next part of the work as a new mission-plan block and carry on with it."
+    "Otherwise plan the next part of the work as a new mission-plan block and carry on with it. "
+    + _NEXT_STEPS_REMINDER
 )
 
 _CHECKS_FAILED_MESSAGE = (
@@ -106,6 +113,12 @@ _CHECKS_FAILED_MESSAGE = (
 _CHECKS_GUIDANCE_NOTE = (
     "(Mission Control: the user's done checks have not all passed yet. Use the message above to get them passing, "
     "then run every check again and report the plan with the `checks` list.)"
+)
+
+_RUN_CHECKS_MESSAGE = (
+    "The user asks you to run every done check again now, because something may have changed since you last ran "
+    "them. Run each one as before, then report the plan once more with the `checks` list. If any check fails, fix "
+    "the work and run all the checks again, and keep `\"goal_met\"` false until every check passes."
 )
 
 _PLAN_APPROVED_MESSAGE = (
@@ -143,6 +156,12 @@ _RESUME_WITHOUT_PLAN_MESSAGE = (
     "task, report a mission-plan block first and work through it; if it only needs an answer, give the answer."
 )
 
+_HELPERS_CUT_OFF_NOTE = (
+    "\n\nThese delegated conversations were still working when Humbug closed and did not report back: {0}. "
+    "Use the delegate tool's message operation to ask each where it got to, which resumes it, or check its work "
+    "yourself."
+)
+
 _RESUME_MESSAGE = (
     "Humbug was closed while this mission was in progress, so the work stopped part way. Review the "
     "conversation so far and check what was actually completed: an action may not have finished, and a "
@@ -159,7 +178,7 @@ _NOTE_START = "\n\n(Mission Control:"
 _FOLLOW_UP_NOTE = (
     "(Mission Control: the previous plan is finished. If the message above asks for more work, report a new "
     "mission-plan block for it and the finished plan will move to this mission's history. If it is a question or "
-    "a remark, just answer it, without a plan block.)"
+    "a remark, just answer it, without a plan block. " + _NEXT_STEPS_REMINDER + ")"
 )
 
 # The statuses in which a mission is at work, and so is said to have been working for a time.
@@ -425,7 +444,7 @@ class MissionService:
         # The messages whose tokens have been counted for their mission, so none is counted twice.
         self._counted_messages: dict[str, deque[str]] = {}
         # Each mission's file changes as last read from the journal, with what they were read at.
-        self._file_changes: dict[str, tuple[tuple[int, int], list[MissionFileChange], dict[str, list[JournalEntry]]]] = {}
+        self._file_changes: dict[str, tuple[tuple[int, int, int], list[MissionFileChange], dict[str, list[JournalEntry]]]] = {}
         self._auditors: dict[str, MissionConversationAuditor] = {}
         self._approvals = MissionApprovals(
             mindspace,
@@ -650,6 +669,9 @@ class MissionService:
         """Return a mission's finished plan as a phase of its history."""
         # Records from before requests were kept only know the objective, which started the first plan.
         request = mission.request or (mission.objective if not mission.history else "")
+        changes = self._read_file_changes(mission)[0] if mission.conversation_ids else []
+        # A follow-up the lead has taken up started the next round, so what came after it is not this round's.
+        tokens_to = mission.follow_up_tokens_from or mission.tokens_used()
         return MissionPhase(
             title=mission.title,
             summary=mission.summary,
@@ -657,6 +679,12 @@ class MissionService:
             finished_at=finished_at,
             request=request,
             report=report,
+            tokens=max(0, tokens_to - mission.round_tokens_from),
+            files_created=sum(1 for change in changes if change.kind == MissionFileChangeKind.CREATED),
+            files_changed=sum(1 for change in changes if change.kind == MissionFileChangeKind.MODIFIED),
+            files_deleted=sum(1 for change in changes if change.kind == MissionFileChangeKind.DELETED),
+            lines_added=sum(change.lines_added or 0 for change in changes),
+            lines_removed=sum(change.lines_removed or 0 for change in changes),
         )
 
     def _conversation(self, mission: Mission) -> list[MissionExchange]:
@@ -681,7 +709,8 @@ class MissionService:
 
                     continue
 
-                head, note, _rest = message.content.rpartition(_NOTE_START)
+                # What the user wrote comes before the first of Mission Control's notes.
+                head, note, _rest = message.content.partition(_NOTE_START)
                 text = (head if note else message.content).strip()
                 if text:
                     entries.append(MissionExchange(MissionSpeaker.USER, text, message.timestamp))
@@ -857,12 +886,8 @@ class MissionService:
         if auto_approve == AutoApproveLevel.ALL:
             self._approvals.log_everything_confirmed(mission)
 
-        model_name = (
-            AIConversationSettings.get_display_name(conversation_settings.model, conversation_settings.provider)
-            if conversation_settings.model else ""
-        )
         await transcript.submit_message(
-            MISSION_REQUESTER, build_lead_prompt(objective, model_name, review_plan, mission.done_checks),
+            MISSION_REQUESTER, build_lead_prompt(objective, self._model_name(mission), review_plan, mission.done_checks),
             self._add_attachments(transcript, attachments)
         )
         self._notify()
@@ -908,6 +933,7 @@ class MissionService:
 
         mission.stopped = False
         self._set_active(mission, True)
+        fresh_context = False
         if mission.plan_finished() and mission.goal_met and not mission.checks_passed():
             # The work is reported done but a check fails: the message is about getting it to pass.
             text = f"{text}\n\n{_CHECKS_GUIDANCE_NOTE}"
@@ -917,10 +943,23 @@ class MissionService:
             # plan stays current until a new plan arrives; the report on it is kept for then.
             if not mission.follow_up:
                 mission.report = self._latest_lead_message(mission)[0]
+                mission.follow_up_journal_from = self._mindspace.file_journal().newest_sequence() + 1
+                mission.follow_up_tokens_from = mission.tokens_used()
 
             mission.follow_up = user_text
+            # A suggestion the user has taken is no longer one to offer.
+            if user_text in mission.next_steps:
+                mission.next_steps.remove(user_text)
+
             self._save(mission)
-            text = f"{text}\n\n{_FOLLOW_UP_NOTE}"
+            # A new round starts the lead's context afresh, carrying what the earlier rounds did, so
+            # its conversation is not sent in full, ever larger, on every turn of a long mission.
+            rounds = [*mission.history, self._finished_phase(mission, mission.report, "")]
+            text = (
+                f"{text}\n\n{build_round_note(mission.objective, rounds, self._model_name(mission), mission.done_checks)}"
+                f"\n\n{_FOLLOW_UP_NOTE}"
+            )
+            fresh_context = True
 
         if mission.plan_edited() and not self._awaiting_plan_approval(mission):
             text = f"{text}\n\n{_PLAN_CHANGED_NOTE.format(self._take_plan_changes(mission))}"
@@ -941,8 +980,18 @@ class MissionService:
             f"Human sent guidance to mission '{mission.title}'",
             context=self._mindspace.conversation_log_context(tracked.conversation)
         )
-        await tracked.transcript.submit_message(None, text, self._add_attachments(tracked.transcript, attachments))
+        await tracked.transcript.submit_message(
+            None, text, self._add_attachments(tracked.transcript, attachments), fresh_context=fresh_context
+        )
         self._notify()
+
+    def _model_name(self, mission: Mission) -> str:
+        """Return the display name of the AI model a mission's lead runs on, or "" if it is not known."""
+        settings = self.lead_settings(mission.mission_id)
+        if settings is None or not settings.model:
+            return ""
+
+        return AIConversationSettings.get_display_name(settings.model, settings.provider)
 
     def _add_attachments(
         self,
@@ -1228,21 +1277,20 @@ class MissionService:
 
     def runs_in_background(self, info: ContextInfo, requester_id: str) -> bool:
         """
-        Return True if a conversation being opened works for an autonomous mission.
+        Return True if a tab being opened is work for an autonomous mission.
 
-        Such a conversation is delegated by the mission's lead or one of its
-        helpers, and should open without taking the user's focus, because the
-        user follows the mission in Mission Control.
+        Such a tab is opened by the mission's lead or one of its helpers: a
+        conversation it delegates to, or a terminal, editor or other tab it opens
+        to do its work.  It should open without taking the user's focus or a
+        column of its own, because the user follows the mission in Mission Control.
 
         Args:
             info: The context being opened
-            requester_id: Context that asked for it to be opened, or ""
+            requester_id: Context that asked for it to be opened, the conversation ID
+                of a conversation with no tab that did, or ""
         """
-        if info.context_type != "conversation":
-            return False
-
-        mission_id = self._members.get(requester_id) if requester_id else None
-        if mission_id is None:
+        mission_id = self._mission_of_requester(requester_id)
+        if mission_id is None and info.context_type == "conversation":
             transcript = self._transcript_for(info.context_id)
             parent = transcript.get_conversation_history().parent() if transcript is not None else None
             if parent is None:
@@ -1260,6 +1308,27 @@ class MissionService:
 
         mission = self._missions.get(mission_id) if mission_id is not None else None
         return mission is not None and mission.mode == MissionMode.AUTONOMOUS
+
+    def _mission_of_requester(self, requester_id: str) -> str | None:
+        """
+        Return the mission whose conversation asked for a tab to be opened, if any.
+
+        Args:
+            requester_id: Context that asked, the conversation ID of a conversation with no
+                tab that asked, or ""
+        """
+        if not requester_id:
+            return None
+
+        mission_id = self._members.get(requester_id)
+        if mission_id is not None:
+            return mission_id
+
+        for context_id, tracked in self._tracked.items():
+            if tracked.conversation.conversation_id() == requester_id:
+                return self._members.get(context_id)
+
+        return None
 
     def show_beside(self, context_id: str, beside_id: str) -> None:
         """
@@ -1486,6 +1555,11 @@ class MissionService:
             _RESUME_MESSAGE if mission.tasks and not mission.plan_finished() and not mission.follow_up
             else _RESUME_WITHOUT_PLAN_MESSAGE
         )
+        if mission.working_helpers:
+            message += _HELPERS_CUT_OFF_NOTE.format(", ".join(mission.working_helpers))
+            mission.working_helpers = []
+            self._save(mission)
+
         await tracked.transcript.submit_message(MISSION_REQUESTER, message)
         self._notify()
 
@@ -1595,6 +1669,47 @@ class MissionService:
             if mission_id in self._scheduled_continues:
                 self._set_active(mission, True)
 
+        self._notify()
+
+    async def run_checks_again(self, mission_id: str, requester_id: str = "") -> None:
+        """
+        Ask a mission's lead to run the user's done checks again, as after the user changed something themselves.
+
+        The mission is set working again; a check that now fails is fixed as any failing check is.
+
+        Args:
+            mission_id: The mission
+            requester_id: Context asking, used to place the lead conversation if it has to be opened
+
+        Raises:
+            MissionError: If there is no such mission, it has no done checks, or its lead is unavailable
+        """
+        mission = self._missions.get(mission_id)
+        if mission is None or not mission.done_checks:
+            raise MissionError("This mission has no done checks to run")
+
+        tracked = self._lead_for(mission)
+        if tracked is None and mission.mode == MissionMode.CLASSIC:
+            self.open_lead(mission_id, requester_id)
+            self._sync()
+            tracked = self._lead_for(mission)
+
+        if tracked is None:
+            raise MissionError("The mission's lead conversation could not be opened")
+
+        mission.stopped = False
+        mission.check_rounds = 0
+        self._save(mission)
+        self._set_active(mission, True)
+        self._cancel_continue(mission_id)
+        self._stuck.pop(mission_id, None)
+        self._record(MissionActivityKind.CHECKS_REQUESTED, mission.title, str(len(mission.done_checks)), mission_id)
+        self._mindspace.add_interaction(
+            MindspaceLogLevel.INFO,
+            f"Human asked mission '{mission.title}' to run its done checks again",
+            context=self._mindspace.conversation_log_context(tracked.conversation)
+        )
+        await tracked.transcript.submit_message(MISSION_REQUESTER, _RUN_CHECKS_MESSAGE)
         self._notify()
 
     def carry_on(self, mission_id: str) -> None:
@@ -1846,8 +1961,31 @@ class MissionService:
             mission = self._missions.get(mission_id)
             if mission is not None:
                 self._set_active(mission, True)
+                self._note_helper_working(mission, tracked, True)
 
         self._notify()
+
+    def _note_helper_working(self, mission: Mission, tracked: _TrackedConversation, working: bool) -> None:
+        """
+        Keep with the mission which of its helpers are part way through a turn.
+
+        A turn cut short by Humbug closing never finishes, so the helper stays listed, and the
+        lead is told about it when the mission is resumed.
+        """
+        if self._is_lead(mission, tracked):
+            return
+
+        session = self._mindspace.get_mindspace_relative_path(tracked.transcript.path()) or tracked.transcript.path()
+        if working == (session in mission.working_helpers):
+            return
+
+        if working:
+            mission.working_helpers.append(session)
+
+        else:
+            mission.working_helpers.remove(session)
+
+        self._save(mission)
 
     def handle_turn_finished(self, tracked: _TrackedConversation, failed: bool) -> None:
         """Record that a conversation finished a turn, successfully or not."""
@@ -1869,15 +2007,19 @@ class MissionService:
                 kind = MissionActivityKind.ERROR if failed else MissionActivityKind.TURN_FINISHED
                 self._record(kind, self._title_for(tracked.context_id), "", mission_id)
 
+            if mission is not None:
+                # A helper that failed has told its parent so; only one cut off part way has not.
+                self._note_helper_working(mission, tracked, False)
+
             if not failed and mission is not None and self._is_lead(mission, tracked):
                 # The AI service answered, so a later failure starts its automatic retries afresh.
                 self._recovery_attempts.pop(mission_id, None)
                 self._consider_continuing(mission)
 
-                # Unless it is about to carry on, the mission is now waiting for the user.  A failed
-                # turn leaves the mission marked active: that is also what happens when Humbug closes
-                # mid-turn, so the mission can be resumed later.
-                if mission_id not in self._scheduled_continues:
+                # Unless it is about to carry on, or its helpers are still at work and will wake it, the
+                # mission is now waiting for the user.  A failed turn leaves the mission marked active:
+                # that is also what happens when Humbug closes mid-turn, so the mission can be resumed later.
+                if mission_id not in self._scheduled_continues and not self._members_working(mission):
                     self._set_active(mission, False)
 
         self._notify()
@@ -1915,8 +2057,18 @@ class MissionService:
         if lead is None:
             return False
 
-        return not any(
-            tracked.state in (
+        return not self._members_working(mission)
+
+    def _members_working(self, mission: Mission) -> bool:
+        """
+        Return True if any of a mission's conversations is working or waiting for approval.
+
+        A lead that has ended its turn while helpers it delegated to in the background are
+        still at work is waiting for them: their reports wake it, so it is not asked to
+        continue, and the mission is still working.
+        """
+        return any(
+            tracked.current_state() in (
                 MissionAgentState.THINKING, MissionAgentState.WORKING, MissionAgentState.WAITING_FOR_APPROVAL
             )
             for tracked in self._tracked.values()
@@ -2154,7 +2306,10 @@ class MissionService:
 
     def file_changes(self, mission_id: str) -> list[MissionFileChange]:
         """
-        Return the files a mission's conversations changed, as the change journal recorded them, newest first.
+        Return the files a mission's conversations changed in its current round of work, newest first.
+
+        A round starts with the mission and again each time a follow-up or the next part of the goal
+        starts new work; earlier rounds' changes are not listed.
 
         Only changes made through Humbug's own tools are recorded, so a change a command run
         in the terminal made is not listed.  A file the mission wrote but left with the same
@@ -2170,16 +2325,17 @@ class MissionService:
         return self._read_file_changes(mission)[0]
 
     def _read_file_changes(self, mission: Mission) -> tuple[list[MissionFileChange], dict[str, list[JournalEntry]]]:
-        """Read a mission's file changes from the journal, unless nothing has been recorded since the last read."""
+        """Read a mission's file changes in its current round from the journal, unless nothing has changed since the last read."""
         journal = self._mindspace.file_journal()
         newest = journal.newest_sequence()
-        key = (newest, len(mission.conversation_ids) + len(mission.undone_paths))
+        start = max(mission.journal_from, mission.round_journal_from)
+        key = (newest, start, len(mission.conversation_ids) + len(mission.undone_paths))
         cached = self._file_changes.get(mission.mission_id)
         if cached is not None and cached[0] == key:
             return cached[1], cached[2]
 
-        if mission.journal_from:
-            entries = journal.entries_from(mission.journal_from, max(0, newest - mission.journal_from + 1))
+        if start:
+            entries = journal.entries_from(start, max(0, newest - start + 1))
 
         else:
             entries = journal.entries_since(datetime.fromisoformat(mission.created_at))
@@ -2232,7 +2388,7 @@ class MissionService:
             ))
 
         changes.sort(key=lambda change: change.changed_at, reverse=True)
-        key = (newest, len(mission.conversation_ids) + len(mission.undone_paths))
+        key = (newest, start, len(mission.conversation_ids) + len(mission.undone_paths))
         self._file_changes[mission.mission_id] = (key, changes, mine)
         return changes, mine
 
@@ -2392,7 +2548,7 @@ class MissionService:
 
         Args:
             mission_id: The mission
-            path: The one file to put back, or None for every file the mission changed
+            path: The one file to put back, or None for every file the mission changed in its current round
 
         Returns:
             What could not be undone, one line for each file
@@ -2577,7 +2733,7 @@ class MissionService:
         if info.context_type != "conversation":
             return
 
-        mission_id = self._members.get(requester_id) if requester_id else None
+        mission_id = self._mission_of_requester(requester_id)
         if mission_id is not None and info.context_id not in self._members:
             self._members[info.context_id] = mission_id
             self._record(MissionActivityKind.AGENT_JOINED, info.title, "", mission_id)
@@ -2768,15 +2924,16 @@ class MissionService:
         title = mission.title if mission.title_locked else _fit_title(plan.title or mission.title, _MAX_CHOSEN_TITLE_LENGTH)
         summary = plan.summary or mission.summary
         checks = plan.checks if plan.checks is not None else mission.check_results
-        if (
-            new_tasks == old_tasks and title == mission.title and summary == mission.summary
-            and plan.goal_met == mission.goal_met and checks == mission.check_results
+        next_steps = plan.next_steps if plan.next_steps is not None else mission.next_steps
+        if (new_tasks, title, summary, plan.goal_met, checks, next_steps) == (
+            old_tasks, mission.title, mission.summary, mission.goal_met, mission.check_results, mission.next_steps
         ):
             return
 
         mission.tasks = plan.tasks
         mission.goal_met = plan.goal_met
         mission.check_results = list(checks)
+        mission.next_steps = list(next_steps)
         mission.title = title
         mission.summary = summary
         if announce and mission.done_checks and mission.goal_met and mission.plan_finished():
@@ -2810,12 +2967,20 @@ class MissionService:
             return
 
         mission.history.append(self._finished_phase(mission, report, datetime.now(timezone.utc).isoformat()))
+        # The new round's file changes start where the user asked for it, or here when the lead went on by itself.
+        mission.round_journal_from = (
+            mission.follow_up_journal_from or self._mindspace.file_journal().newest_sequence() + 1
+        )
+        mission.follow_up_journal_from = 0
+        mission.round_tokens_from = mission.follow_up_tokens_from or mission.tokens_used()
+        mission.follow_up_tokens_from = 0
         mission.tasks = []
         mission.stopped_tasks = []
         mission.follow_up = ""
         mission.report = ""
         mission.check_results = []
         mission.check_rounds = 0
+        mission.next_steps = []
         mission.skipped_tasks = []
         mission.reviewed_order = []
         self._continues_without_progress.pop(mission.mission_id, None)
@@ -3248,14 +3413,7 @@ class MissionService:
         # A request being reviewed or approved automatically leaves its conversation waiting for
         # approval, and a continue about to be sent leaves the lead idle for a moment: the mission is
         # still working through both, so neither may make it look finished or waiting for the user.
-        busy = mission.mission_id in self._scheduled_continues or any(
-            tracked.current_state() in (
-                MissionAgentState.THINKING, MissionAgentState.WORKING, MissionAgentState.WAITING_FOR_APPROVAL
-            )
-            for tracked in self._tracked.values()
-            if self._members.get(tracked.context_id) == mission.mission_id
-        )
-        if busy:
+        if mission.mission_id in self._scheduled_continues or self._members_working(mission):
             return self._working_status(mission)
 
         # A turn the user's pause cut short is not a failure: once continued, the lead is picking it up.

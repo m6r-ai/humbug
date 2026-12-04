@@ -26,6 +26,8 @@ class AIConversationHistory:
         attachments: dict[str, dict] | None = None,
         conversation_uuid: str = "",
         forked_from: dict | None = None,
+        context_start: str = "",
+        pending_messages: list[AIMessage] | None = None,
     ) -> None:
         """Initialize conversation history with optional metadata."""
         self._messages: list[AIMessage] = messages if messages is not None else []
@@ -38,6 +40,8 @@ class AIConversationHistory:
         self._cache_totals = {"cache_write_total": 0, "cache_read_total": 0}
         self._on_usage_changed: Callable[[], None] | None = None
         self._loading = False
+        self._context_start = context_start
+        self._pending_messages: list[AIMessage] = list(pending_messages or [])
 
     def version(self) -> str:
         """Get the transcript version."""
@@ -111,6 +115,59 @@ class AIConversationHistory:
         """
         return dict(self._attachments)
 
+    def context_start(self) -> str:
+        """
+        Return the message the AI's context starts at, or "" when it is sent the whole history.
+
+        Everything before that message stays in the history, to be read and shown, but is not
+        sent to the AI.
+        """
+        return self._context_start
+
+    def set_context_start(self, message_id: str) -> None:
+        """
+        Start the AI's context at a message, or at the beginning again with "".
+
+        Args:
+            message_id: The message the AI's context starts at
+        """
+        self._context_start = message_id
+
+    def request_view(self) -> "AIConversationHistory":
+        """
+        Return the history as the AI is to be sent it: from the context start on.
+
+        The view shares this history's attachments.  It is this history itself when no context
+        start is set, or when the message it names is no longer in the history.
+        """
+        index = next(
+            (i for i, message in enumerate(self._messages) if message.id == self._context_start), None
+        ) if self._context_start else None
+        if not index:
+            return self
+
+        return AIConversationHistory(
+            messages=self._messages[index:],
+            version=self._version,
+            parent=self._parent,
+            attachments=self._attachments,
+            conversation_uuid=self._conversation_uuid,
+            forked_from=self._forked_from,
+        )
+
+    def pending_messages(self) -> list[AIMessage]:
+        """Return the messages waiting to be read by the AI, oldest first."""
+        return list(self._pending_messages)
+
+    def set_pending_messages(self, messages: list[AIMessage]) -> None:
+        """
+        Record the messages waiting to be read by the AI, so they are kept with the history.
+
+        Args:
+            messages: The waiting messages, oldest first
+        """
+        self._pending_messages = list(messages)
+
     def set_parent(self, parent: AIConversationParent) -> None:
         """
         Set the parent delegation reference.
@@ -145,6 +202,8 @@ class AIConversationHistory:
         """Clear the conversation history."""
         self._messages.clear()
         self._attachments.clear()
+        self._context_start = ""
+        self._pending_messages = []
         self._last_response_tokens = {"input": 0, "output": 0, "input_total": 0, "output_total": 0}
         self._cache_totals = {"cache_write_total": 0, "cache_read_total": 0}
 

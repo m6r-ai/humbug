@@ -672,6 +672,7 @@ class LanguageStrings:
     mission_lead_waiting: str
     mission_reply: str
     mission_composer_reply: str
+    mission_composer_suggestion: str
     mission_task_progress: str
     mission_task_evidence: str
     mission_task_worked_by: str
@@ -693,6 +694,7 @@ class LanguageStrings:
     mission_milestone_planning: str
     mission_milestone_checks: str
     mission_milestone_follow_up: str
+    mission_glance_asked: str
     mission_glance_now: str
     mission_glance_progress: str
     mission_glance_blocked_step: str
@@ -890,11 +892,14 @@ class LanguageStrings:
     mission_search: str
     mission_search_none: str
     mission_report_save_word: str
+    mission_report_save_pdf: str
     mission_report_copy_image: str
     mission_report_files: str
     mission_report_open_file: str
     mission_report_save_word_title: str
     mission_report_word_filter: str
+    mission_report_save_pdf_title: str
+    mission_report_pdf_filter: str
     mission_report_save_failed: str
     mission_files_title: str
     mission_files_hint: str
@@ -915,12 +920,15 @@ class LanguageStrings:
     mission_checks_placeholder: str
     mission_checks_explain: str
     mission_checks_title: str
+    mission_checks_run_again: str
+    mission_checks_run_again_tip: str
     mission_checks_hint: str
     mission_checks_count: str
     mission_check_passed: str
     mission_check_failed: str
     mission_check_pending: str
     mission_stuck_checks: str
+    mission_activity_checks_requested: str
     mission_activity_checks_passed: str
     mission_activity_checks_failed: str
     mission_activity_files_undone: str
@@ -938,6 +946,7 @@ class LanguageStrings:
     mission_files_undo_confirm: str
     mission_files_undo_all_confirm: str
     mission_files_undo_failed: str
+    mission_tokens_round: str
     mission_tokens: str
     mission_tokens_detail: str
     mission_working_for: str
@@ -990,6 +999,8 @@ class LanguageStrings:
     mission_recovery_notice: str
     mission_report_stats: str
     mission_follow_up: str
+    mission_next_steps: str
+    mission_next_step_tooltip: str
     mission_activity_reversible_approved: str
     mission_activity_everything_approved: str
     mission_activity_user_message: str

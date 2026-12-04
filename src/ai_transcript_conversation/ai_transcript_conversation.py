@@ -102,6 +102,10 @@ class AITranscriptConversation:
         self._conversation.register_callback(
             AIConversationEvent.MESSAGE_COMPLETED, self._on_persist_event
         )
+        # A message that has to wait to be read is kept at once, so closing Humbug does not lose it.
+        self._conversation.register_callback(
+            AIConversationEvent.MESSAGE_ADDED_AND_COMPLETED, self._on_message_added
+        )
 
     def _unregister_persistence_callbacks(self) -> None:
         """Unregister persistence callbacks."""
@@ -114,10 +118,18 @@ class AITranscriptConversation:
         self._conversation.unregister_callback(
             AIConversationEvent.MESSAGE_COMPLETED, self._on_persist_event
         )
+        self._conversation.unregister_callback(
+            AIConversationEvent.MESSAGE_ADDED_AND_COMPLETED, self._on_message_added
+        )
 
     async def _on_persist_event(self, *_args: Any, **_kwargs: Any) -> None:
         """Persist the transcript after any event that modifies history."""
         self.write_transcript()
+
+    async def _on_message_added(self, *_args: Any) -> None:
+        """Persist the transcript when a message has been queued to be read, and only then."""
+        if self._conversation.has_queued_messages():
+            self.write_transcript()
 
     async def _on_persist_on_error(
         self, _retries_exhausted: bool, _message: AIMessage
@@ -168,6 +180,15 @@ class AITranscriptConversation:
             history: Full conversation history to restore
         """
         self._conversation.load_history(history)
+
+    def restore_saved_state(self, history: AIConversationHistory) -> None:
+        """
+        Take up where a saved history left off: where the AI's context starts, and the messages it had not read.
+
+        Args:
+            history: The history as it was read from the transcript
+        """
+        self._conversation.restore_saved_state(history)
 
     def truncate_to_message(self, message_id: str) -> str | None:
         """
@@ -262,7 +283,8 @@ class AITranscriptConversation:
         self,
         requester: str | None,
         user_message: str,
-        attachment_guids: list[str] | None = None
+        attachment_guids: list[str] | None = None,
+        fresh_context: bool = False
     ) -> None:
         """
         Submit a user message to the conversation.
@@ -271,9 +293,10 @@ class AITranscriptConversation:
             requester: Name of the user submitting the message (or None)
             user_message: The user message to submit
             attachment_guids: Optional list of attachment GUIDs
+            fresh_context: Whether the AI's context starts afresh at this message
         """
         await self._conversation.submit_message(
-            requester, user_message, attachment_guids=attachment_guids
+            requester, user_message, attachment_guids=attachment_guids, fresh_context=fresh_context
         )
 
     def cancel_current_tasks(self, notify: bool = True) -> None:
@@ -326,6 +349,7 @@ class AITranscriptConversation:
         Clean up the transcript conversation.
 
         Unregisters persistence callbacks so the inner AIConversation can be
-        garbage collected cleanly.
+        garbage collected cleanly, and marks it closed so nothing sends it more work.
         """
         self._unregister_persistence_callbacks()
+        self._conversation.close()

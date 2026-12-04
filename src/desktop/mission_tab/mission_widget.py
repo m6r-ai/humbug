@@ -1,5 +1,6 @@
 """Mission Control dashboard widget."""
 
+import math
 import dataclasses
 from functools import partial
 import os
@@ -34,6 +35,7 @@ from desktop.mission_tab.mission_display import (
     MissionStepView, MissionTone, MissionView, parse_token_count, token_count
 )
 from desktop.mission_tab.mission_diff import DiffStatBar, FileDiffPanel
+from desktop.mission_tab.mission_report import with_tables_set_apart
 from desktop.mission_tab.mission_motion import MissionMotion
 from desktop.mission_tab.mission_network import AgentNetworkView
 from desktop.mission_tab.mission_intro import MissionIntro
@@ -72,7 +74,7 @@ _COPIED_MS = 1600
 _COMPOSER_MAX_LINES = 6
 
 # The symbol beside each line of the mission at a glance.
-_GLANCE_GLYPHS = {"now": "▶", "progress": "✓"}
+_GLANCE_GLYPHS = {"asked": "✎", "now": "▶", "progress": "✓"}
 
 
 def submit_key_text() -> str:
@@ -97,32 +99,6 @@ def _scope_to_widget(stylesheet: str) -> str:
     return re.sub(r"([^{}]+?)\s*\{", scope, stylesheet)
 
 
-# The line under a table's heading row: dashes between bars, with optional colons for alignment.
-_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
-
-
-def _with_tables_set_apart(text: str) -> str:
-    """
-    Return Markdown with a blank line before any table that follows straight on from a line of text.
-
-    Leads often write a table directly under the sentence that introduces it.  Without the blank
-    line the table is not recognised, and is shown as a row of bars and dashes.
-    """
-    lines = text.split("\n")
-    result: list[str] = []
-    for index, line in enumerate(lines):
-        starts_table = (
-            "|" in line and index + 1 < len(lines) and _TABLE_RULE.match(lines[index + 1]) is not None
-            and not _TABLE_RULE.match(line)
-        )
-        if starts_table and result and result[-1].strip() and "|" not in result[-1]:
-            result.append("")
-
-        result.append(line)
-
-    return "\n".join(result)
-
-
 def _report_markdown(text: str) -> str:
     """
     Return a report's Markdown made ready to show: its tables recognised, and its headings brought
@@ -130,7 +106,7 @@ def _report_markdown(text: str) -> str:
 
     A report's own headings would otherwise be drawn larger than the mission's name above them.
     """
-    return re.sub(r"^#{1,3}(?=\s)", "####", _with_tables_set_apart(text), flags=re.MULTILINE)
+    return re.sub(r"^#{1,3}(?=\s)", "####", with_tables_set_apart(text), flags=re.MULTILINE)
 
 
 def _clear_layout(layout: QLayout) -> None:
@@ -916,13 +892,16 @@ class _ComposerEdit(QPlainTextEdit):
     The composer's text box, with the same keys as a conversation's input.
 
     Enter starts a new line and Ctrl+Enter (Cmd+Enter on macOS) sends.  The box
-    grows with its text up to a few lines and then scrolls.
+    grows with its text up to a few lines and then scrolls.  While it is empty and
+    a suggestion is offered, Tab puts the suggestion in the box rather than moving on.
     """
 
     submitted = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._suggestion = ""
+        self._placeholder = ""
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setTabChangesFocus(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -941,7 +920,47 @@ class _ComposerEdit(QPlainTextEdit):
             event.accept()
             return
 
+        if (
+            event.key() == Qt.Key.Key_Tab and event.modifiers() == Qt.KeyboardModifier.NoModifier
+            and self._suggestion and not self.toPlainText()
+        ):
+            self.setPlainText(self._suggestion)
+            self.moveCursor(QTextCursor.MoveOperation.End)
+            event.accept()
+            return
+
         super().keyPressEvent(event)
+
+    def setPlaceholderText(self, text: str) -> None:
+        """Show a hint while the box is empty, kept to one line however narrow the box is."""
+        self._placeholder = text
+        self._fit_placeholder()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Fit the hint to the new width."""
+        super().resizeEvent(event)
+        self._fit_placeholder()
+
+    def _fit_placeholder(self) -> None:
+        """Shorten the hint to the width of the box, with the whole of it as the box's tooltip when shortened."""
+        width = self.viewport().width() - 2 * round(self.document().documentMargin()) - 4
+        shown = (
+            self.fontMetrics().elidedText(self._placeholder, Qt.TextElideMode.ElideRight, width)
+            if width > 0 else self._placeholder
+        )
+        super().setPlaceholderText(shown)
+        self.setToolTip(self._placeholder if shown != self._placeholder else "")
+
+    def set_suggestion(self, suggestion: str) -> None:
+        """Offer a message that Tab puts in the box while it is empty, or none with ""."""
+        self._suggestion = suggestion
+
+    def focusNextPrevChild(self, next_child: bool) -> bool:
+        """Keep the focus here when Tab is about to take up the suggestion."""
+        if next_child and self._suggestion and not self.toPlainText():
+            return False
+
+        return super().focusNextPrevChild(next_child)
 
     def set_margin(self, margin: int) -> None:
         """Set the space around the text."""
@@ -966,6 +985,8 @@ class MissionWidget(QWidget):
     mission_selected = Signal(str)
     new_mission_requested = Signal()
     submit_requested = Signal(str)
+    next_step_selected = Signal(str)
+    checks_rerun_requested = Signal()
     attach_requested = Signal()
     settings_requested = Signal()
     switch_to_classic_requested = Signal()
@@ -991,6 +1012,7 @@ class MissionWidget(QWidget):
     file_review_requested = Signal(str, int)
     file_diff_requested = Signal(str)
     report_export_requested = Signal(str)
+    report_pdf_requested = Signal(str)
     template_delete_requested = Signal(str)
     auto_resume_toggled = Signal(bool)
     reduce_motion_toggled = Signal(bool)
@@ -1042,10 +1064,13 @@ class MissionWidget(QWidget):
         # The details below the mission at a glance are shown until the user folds them away.
         self._details_shown = True
         self._glance_shown = False
+        # Set when the user sends a message, until the page has taken them to what they asked.
+        self._reveal_request = False
         self._view: MissionView | None = None
         self._has_missions = False
         self._awaiting_reply = False
         self._plan_ready = False
+        self._suggestion = ""
         self._lead_text = ""
         self._step_filter: MissionStatTarget = MissionStatTarget.ALL_STEPS
         self._expanded_steps: set[str] = set()
@@ -1726,7 +1751,7 @@ class MissionWidget(QWidget):
         return header, controls, title, pill
 
     def _build_glance(self) -> QWidget:
-        """Create the facts shown under the mission's title: what it is doing now and how far it has got."""
+        """Create the facts shown under the mission's title: what was asked, what it is doing now and how far it has got."""
         # A frame, so the line setting the facts apart from the title is drawn.
         glance = QFrame()
         glance.setObjectName("MissionGlance")
@@ -1761,6 +1786,7 @@ class MissionWidget(QWidget):
     def _set_glance(self, glance: MissionGlanceView | None) -> None:
         """Show the mission at a glance, leaving out a fact that has nothing to say."""
         cells = (
+            ("asked", glance.asked_text, MissionTone.INFO),
             ("now", glance.now_text, glance.now_tone),
             ("progress", glance.progress_text, MissionTone.SUCCESS),
         ) if glance is not None else ()
@@ -1771,6 +1797,8 @@ class MissionWidget(QWidget):
             # The marker for what is happening now points the way the text reads.
             badge.set_badge(self._closed_arrow() if key == "now" else _GLANCE_GLYPHS[key], tone)
             value.setText(text)
+            # A long request is shortened to fit, so the whole of it is a hover away.
+            value.setToolTip(glance.asked_detail if key == "asked" and glance is not None else "")
 
     def _details(self, visible: bool) -> bool:
         """Return whether a detail card that would otherwise be visible is, given the details switch."""
@@ -2013,7 +2041,6 @@ class MissionWidget(QWidget):
 
         layout.addWidget(self._report_card)
         layout.addWidget(self._header_card)
-        layout.addWidget(self._results_card)
         layout.addWidget(self._lead_card)
         layout.addWidget(self._classic_card)
 
@@ -2119,11 +2146,19 @@ class MissionWidget(QWidget):
         # The team at work comes first, across the full width, so the user sees it working for them;
         # the plan it is carrying out follows.
         layout.addWidget(self._agents_card)
+        # Earlier rounds' results are for looking back, so they follow the team at work now.
+        layout.addWidget(self._results_card)
         layout.addWidget(self._lower_container)
 
         # The user's done checks, and what the lead found when it last ran them.
         self._checks_card, checks_layout = self._card()
         header, controls, self._checks_title, self._checks_pill = self._card_header("✓", MissionTone.SUCCESS)
+        # The user may have changed something themselves, so the checks can be run again at any time.
+        self._checks_rerun = QPushButton()
+        self._checks_rerun.setObjectName("MissionLinkButton")
+        self._checks_rerun.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._checks_rerun.clicked.connect(self.checks_rerun_requested)
+        controls.insert_widget(controls.count() - 1, self._checks_rerun)
         checks_layout.addLayout(header)
         self._checks_hint = QLabel()
         self._checks_hint.setObjectName("MissionHintText")
@@ -2388,6 +2423,21 @@ class MissionWidget(QWidget):
         column.addLayout(actions)
         layout.addWidget(self._report_header)
 
+        # What the lead suggests doing next, each a click from being asked for.
+        self._next_steps_row = QWidget()
+        next_steps = QVBoxLayout(self._next_steps_row)
+        next_steps.setContentsMargins(0, 0, 0, 0)
+        next_steps.setSpacing(6)
+        self._next_steps_label = QLabel()
+        self._next_steps_label.setObjectName("MissionReportSection")
+        next_steps.addWidget(self._next_steps_label)
+        # One suggestion to a row, wrapping, so a long one never holds the card wider than the window.
+        self._next_steps_layout = QVBoxLayout()
+        self._next_steps_layout.setSpacing(6)
+        next_steps.addLayout(self._next_steps_layout)
+        self._next_steps_row.hide()
+        layout.addWidget(self._next_steps_row)
+
         divider = QFrame()
         divider.setObjectName("MissionReportDivider")
         divider.setFixedHeight(1)
@@ -2418,8 +2468,8 @@ class MissionWidget(QWidget):
         layout.addWidget(self._report_files_row)
 
         # What lies behind the report: the steps that were done, and what happened along the way.
-        links = QHBoxLayout()
-        links.setSpacing(18)
+        # The links wrap onto more rows rather than hold the page wider than the window.
+        links = _FlowLayout(18)
         links.setContentsMargins(0, 4, 0, 0)
         self._report_steps_button = QPushButton()
         self._report_steps_button.setObjectName("MissionLinkButton")
@@ -2431,7 +2481,6 @@ class MissionWidget(QWidget):
         self._report_activity_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._report_activity_button.clicked.connect(self._toggle_report_activity)
         links.addWidget(self._report_activity_button)
-        links.addStretch(1)
         layout.addLayout(links)
         card.hide()
         return card
@@ -2441,6 +2490,7 @@ class MissionWidget(QWidget):
         strings = self._language_manager.strings()
         menu = self._style_manager.create_menu(self)
         export = menu.addAction(strings.mission_report_save_word)
+        pdf = menu.addAction(strings.mission_report_save_pdf)
         image = menu.addAction(strings.mission_report_copy_image)
         rerun = menu.addAction(strings.mission_run_again)
         menu.addSeparator()
@@ -2454,6 +2504,9 @@ class MissionWidget(QWidget):
 
         if chosen == export:
             self.report_export_requested.emit(self._report_source)
+
+        elif chosen == pdf:
+            self.report_pdf_requested.emit(self._report_source)
 
         elif chosen == image:
             self._copy_report_image()
@@ -2485,6 +2538,30 @@ class MissionWidget(QWidget):
             button.clicked.connect(lambda _checked=False, p=path: self.file_open_requested.emit(p))
             self._report_files_layout.addWidget(button)
 
+    def _set_next_steps(self, steps: list[str]) -> None:
+        """Offer each next step the lead suggests as a button that asks for it, and the first in the composer."""
+        self._suggestion = steps[0] if steps else ""
+        self._input.set_suggestion(self._suggestion)
+        self._next_steps_row.setVisible(bool(steps))
+        _clear_layout(self._next_steps_layout)
+        for step in steps:
+            row = _ClickableFrame()
+            row.setObjectName("MissionNextStep")
+            row.setCursor(Qt.CursorShape.PointingHandCursor)
+            row.setToolTip(self._language_manager.strings().mission_next_step_tooltip)
+            row.setAccessibleName(step)
+            row_layout = QHBoxLayout(row)
+            row_layout.setSpacing(10)
+            arrow = QLabel("→" if self._language_manager.left_to_right() else "←")
+            arrow.setObjectName("MissionNextStepArrow")
+            row_layout.addWidget(arrow, 0, Qt.AlignmentFlag.AlignTop)
+            text = _WrapLabel(step)
+            text.setObjectName("MissionNextStepText")
+            _ignore_width(text)
+            row_layout.addWidget(text, 1)
+            row.clicked.connect(lambda text=step: self._take_next_step(text))
+            self._next_steps_layout.addWidget(row)
+
     def _copy_report(self) -> None:
         """
         Put the report on the clipboard, and say so for a moment.
@@ -2495,7 +2572,7 @@ class MissionWidget(QWidget):
         """
         document = QTextDocument()
         document.setDefaultFont(self._report_body.font())
-        document.setMarkdown(_with_tables_set_apart(self._report_source))
+        document.setMarkdown(with_tables_set_apart(self._report_source))
         content = QMimeData()
         content.setText(self._report_source)
         content.setHtml(document.toHtml())
@@ -2609,6 +2686,7 @@ class MissionWidget(QWidget):
         """Show the final report when the mission is done, celebrating the moment it finishes."""
         completed = view.completed
         self._report_card.setVisible(completed)
+        self._set_next_steps(view.next_steps if completed else [])
         if completed:
             text = view.report_message
             self._report_source = text
@@ -2678,6 +2756,12 @@ class MissionWidget(QWidget):
                 asked.setToolTip(result.request_text)
                 asked.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
                 column.addWidget(asked)
+
+            if result.summary_text:
+                summary = QLabel(result.summary_text)
+                summary.setObjectName("MissionTimeText")
+                summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+                column.addWidget(summary)
 
             report = result.report or strings.mission_result_no_report
             if opened:
@@ -2937,6 +3021,7 @@ class MissionWidget(QWidget):
         self._report_pin_title.setText(strings.mission_report_title)
         self._report_pin_top.setText("↑  " + strings.mission_report_back_to_top)
         self._follow_up_button.setText(strings.mission_follow_up)
+        self._next_steps_label.setText(strings.mission_next_steps)
         self._update_report_copy_button()
         self._report_files_label.setText(strings.mission_report_files)
         self._report_more_button.setToolTip(strings.mission_more_actions)
@@ -2987,7 +3072,11 @@ class MissionWidget(QWidget):
         self._chat_title.setText(strings.mission_chat_title)
         self._chat_hint.setText(strings.mission_chat_hint)
         self._agents_title.setText(strings.mission_agents_title)
-        for key, caption_text in (("now", strings.mission_glance_now), ("progress", strings.mission_glance_progress)):
+        for key, caption_text in (
+            ("asked", strings.mission_glance_asked),
+            ("now", strings.mission_glance_now),
+            ("progress", strings.mission_glance_progress),
+        ):
             self._glance_cells[key][2].setText(caption_text.upper())
 
         self._working_on_pill.set_pill(strings.mission_status_running, MissionTone.ACCENT, pulsing=True)
@@ -3025,6 +3114,8 @@ class MissionWidget(QWidget):
         self._checks_explain.setText(strings.mission_checks_explain)
         self._checks_title.setText(strings.mission_checks_title)
         self._checks_hint.setText(strings.mission_checks_hint)
+        self._checks_rerun.setText(strings.mission_checks_run_again)
+        self._checks_rerun.setToolTip(strings.mission_checks_run_again_tip)
         self._paused_notice.setText(strings.mission_paused_notice)
         self._interrupted_notice.setText(strings.mission_interrupted_notice)
         self._failed_notice.setText(strings.mission_failed_notice)
@@ -3081,6 +3172,7 @@ class MissionWidget(QWidget):
             self._update_side_column()
             self._set_spinners([])
             self._set_lead_message("", "", False)
+            self._set_next_steps([])
             self._update_composer_target(None)
             self._update_report_pin()
             return
@@ -3181,6 +3273,8 @@ class MissionWidget(QWidget):
         self._set_steps(view.steps)
         self._set_agents(view.agents, view.agents_badge)
         self._set_activity(view.activity)
+        if self._reveal_request:
+            self._reveal_asked(view)
 
     def _set_checks(self, checks: list[MissionCheckView], summary: str) -> None:
         """Show the user's done checks, each with its latest result and what the lead saw."""
@@ -3421,6 +3515,20 @@ class MissionWidget(QWidget):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, t=stat.target: self._choose_step_filter(t))
             self._plan_filters_layout.addWidget(button)
+
+    def _reveal_asked(self, view: MissionView) -> None:
+        """Take the user to what they asked for once the mission shows the message they just sent."""
+        if view.glance is None or view.completed:
+            # Nothing shows the request, as in a classic mission; the page is left where it is.
+            self._reveal_request = view.completed and view.glance is not None
+            return
+
+        cell = self._glance_cells["asked"][0]
+        if not cell.isVisibleTo(self):
+            return
+
+        self._reveal_request = False
+        self.glide_to(cell)
 
     def glide_to(self, widget: QWidget) -> None:
         """Scroll the page smoothly until a widget is in view, once the layout has caught up."""
@@ -4260,6 +4368,11 @@ class MissionWidget(QWidget):
 
         # The mission being guided is the one on show, so the composer does not repeat its name.
         self._target_pill.hide()
+        if self._suggestion:
+            # The lead's first suggestion is what the user is most likely to ask next, a key away.
+            self._input.setPlaceholderText(strings.mission_composer_suggestion.format(self._suggestion))
+            return
+
         # While the plan waits for approval, a message is how the user asks for it to be changed.
         prompt = (
             strings.mission_composer_plan_change if self._plan_ready
@@ -4287,7 +4400,13 @@ class MissionWidget(QWidget):
             return
 
         self._input.clear()
+        self._reveal_request = True
         self.submit_requested.emit(text)
+
+    def _take_next_step(self, text: str) -> None:
+        """Ask for a next step the lead suggested, and take the user to it as what they asked."""
+        self._reveal_request = True
+        self.next_step_selected.emit(text)
 
     def add_attachment(self, filename: str, content: str) -> None:
         """Attach a file to the next message, and show it above the composer."""
@@ -4472,6 +4591,10 @@ class MissionWidget(QWidget):
         """Pause animation while hidden."""
         super().hideEvent(event)
         self._spinner_timer.stop()
+
+    def full_layout_width(self) -> int:
+        """Return the narrowest width at which the dashboard keeps its side panel beside the main column."""
+        return math.ceil(_SIDE_BY_SIDE_WIDTH * self._style_manager.zoom_factor())
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Reflow the layout for the available width."""
@@ -4885,6 +5008,24 @@ class MissionWidget(QWidget):
                 border: 1px solid {line};
                 border-radius: {round(14 * zoom)}px;
                 padding: {round(7 * zoom)}px {round(18 * zoom)}px;
+                font-size: {fs * 0.95:.1f}pt;
+            }}
+            QFrame#MissionNextStep {{
+                background-color: {page};
+                border: 1px solid {line};
+                border-radius: {round(10 * zoom)}px;
+            }}
+            QFrame#MissionNextStep:hover, QFrame#MissionNextStep:focus {{
+                border-color: {accent_line};
+            }}
+            QLabel#MissionNextStepText {{
+                background: transparent;
+                color: {text};
+                font-size: {fs * 0.95:.1f}pt;
+            }}
+            QLabel#MissionNextStepArrow {{
+                background: transparent;
+                color: {accent_line};
                 font-size: {fs * 0.95:.1f}pt;
             }}
             QPushButton#MissionExampleChip:hover {{

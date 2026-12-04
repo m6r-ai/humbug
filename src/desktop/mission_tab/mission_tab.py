@@ -28,7 +28,7 @@ from desktop.mission_tab.mission_display import (
     MissionPhaseView, MissionResultView, MissionRobotLook, MissionStatTarget, MissionStatView, MissionStepState,
     MissionStepView, MissionTone, MissionView, token_count
 )
-from desktop.mission_tab.mission_report import report_as_word, report_files, save_report
+from desktop.mission_tab.mission_report import report_as_pdf, report_as_word, report_files, save_report
 from desktop.mission_tab.mission_service_holder import MissionServiceHolder
 from desktop.mission_tab.mission_widget import MissionWidget
 from desktop.status_message import StatusMessage
@@ -107,6 +107,7 @@ _ACTIVITY_STYLES = {
     MissionActivityKind.FILES_UNDONE: ("↺", MissionTone.INFO),
     MissionActivityKind.CHECKS_PASSED: ("✓", MissionTone.SUCCESS),
     MissionActivityKind.CHECKS_FAILED: ("✗", MissionTone.DANGER),
+    MissionActivityKind.CHECKS_REQUESTED: ("↻", MissionTone.INFO),
     MissionActivityKind.TOKEN_LIMIT_REACHED: ("◔", MissionTone.WARNING),
     MissionActivityKind.TOKEN_LIMIT_CHANGED: ("◔", MissionTone.INFO),
     MissionActivityKind.FILE_LOCKED: ("⊘", MissionTone.WARNING),
@@ -349,6 +350,8 @@ class MissionTab(TabBase):
         self._widget.mission_selected.connect(self.mission_open_requested)
         self._widget.new_mission_requested.connect(self.new_mission_tab_requested)
         self._widget.submit_requested.connect(self._on_submit_requested)
+        self._widget.next_step_selected.connect(self._on_next_step_selected)
+        self._widget.checks_rerun_requested.connect(self._on_checks_rerun_requested)
         self._widget.attach_requested.connect(self._on_attach_requested)
         self._widget.settings_requested.connect(self._on_settings_requested)
         self._widget.switch_to_classic_requested.connect(self._on_switch_to_classic_requested)
@@ -366,6 +369,7 @@ class MissionTab(TabBase):
         self._widget.file_review_requested.connect(self._on_file_review_requested)
         self._widget.file_diff_requested.connect(self._on_file_diff_requested)
         self._widget.report_export_requested.connect(self._on_report_export_requested)
+        self._widget.report_pdf_requested.connect(self._on_report_pdf_requested)
         self._widget.resume_requested.connect(self._on_resume_requested)
         self._widget.retry_requested.connect(self._on_retry_requested)
         self._widget.auto_resume_toggled.connect(self._on_auto_resume_toggled)
@@ -601,6 +605,10 @@ class MissionTab(TabBase):
 
             return strings.mission_say_approval.format(request) if request else strings.mission_agent_waiting
 
+        if agent.state == MissionAgentState.IDLE and helpers:
+            # It ended its turn with helpers at work in the background, and their reports will wake it.
+            return strings.mission_say_waiting_helpers.format(", ".join(helpers))
+
         if agent.state == MissionAgentState.WORKING:
             if agent.tool_name.startswith("delegate_ai") and helpers:
                 # A delegation lasts until the helper reports back, so say who it is waiting for.
@@ -732,6 +740,7 @@ class MissionTab(TabBase):
             MissionActivityKind.FILES_UNDONE: strings.mission_activity_files_undone.format(entry.detail),
             MissionActivityKind.CHECKS_PASSED: strings.mission_activity_checks_passed.format(entry.detail),
             MissionActivityKind.CHECKS_FAILED: strings.mission_activity_checks_failed.format(entry.detail),
+            MissionActivityKind.CHECKS_REQUESTED: strings.mission_activity_checks_requested.format(entry.detail),
             MissionActivityKind.LOOP_DETECTED: strings.mission_activity_loop_detected.format(
                 self._tool_action(subject, entry.detail, entry.more)
             ),
@@ -957,6 +966,7 @@ class MissionTab(TabBase):
             ) + (f"  ·  {self._tokens_text(mission)}" if self._tokens_text(mission) else ""),
             results=results,
             report_message=report_message,
+            next_steps=list(mission.next_steps) if completed else [],
             conversation=conversation,
             glance=None if classic else self._glance_view(snapshot, lead_view),
             working_on_text="" if classic else self._working_on_text(snapshot),
@@ -1133,6 +1143,33 @@ class MissionTab(TabBase):
 
     def _on_report_export_requested(self, report: str) -> None:
         """Ask where to keep the selected mission's report, and save it there as a Word document."""
+        strings = self._strings()
+        self._save_report_as(
+            report, ".docx", strings.mission_report_save_word_title, strings.mission_report_word_filter, report_as_word
+        )
+
+    def _on_report_pdf_requested(self, report: str) -> None:
+        """Ask where to keep the selected mission's report, and save it there as a PDF."""
+        strings = self._strings()
+        font = self._widget.font()
+        self._save_report_as(
+            report, ".pdf", strings.mission_report_save_pdf_title, strings.mission_report_pdf_filter,
+            lambda text: report_as_pdf(text, font)
+        )
+
+    def _save_report_as(
+        self, report: str, extension: str, title: str, file_filter: str, render: Callable[[str], bytes]
+    ) -> None:
+        """
+        Ask where to keep the selected mission's report, named after the mission, and save it there.
+
+        Args:
+            report: The report, in Markdown
+            extension: The file extension the document is suggested with
+            title: The title of the dialog that asks where to save it
+            file_filter: The kinds of file the dialog offers
+            render: Turns the report into the document's content
+        """
         if self._service is None or self._selected_mission_id is None or not report:
             return
 
@@ -1140,14 +1177,13 @@ class MissionTab(TabBase):
         mission = next((m for m in self._service.missions() if m.mission_id == self._selected_mission_id), None)
         name = re.sub(r"[^\w\- ]+", "", mission.title if mission is not None else "").strip() or "Mission report"
         path, _filter = QFileDialog.getSaveFileName(
-            self, strings.mission_report_save_word_title, os.path.join(self._service.mindspace_path(), f"{name}.docx"),
-            strings.mission_report_word_filter
+            self, title, os.path.join(self._service.mindspace_path(), f"{name}{extension}"), file_filter
         )
         if not path:
             return
 
         try:
-            save_report(self._mindspace_manager.mindspace(), path, report_as_word(report))
+            save_report(self._mindspace_manager.mindspace(), path, render(report))
 
         except OSError as e:
             self._show_error(strings.mission_report_save_failed.format(str(e)))
@@ -1189,12 +1225,23 @@ class MissionTab(TabBase):
         return ""
 
     def _tokens_text(self, mission: Mission) -> str:
-        """Say how many tokens a mission has used, or return "" if none have been counted."""
+        """Say how many tokens a mission has used, and in its current round, or return "" if none have been counted."""
+        strings = self._strings()
         total = mission.tokens_used()
         if mission.token_budget:
-            return self._strings().mission_tokens_of.format(token_count(total), token_count(mission.token_budget))
+            text = strings.mission_tokens_of.format(token_count(total), token_count(mission.token_budget))
 
-        return self._strings().mission_tokens.format(token_count(total)) if total else ""
+        elif total:
+            text = strings.mission_tokens.format(token_count(total))
+
+        else:
+            return ""
+
+        # Once there are rounds to compare, what the current one has cost is worth knowing on its own.
+        if mission.history:
+            text += "  ·  " + strings.mission_tokens_round.format(token_count(mission.round_tokens_used()))
+
+        return text
 
     def _timing_text(self, snapshot: MissionSnapshot) -> str:
         """Say how long a working mission has been at it, or, when it is not working, when it was started."""
@@ -1323,7 +1370,12 @@ class MissionTab(TabBase):
         return f"{text}  ·  {planning}"
 
     def _glance_view(self, snapshot: MissionSnapshot, lead: MissionAgentView | None) -> MissionGlanceView:
-        """Sum the mission up beside its title: what it is doing now, in the lead's words, and how far it has got."""
+        """
+        Sum the mission up beside its title.
+
+        That is what the user asked for in this round, what the mission is doing now, in the
+        lead's words, and how far it has got.
+        """
         # An interrupted, paused or failed mission has a notice saying so, with what to do about it,
         # and the lead would only repeat it.
         noticed = snapshot.status in (
@@ -1345,7 +1397,11 @@ class MissionTab(TabBase):
             blocked = self._strings().mission_glance_blocked_step.format(blocked_step)
             progress = f"{progress}  ·  {blocked}" if progress else blocked
 
+        # A follow-up the lead has not yet answered with new work is the latest thing asked for.
+        asked = (mission.follow_up or mission.request or mission.objective).strip()
         return MissionGlanceView(
+            asked_text=_first_line(asked),
+            asked_detail=asked,
             now_text=now_text,
             now_tone=(
                 MissionTone.SUCCESS if snapshot.status in (MissionStatus.COMPLETED, MissionStatus.REPLIED)
@@ -1405,7 +1461,27 @@ class MissionTab(TabBase):
             heading=heading,
             request_text=strings.mission_result_asked.format(_first_line(phase.request)) if phase.request else "",
             report=phase.report,
+            summary_text=self._round_summary(phase),
         )
+
+    def _round_summary(self, phase: MissionPhase) -> str:
+        """Say what an earlier round changed and the tokens it used, or return "" if it was not counted."""
+        if not phase.tokens:
+            return ""
+
+        strings = self._strings()
+        parts = [
+            template.format(count) for template, count in (
+                (strings.mission_files_created, phase.files_created),
+                (strings.mission_files_changed, phase.files_changed),
+                (strings.mission_files_deleted, phase.files_deleted),
+            ) if count
+        ]
+        if phase.lines_added or phase.lines_removed:
+            parts.append(strings.mission_files_lines.format(phase.lines_added, phase.lines_removed))
+
+        parts.append(strings.mission_tokens.format(token_count(phase.tokens)))
+        return "  ·  ".join(parts)
 
     def _step_views(
         self,
@@ -1615,6 +1691,28 @@ class MissionTab(TabBase):
             return
 
         self._run(self._send_guidance(self._service, self._selected_mission_id, text, attachments))
+
+    def _on_next_step_selected(self, text: str) -> None:
+        """Ask the selected mission's lead for the next step the user chose from its suggestions."""
+        if self._service is None or self._selected_mission_id is None:
+            return
+
+        self._run(self._send_guidance(self._service, self._selected_mission_id, text, []))
+
+    def _on_checks_rerun_requested(self) -> None:
+        """Ask the selected mission's lead to run its done checks again."""
+        if self._service is None or self._selected_mission_id is None:
+            return
+
+        self._run(self._run_checks_again(self._service, self._selected_mission_id))
+
+    async def _run_checks_again(self, service: MissionService, mission_id: str) -> None:
+        """Ask a mission's lead to run its done checks again, saying so if it cannot be reached."""
+        try:
+            await service.run_checks_again(mission_id, requester_id=self._tab_id)
+
+        except MissionError as e:
+            self._show_error(str(e))
 
     def _on_attach_requested(self) -> None:
         """Attach a file the user chooses to the next message, as a conversation tab does."""
@@ -2147,6 +2245,13 @@ class MissionTab(TabBase):
         """Apply the current theme and zoom."""
         self._widget.apply_style()
         self._refresh()
+
+        # The minimum width follows the zoom.
+        self.preferred_width_changed.emit()
+
+    def minimum_width(self) -> int | None:
+        """Return the width at which the dashboard keeps its full layout, so other columns give way first."""
+        return self._widget.full_layout_width()
 
     def capture_view_state(self) -> dict:
         """Capture which mission is shown, for session persistence."""

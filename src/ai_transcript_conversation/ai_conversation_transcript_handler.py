@@ -244,6 +244,19 @@ class AIConversationTranscriptHandler:
                 "content": attachment_data["content"],
             }
 
+        context_start = data["metadata"].get("context_start")
+        pending = []
+        raw_pending = data.get("pending", [])
+        if not isinstance(raw_pending, list):
+            raise AIConversationTranscriptFormatError("Pending messages must be an array")
+
+        for msg in raw_pending:
+            try:
+                pending.append(AIMessage.from_transcript_dict(msg))
+
+            except ValueError as e:
+                raise AIConversationTranscriptFormatError(f"Invalid pending message format: {str(e)}") from e
+
         history = AIConversationHistory(
             messages=messages,
             version=data["metadata"]["version"],
@@ -251,6 +264,8 @@ class AIConversationTranscriptHandler:
             attachments=attachments,
             conversation_uuid=conversation_uuid,
             forked_from=forked_from,
+            context_start=context_start if isinstance(context_start, str) else "",
+            pending_messages=pending,
         )
 
         if assigned:
@@ -386,16 +401,24 @@ class AIConversationTranscriptHandler:
                 }
 
             # Create the full transcript structure
-            data = {
-                "metadata": {
-                    "version": history.version(),
-                    "id": history.conversation_uuid(),
-                    "parent": parent_data,
-                    "forked_from": history.forked_from()
-                },
+            metadata: dict[str, Any] = {
+                "version": history.version(),
+                "id": history.conversation_uuid(),
+                "parent": parent_data,
+                "forked_from": history.forked_from()
+            }
+            data: dict[str, Any] = {
+                "metadata": metadata,
                 "attachments": history.attachments(),
                 "conversation": transcript_messages
             }
+            # Both are written only when set, so a transcript that never used them reads as it did.
+            if history.context_start():
+                metadata["context_start"] = history.context_start()
+
+            pending = history.pending_messages()
+            if pending:
+                data["pending"] = [msg.to_transcript_dict() for msg in pending]
 
             # Write to temp file then rename for atomic operation
             temp_file = f"{self._filename}.tmp"

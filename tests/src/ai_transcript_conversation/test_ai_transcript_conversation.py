@@ -387,3 +387,21 @@ class TestAITranscriptConversationRestart:
         filename, content = result
         assert filename == "blueprint.md"
         assert content == "# blueprint content"
+
+
+class TestAITranscriptConversationClose:
+    """Closing a transcript conversation closes the conversation it wraps."""
+
+    def test_an_open_transcript_conversation_is_not_closed(self, transcript_path):
+        """A conversation whose transcript is open, whether or not anything shows it, is not closed."""
+        transcript = AITranscriptConversation(transcript_path)
+
+        assert not transcript.inner_conversation().is_closed()
+
+    def test_closing_the_transcript_closes_its_conversation(self, transcript_path):
+        """Once its transcript is closed, the conversation reports that it has been closed."""
+        transcript = AITranscriptConversation(transcript_path)
+
+        transcript.close()
+
+        assert transcript.inner_conversation().is_closed()

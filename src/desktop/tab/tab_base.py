@@ -652,6 +652,18 @@ class TabBase(QFrame):
         """
         return None
 
+    def minimum_width(self) -> int | None:
+        """
+        Return the narrowest pixel width this tab's column should be given, or None for no minimum of its own.
+
+        When the columns do not all fit, the others give up their space before this column
+        goes below its minimum.  Widths the user has chosen by dragging are not held to it.
+
+        Subclasses whose minimum width can change at runtime must emit
+        preferred_width_changed so the tab manager can resize columns.
+        """
+        return None
+
     def apply_style(self) -> None:
         """
         Apply current style settings to the tab and its content.

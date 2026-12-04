@@ -134,3 +134,68 @@ class TestCheckResults:
         """A plan that says nothing about checks is told apart from one reporting no results."""
         plan = parse_mission_plan(self._plan(""))
         assert plan is not None and plan.checks is None
+
+
+class TestNextSteps:
+    """The lead suggests what the user could ask for next alongside a finished plan."""
+
+    @staticmethod
+    def _plan(next_steps: str) -> str:
+        return (
+            '```mission-plan\n{"title": "T", "summary": "S", "goal_met": true, '
+            '"tasks": [{"id": "1", "title": "Do it", "status": "completed"}]' + next_steps + '}\n```'
+        )
+
+    def test_suggestions_are_read_in_order(self) -> None:
+        """Each suggestion is kept as written, without surrounding space, in the order given."""
+        plan = parse_mission_plan(self._plan(', "next_steps": ["  Add tests ", "Write the docs"]'))
+        assert plan is not None and plan.next_steps == ["Add tests", "Write the docs"]
+
+    def test_empty_and_non_text_suggestions_are_left_out(self) -> None:
+        """Only suggestions with text in them are offered."""
+        plan = parse_mission_plan(self._plan(', "next_steps": ["", "   ", 3, null, "Deploy it"]'))
+        assert plan is not None and plan.next_steps == ["Deploy it"]
+
+    def test_at_most_four_suggestions_are_kept(self) -> None:
+        """A long list of suggestions is cut to the first four."""
+        plan = parse_mission_plan(self._plan(', "next_steps": ["a", "b", "c", "d", "e"]'))
+        assert plan is not None and plan.next_steps == ["a", "b", "c", "d"]
+
+    def test_plan_without_suggestions_reports_none(self) -> None:
+        """A plan that says nothing about next steps is told apart from one suggesting none."""
+        plan = parse_mission_plan(self._plan(""))
+        assert plan is not None and plan.next_steps is None
+        plan = parse_mission_plan(self._plan(', "next_steps": []'))
+        assert plan is not None and plan.next_steps == []
+
+    def test_suggestions_listed_in_the_reply_are_read(self) -> None:
+        """A finished plan without the field takes the list under a "Next steps" heading in the reply."""
+        text = (
+            "All done.\n\n## Next steps\n\n- \"Add tests for the parser\"\n- **Write the user guide**\n"
+            "1. Deploy to staging\n\nThanks.\n\n" + self._plan("")
+        )
+        plan = parse_mission_plan(text)
+        assert plan is not None
+        assert plan.next_steps == ["Add tests for the parser", "Write the user guide", "Deploy to staging"]
+
+    def test_bold_what_next_line_introduces_suggestions(self) -> None:
+        """A line of its own such as "What next?" in bold introduces suggestions as a heading does."""
+        plan = parse_mission_plan("**What next?**\n* Add caching\n\n" + self._plan(""))
+        assert plan is not None and plan.next_steps == ["Add caching"]
+
+    def test_field_wins_over_the_reply(self) -> None:
+        """Suggestions in the plan block are taken over a list in the reply."""
+        plan = parse_mission_plan("## Next steps\n- From prose\n\n" + self._plan(', "next_steps": ["From the field"]'))
+        assert plan is not None and plan.next_steps == ["From the field"]
+
+    def test_reply_list_is_not_read_before_the_goal_is_met(self) -> None:
+        """A "Next steps" list in a reply on unfinished work is the lead's own plan, not suggestions."""
+        text = '## Next steps\n- Keep going\n\n```mission-plan\n{"title": "T", "goal_met": false, ' \
+            '"tasks": [{"id": "1", "title": "Do it", "status": "in_progress"}]}\n```'
+        plan = parse_mission_plan(text)
+        assert plan is not None and plan.next_steps is None
+
+    def test_heading_without_a_list_suggests_nothing(self) -> None:
+        """A "Next steps" heading followed by prose rather than a list gives no suggestions."""
+        plan = parse_mission_plan("## Next steps\nNothing more is needed.\n- Not under it\n\n" + self._plan(""))
+        assert plan is not None and plan.next_steps is None

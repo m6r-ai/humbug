@@ -27,7 +27,7 @@ We designed computers to give humans better, faster, and more reliable tools.
 Humbug's tool framework sets out to do the same for AIs.
 It enables your LLMs to:
 
-- Delegate tasks
+- Delegate tasks to other AIs, talk with them while they work, and let them coordinate with each other
 - Read, write, modify, and search your mindspace filesystem
 - Query git repositories — status, diffs, history, and file contents at a commit
 - Fetch URLs and call HTTP APIs, under allow and deny lists you control

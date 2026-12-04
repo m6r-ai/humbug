@@ -430,6 +430,11 @@ Front-end-agnostic Mission Control backend (Autonomous Mode): mission records un
 auto-approval, and the snapshots the desktop draws from.  No Qt or GUI dependencies; its
 settings are mindspace settings.  See ADR-0026.
 
+A follow-up to a finished round starts the lead's AI context afresh: the transcript records the
+message the context starts at (`AIConversationHistory.context_start()`), only that message and
+what follows are sent to the AI, and the message carries Mission Control's summary of the earlier
+rounds (`build_round_note`).  See ADR-0028.
+
 Every approval decision Mission Control makes or relays lives in `mission_approvals.py`
 (`MissionApprovals`): the decision inbox, the auto-approve levels, the reviewer, and Everything.
 `MissionService` owns it and passes it the state it shares through `MissionApprovalsHost`.  Any

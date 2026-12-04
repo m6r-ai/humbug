@@ -180,7 +180,11 @@ What these checks can and cannot do:
 - **Stopping a task still ends the mission**, whatever the checks say, because you chose to cut
   it short.
 
-**Run again** starts the new mission with the same checks.
+You can ask for the checks to be run again at any time, for example after you have changed
+something yourself: click **Run again** on the **Done Checks** card. The lead runs every check and
+reports the results as before; if one now fails, the mission goes back to work to fix it. The
+mission's report menu also has **Run again**, which is different: it starts a new mission with the
+same request and checks.
 
 ### Limiting the tokens a mission uses
 
@@ -270,13 +274,50 @@ left of the goal**, and Mission Control asks the lead to plan the next part. Onl
 reports that everything you asked for is done is the mission shown as **Mission accomplished**. If
 you stop a step yourself and the rest is done, the mission counts as finished, as you chose. Missions
 started before this change are finished when their plan is, as before.
+
+The lead works with its helpers as a team. It hands independent steps to helpers that work in the
+background while it carries on, and it can finish its reply to wait for them. A helper can ask the
+lead a question or tell it about a decision, and the lead can answer, redirect a helper or give it
+more to do, all without you. See [Delegating Tasks Between AIs](delegation.md#how-parent-and-child-talk-to-each-other)
+for what these messages can and cannot do. How much the lead uses helpers is its own judgement.
+Helpers working at the same time can also find each other and agree details directly, such as
+how two pieces of work fit together, and are asked to tell the lead about anything that changes
+its plan.
+If you switch a mission from Classic back to Autonomous while helpers are still working, their
+reports cannot reach the lead and are recorded in the mindspace log instead; check their work in
+the Files Changed list, or tell the lead they have finished.
+
 It does not ask when:
 
 - a step is marked **Blocked**, because the lead has stopped to ask you something;
+- one of its helpers is still working, because the helper's report wakes the lead by itself;
 - an approval is waiting in the Decision Inbox;
 - there is no plan, because the lead answered a question rather than taking on work;
 - the mission is finished, stopped or paused;
 - the lead's reply ended in an error, or you cancelled it.
+
+### Rounds of work, and how the lead's memory is kept small
+
+Each follow-up you send once a plan is done starts a new **round** of the mission. To keep a long
+mission fast and affordable, the lead's memory starts afresh with each round: the AI is sent your
+follow-up together with a summary from Mission Control (its instructions as lead, your original
+objective, and for each earlier round what you asked for, its steps and the lead's report on it)
+rather than everything said and done since the mission began. Without this, every reply would
+carry the whole history of the mission, and a mission that ran long enough would become slow,
+expensive, and eventually unable to continue.
+
+What this means in practice:
+
+- **The lead remembers each earlier round's request, steps and report, not every detail.** What
+  it read or worked out along the way is not carried over, so it re-reads the files it needs. The
+  oldest rounds are only named, and long reports are cut short.
+- **A question about an earlier round** is answered from that summary and the files. If you need
+  more, say what to look at.
+- **Nothing you can see is lost.** The full conversation stays in the lead's transcript, in the
+  conversation card and in Classic mode's tab; only what is sent to the AI starts later.
+- **A round only resets when you follow up.** Work within a round, including Mission Control
+  asking the lead to continue, keeps the lead's memory, so a single round that never ends still
+  grows.
 
 ### When a mission gets stuck
 
@@ -349,10 +390,15 @@ The lead uses the AI model set in your mindspace settings.
 ### Work happens in the background
 
 While a mission is in Autonomous mode, the conversations its lead hands work to open behind the tab
-you are looking at. They never take the keyboard focus or bring their tab to the front, so you can
-keep reading Mission Control, or work elsewhere, while the mission runs. Their tabs are still there
-if you want them, and they close as usual when their work is done. Missions in Classic mode open
-delegated conversations as conversation tabs always have.
+you are looking at, and so do the terminals, files and other tabs the lead and its helpers open to
+do their work. They never take the keyboard focus, bring their tab to the front, or take a column of
+their own, so Mission Control keeps its width and you can keep reading it, or work elsewhere, while
+the mission runs. Their tabs are still there if you want them; conversations close as usual when
+their work is done, and the other tabs stay open until you close them. Missions in Classic mode open
+these tabs as they always have, beside the conversation that asked for them.
+
+A column holding Mission Control keeps the width its full dashboard needs when you open other columns
+beside it: the other columns narrow first. See [Tabs and Columns](tabs-and-columns.md#resizing-columns).
 
 ## If Humbug closes during a mission
 
@@ -381,6 +427,11 @@ restart** at the top of Mission Control. This is saved for the mindspace, as a
 is off until you turn it on. Interrupted missions are then resumed as soon as the mindspace opens, whether or not the
 mission's tab is open.
 
+If helpers were working in the background when Humbug closed, they were stopped part way and never
+reported. Resuming tells the lead which ones, so it can ask each where it got to or check the work
+itself. A message that was waiting for the lead or a helper to read, such as a helper's report that
+arrived while the lead was busy, is kept and delivered with the next message it is sent.
+
 A mission that was waiting for you when Humbug closed (asking a question, paused, or finished) is
 not interrupted and is shown as it was. Anything the lead was in the middle of when Humbug closed,
 such as an approval it was waiting for, is not carried over; resuming starts a new reply.
@@ -407,7 +458,9 @@ When a mission is selected, Mission Control shows, from the top:
   long its next steps will take, so any figure would be a guess. Next to that is how many tokens the
   mission has used so far, such as **12.4k tokens** (or **12.4k of 200k tokens** for a mission with a
   [token limit](#limiting-the-tokens-a-mission-uses)), counting its lead and every helper; hover over
-  it to see input and output separately. The same figure is in the final report. Tokens are counted
+  it to see input and output separately. Once a mission has had more than one round, what the
+  current round has used follows, such as **1.2M tokens · 85k this round**, counted from the
+  follow-up that started it. The same figure is in the final report. Tokens are counted
   only while Humbug is following the mission, so missions from before this count was kept start at
   none, and Humbug has no price list, so it shows tokens rather than money. Once there is a plan, a ring
   beside the title fills with how much of it is done (a task in progress counts as half done), with
@@ -416,7 +469,13 @@ When a mission is selected, Mission Control shows, from the top:
   **You asked**, **AI plans it**, **AI team works** and **Job done**. Stages passed are filled, the
   current one fills with the share of the plan that is done, and while the AI is working a sheen
   travels along it; it turns amber when the mission is waiting for you.
-  Below the journey, a tinted strip sums the mission up. **Now** gives what the lead is doing,
+  Below the journey, a tinted strip sums the mission up. **You asked** gives the request the mission
+  is working on in this round: your objective at first, then each follow-up from the moment you
+  send it. A long request is shortened to its first line; hover over it to read the whole of it.
+  Whenever you send the lead a message, or take one of its suggested next steps, the page glides
+  to **You asked** as soon as the mission shows your message there, so you start from what you
+  asked, wherever you had scrolled to.
+  **Now** gives what the lead is doing,
   in its own words; it is left out while the mission is interrupted, paused, reconnecting, stuck
   or failed, because a notice on the card says so instead, with what you can do about it. Before
   there is a plan, the strip also says how far the mission has got, such as the work finished
@@ -442,11 +501,20 @@ When a mission is selected, Mission Control shows, from the top:
   where you paste, and the formatted copy takes that document's own fonts and colours rather than
   Humbug's theme. You can also select any part of the report with the mouse.
   **New mission** and **Ask a follow-up** (to continue the same mission) follow, and the **⋯** menu
-  has **Switch to Classic mode** and **Delete**. Under the report, **In this report** offers each file in the mindspace the report names, to open
+  has **Switch to Classic mode** and **Delete**. Under the headline, **What next?** offers up to four
+  follow-ups the lead suggests from what it built and what it saw while working, such as missing tests
+  or the next feature. Clicking one sends it to the lead as your follow-up, exactly as if you had typed
+  it, and it is no longer offered; the rest stay until the lead starts new work. The first
+  suggestion is also shown in the empty message box: press **Tab** to put it there, change it if you
+  like, and send it as usual. A lead that lists its suggestions under a "Next steps" heading in its
+  report, rather than where Mission Control asks for them, is understood too. The suggestions are the
+  lead's judgement, not a review of the project: a lead may suggest nothing, and what it does suggest is
+  worth reading before you click. Under the report, **In this report** offers each file in the mindspace the report names, to open
   in an editor tab; names of files that do not exist are left out. The report's **⋯** menu also has
   **Save as a Word document…**, which keeps the report as a `.docx` with its headings, lists and
   tables (a copy saved inside the mindspace is recorded in the change journal like any other
-  change), and **Copy as an image**, which puts a picture of the report card, exactly as it looks
+  change), **Save as PDF…**, which keeps it as an A4 PDF laid out as the report reads in Mission
+  Control, with page numbers (recorded in the change journal the same way), and **Copy as an image**, which puts a picture of the report card, exactly as it looks
   on screen, on the clipboard. **Show the steps**, under the report, brings back
   the Mission Plan, and **Show what happened** brings back Recent Activity; each folds them away
   again. The Decision Inbox appears whenever a request is waiting. Sending a follow-up puts the
@@ -457,12 +525,6 @@ When a mission is selected, Mission Control shows, from the top:
   headline takes you back to the start of the report. While the report is showing, the lead's last message is not repeated in
   **Latest from the mission lead**. If you then ask a question that the lead just answers, the report
   stays as it was and the answer is shown in **Latest from the mission lead**.
-- **Earlier results**: once you have asked a follow-up, the rounds that finished before it are
-  kept here, newest first, so the new work never hides what came before. Each round shows when it
-  finished, how many of its steps were done, what you asked for (your objective, or the follow-up
-  that started it) and the first line of the lead's final report. Click a round to read the whole
-  report, and click it again to fold it away. Earlier results are kept with the mission when
-  Humbug closes.
 - **Latest from the mission lead**: the lead's most recent reply in full, without its plan. The card
   is always just as tall as the reply, growing for a long one and shrinking for a short one. This is where
   the lead reports progress and asks you questions. It is a plain card until the lead has stopped
@@ -502,7 +564,8 @@ When a mission is selected, Mission Control shows, from the top:
   Inbox, where you can see what it acts on and whether it can be undone before you approve it.
   Once you approve a delegation, the agent that
   asked says it is waiting for its helper to finish and report back, for as long as the helper
-  works. An agent that is
+  works. An agent that has finished its reply while helpers work in the background says the same,
+  naming them. An agent that is
   pausing on purpose, for example with the clock tool's sleep, shows a ring and a bar that fill as
   the pause runs down, the time left, and a **Finish waiting** button that ends the pause early so
   the agent carries on straight away. Clicking an agent, or the conversation named on a plan step
@@ -517,6 +580,17 @@ When a mission is selected, Mission Control shows, from the top:
   **Show as a list** under the picture lists the same agents and what each
   is doing, and **Hide the list** folds it away again. The
   same names are used in the Decision Inbox and Recent Activity.
+- **Earlier results**: once you have asked a follow-up, the rounds that finished before it are
+  kept here, newest first, so the new work never hides what came before. Each round shows when it
+  finished, how many of its steps were done, what you asked for (your objective, or the follow-up
+  that started it) and the first line of the lead's final report. Under what you asked, a line
+  sums up what the round did: the files it created, changed and deleted, the lines it added and
+  removed, and the tokens it used, such as **2 created · 1 changed · +120 −4 lines · 85k tokens**.
+  The file figures count changes made through Humbug's own tools, as Files Changed does, so a
+  command run in a terminal is not counted. Rounds that finished before this was kept show no such
+  line. Click a round to read the whole
+  report, and click it again to fold it away. Earlier results are kept with the mission when
+  Humbug closes.
 - **Mission Plan**: the steps the lead has reported, each marked Pending, In progress, Completed
   or Blocked, below the Agents. Click a step to open it and see the lead's latest
   progress note, the evidence for a completed step, and the delegated conversation working on it,
@@ -528,8 +602,13 @@ When a mission is selected, Mission Control shows, from the top:
 - **Done Checks**: shown only for a mission started with [done checks](#done-checks), straight under
   the mission card: each check with **Passed**, **Failed** or **Not run yet** and the lead's evidence,
   and how many have passed.
-- **Files Changed**: every file the mission's lead and helpers created, changed or deleted, newest
-  first, with how many times. A line at the top sums it up, such as **2 created · 4 changed · +221
+- **Files Changed**: every file the mission's lead and helpers created, changed or deleted in the
+  current round of work, newest first, with how many times. A round starts with the mission, and a
+  new one starts each time a follow-up or the next part of your goal brings a new plan, counted from
+  the moment you sent the follow-up; a follow-up the lead just answers does not start one. Earlier
+  rounds' changes are not listed here, and **Undo all** puts back only this round's; use version
+  control, such as the Version Control panel, to see everything a mission changed over all its
+  rounds. A line at the top sums it up, such as **2 created · 4 changed · +221
   −20 lines**. Each file is named first, with its folder underneath, and shows how many lines the
   mission added (green) and removed (red), with a row of five blocks showing the share of each, so
   a one-line fix and a rewrite look different at a glance. The counts compare the file before the
@@ -551,7 +630,7 @@ When a mission is selected, Mission Control shows, from the top:
   button. **Open** (an arrow leaving a box) shows a file in an editor tab, and **Undo** (a curved
   arrow) puts it back as
   it was before the mission changed it: a file it created is removed, and a file it changed or
-  deleted gets its earlier content back. **Undo all** does that for every file the mission changed.
+  deleted gets its earlier content back. **Undo all** does that for every file listed.
   Each asks you first. The list comes from Humbug's [change journal](journal.md), so the same
   limits apply: only changes made through Humbug's own tools are recorded, and a command the
   mission ran in a terminal can change files without them appearing here. A file that has been

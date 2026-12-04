@@ -24,6 +24,7 @@ from mindspace.journal_entry import JournalActor
 from mission.mission import AutoApproveLevel, MissionMode, MissionTaskStatus
 from mission.mission_reviewer import ReviewRequest, ReviewVerdict
 from mission.mission_store import MissionStore
+from context.context_info import ContextInfo
 from context.context_registry import ContextEvent
 
 
@@ -37,13 +38,25 @@ def mindspace(tmp_path):
     ms.close_mindspace()
 
 
+class _Submitted(list):
+    """The messages submitted to conversations, as (requester, text), and the ones that started a fresh context."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fresh: list[str] = []
+
+
 @pytest.fixture
 def submitted(monkeypatch):
     """Record messages submitted to conversations instead of sending them to an AI."""
-    calls: list[tuple[str | None, str]] = []
+    calls = _Submitted()
 
-    async def fake_submit(_self, requester, user_message, attachment_guids=None):  # pylint: disable=unused-argument
+    async def fake_submit(  # pylint: disable=unused-argument
+        _self, requester, user_message, attachment_guids=None, interrupts=True, fresh_context=False
+    ):
         calls.append((requester, user_message))
+        if fresh_context:
+            calls.fresh.append(user_message)
 
     monkeypatch.setattr(AIConversation, "submit_message", fake_submit)
     return calls
@@ -530,6 +543,28 @@ class TestAutomaticContinue:
 
         asyncio.run(run())
 
+    def test_lead_waiting_for_its_helpers_is_left_to_wait(self, mindspace, submitted, no_continue_delay):  # pylint: disable=unused-argument
+        """A lead that ends its turn while a helper works is not asked to continue, and the mission is still working."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["pending"])
+            lead_id = service._lead_for(mission).context_id  # pylint: disable=protected-access
+            _context_id, helper = _open_conversation(mindspace, "dAI-helper", requester_id=lead_id)
+            await asyncio.sleep(0)
+            service._sync()  # pylint: disable=protected-access
+            await helper.inner_conversation()._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.AI_CONNECTED
+            )
+
+            await _finish_turn(conversation)
+
+            assert _continues(submitted) == 0
+            assert mission.active
+            assert service.status(mission.mission_id) != MissionStatus.IDLE
+            service.stop()
+            helper.close()
+
+        asyncio.run(run())
+
     def test_blocked_step_waits_for_the_user(self, mindspace, submitted, no_continue_delay):  # pylint: disable=unused-argument
         """A step the lead marked blocked leaves the mission waiting for the user."""
         async def run() -> None:
@@ -608,6 +643,50 @@ class TestInterruptedMissions:
             assert snapshot is not None
             assert snapshot.activity[0].kind == MissionActivityKind.RESUMED
             restarted.stop()
+
+        asyncio.run(run())
+
+    def test_resumed_lead_is_told_which_helpers_never_reported(self, mindspace, submitted):
+        """A helper part way through a turn when Humbug closed is named to the lead when the mission resumes."""
+        async def run() -> None:
+            service, mission, _conversation = await _start_mission_with_plan(mindspace, ["completed", "pending"])
+            lead_id = service._lead_for(mission).context_id  # pylint: disable=protected-access
+            _context_id, helper = _open_conversation(mindspace, "dAI-helper", requester_id=lead_id)
+            await asyncio.sleep(0)
+            service._sync()  # pylint: disable=protected-access
+            await helper.inner_conversation()._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.AI_CONNECTED
+            )
+            session = mindspace.get_mindspace_relative_path(helper.path())
+            assert _store(mindspace).load_all()[0].working_helpers == [session]
+            service.stop()
+            helper.close()
+
+            restarted = MissionService(mindspace)
+            restarted.start()
+            await restarted.resume_mission(mission.mission_id)
+
+            assert f"did not report back: {session}" in submitted[-1][1]
+            assert not _store(mindspace).load_all()[0].working_helpers
+            restarted.stop()
+
+        asyncio.run(run())
+
+    def test_helper_that_finishes_is_not_named(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """A helper whose turn ended is no longer recorded as working."""
+        async def run() -> None:
+            service, mission, _conversation = await _start_mission_with_plan(mindspace, ["completed", "pending"])
+            lead_id = service._lead_for(mission).context_id  # pylint: disable=protected-access
+            _context_id, helper = _open_conversation(mindspace, "dAI-helper", requester_id=lead_id)
+            await asyncio.sleep(0)
+            service._sync()  # pylint: disable=protected-access
+            inner = helper.inner_conversation()
+            await inner._trigger_event(AIConversationEvent.AI_CONNECTED)  # pylint: disable=protected-access
+            await inner._trigger_event(AIConversationEvent.COMPLETED)  # pylint: disable=protected-access
+
+            assert not mission.working_helpers
+            service.stop()
+            helper.close()
 
         asyncio.run(run())
 
@@ -2602,6 +2681,35 @@ class TestBackgroundWork:
 
         asyncio.run(run())
 
+    def test_tabs_an_autonomous_mission_opens_go_to_the_background(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """
+        A terminal or editor opened by a mission's lead or helper is background work.
+
+        The lead has no tab, so it is named by its conversation ID; a helper is named by its tab.
+        A tab opened by the user, or by a conversation that is no mission's, is not.
+        """
+        async def run() -> None:
+            service = MissionService(mindspace)
+            service.start()
+            mission = await service.create_mission("Objective")
+            lead_id = _lead(service, mission).inner_conversation().conversation_id()
+            helper_id, _helper = _open_conversation(mindspace, "dAI-helper", requester_id=lead_id)
+            other_id, _other = _open_conversation(mindspace, "unrelated")
+            await asyncio.sleep(0)
+            service._sync()  # pylint: disable=protected-access
+            terminal = ContextInfo(context_id="t", context_type="terminal", path="", title="Terminal", is_modified=False)
+
+            assert service.runs_in_background(terminal, lead_id)
+            assert service.runs_in_background(terminal, helper_id)
+            assert not service.runs_in_background(terminal, other_id)
+            assert not service.runs_in_background(terminal, "")
+
+            service.switch_to_classic(mission.mission_id)
+            assert not service.runs_in_background(terminal, helper_id)
+            service.stop()
+
+        asyncio.run(run())
+
     def test_a_wait_is_shown_and_can_be_finished_early(self, mindspace, submitted):  # pylint: disable=unused-argument
         """A clock wait appears on the agent and finishing it interrupts the wait."""
         async def run() -> None:
@@ -2850,7 +2958,9 @@ class TestAttachmentsAndLeadSettings:
         """Record the attachment IDs each submitted message carries."""
         sent: list[list[str] | None] = []
 
-        async def fake_submit(_self, _requester, _user_message, attachment_guids=None):
+        async def fake_submit(  # pylint: disable=unused-argument
+            _self, _requester, _user_message, attachment_guids=None, interrupts=True, fresh_context=False
+        ):
             sent.append(attachment_guids)
 
         monkeypatch.setattr(AIConversation, "submit_message", fake_submit)
@@ -3815,6 +3925,77 @@ class TestFileChanges:
 
         asyncio.run(run())
 
+    def test_only_the_current_round_is_listed(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """Once a follow-up brings new work, only the changes made since the follow-up are listed and undone."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            lead = conversation.conversation_id()
+            self._write(mindspace, lead, "first.md", "first round")
+            await service.send_guidance(mission.mission_id, "Now add a second file")
+            self._write(mindspace, lead, "second.md", "second round")
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _plan_message(["pending"])
+            )
+
+            assert [change.path for change in service.file_changes(mission.mission_id)] == ["second.md"]
+            assert service.undo_file_changes(mission.mission_id) == []
+            assert os.path.exists(os.path.join(mindspace.mindspace_path(), "first.md"))
+            assert not os.path.exists(os.path.join(mindspace.mindspace_path(), "second.md"))
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_follow_up_answered_without_new_work_keeps_the_round(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """A follow-up the lead only answers leaves the finished round's changes listed."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            self._write(mindspace, conversation.conversation_id(), "first.md", "first round")
+            await service.send_guidance(mission.mission_id, "What did you change?")
+
+            assert [change.path for change in service.file_changes(mission.mission_id)] == ["first.md"]
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_lead_starting_the_next_part_itself_starts_a_round(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """New work the lead plans by itself after a finished plan lists only what is changed from then on."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            lead = conversation.conversation_id()
+            self._write(mindspace, lead, "first.md", "first round")
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _plan_message(["pending"])
+            )
+            self._write(mindspace, lead, "second.md", "second round")
+
+            assert [change.path for change in service.file_changes(mission.mission_id)] == ["second.md"]
+            assert _store(mindspace).load_all()[0].round_journal_from > 0
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_finished_round_keeps_what_it_changed_and_cost(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """A round moved to history keeps its file totals and tokens; the next round's tokens count from the follow-up."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            lead = conversation.conversation_id()
+            self._write(mindspace, lead, "guide.md", "one\ntwo\n")
+            mission.input_tokens = 1000
+            await service.send_guidance(mission.mission_id, "Now add a changelog")
+            mission.input_tokens = 1500
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _plan_message(["pending"])
+            )
+
+            phase = mission.history[0]
+            assert (phase.files_created, phase.files_changed, phase.lines_added, phase.tokens) == (1, 0, 2, 1000)
+            assert mission.round_tokens_used() == 500
+            stored = _store(mindspace).load_all()[0]
+            assert stored.history[0].tokens == 1000 and stored.round_tokens_from == 1000
+            service.stop()
+
+        asyncio.run(run())
+
     def test_lines_added_and_removed_are_counted(self, mindspace, submitted):  # pylint: disable=unused-argument
         """Each file says how many lines the mission added and removed, and where its earlier version is kept."""
         async def run() -> None:
@@ -4406,6 +4587,185 @@ class TestFileLocks:
             request = await self._ask_to_write(service, other, "docs/b.md")
             assert await asyncio.wait_for(request, timeout=1) is True
             assert not _lead(service, other).inner_conversation().auto_approve_file_changes()
+            service.stop()
+
+        asyncio.run(run())
+
+
+def _finished_plan_message(next_steps: str) -> AIMessage:
+    """Return a lead reply reporting its one task done and the goal met, with what it says about next steps."""
+    content = (
+        'Done.\n```mission-plan\n{"title": "T", "summary": "S", "goal_met": true, '
+        '"tasks": [{"id": "1", "title": "Task 1", "status": "completed"}]' + next_steps + '}\n```'
+    )
+    return AIMessage.create(source=AIMessageSource.AI, content=content, completed=True)
+
+
+class TestRunningChecksAgain:
+    """The user can ask the lead to run the done checks again at any time."""
+
+    def test_lead_is_asked_to_run_the_checks_again(self, mindspace, submitted):
+        """The lead is sent the request, the mission is working again and the feed says so."""
+        async def run() -> None:
+            service = MissionService(mindspace)
+            service.start()
+            mission = await service.create_mission("Objective", done_checks=["npm test"])
+            mission.check_rounds = 3
+            service._set_active(mission, False)  # pylint: disable=protected-access
+
+            await service.run_checks_again(mission.mission_id)
+
+            assert submitted[-1][0] == MISSION_REQUESTER
+            assert "run every done check again" in submitted[-1][1]
+            assert mission.active and mission.check_rounds == 0
+            snapshot = service.snapshot(mission.mission_id)
+            assert snapshot is not None and snapshot.activity[0].kind == MissionActivityKind.CHECKS_REQUESTED
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_mission_without_checks_cannot_run_them(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """Asking a mission with no done checks to run them is refused."""
+        async def run() -> None:
+            service = MissionService(mindspace)
+            service.start()
+            mission = await service.create_mission("Objective")
+            with pytest.raises(MissionError):
+                await service.run_checks_again(mission.mission_id)
+
+            service.stop()
+
+        asyncio.run(run())
+
+
+class TestFreshContextEachRound:
+    """A follow-up to a finished round starts the lead's context afresh with what it needs to carry on."""
+
+    def test_follow_up_starts_the_leads_context_afresh(self, mindspace, submitted):
+        """The follow-up carries the lead's instructions, the earlier rounds and the objective, and starts a fresh context."""
+        async def run() -> None:
+            service, mission, _conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await service.send_guidance(mission.mission_id, "Now add a changelog")
+            for _ in range(5):
+                await asyncio.sleep(0)
+
+            sent = submitted[-1][1]
+            assert submitted.fresh == [sent]
+            assert sent.startswith("Now add a changelog\n\n(Mission Control:")
+            assert "Your earlier context has been cleared" in sent
+            assert "Round 1: Better title" in sent and "Task 1 (completed)" in sent
+            assert "mission-plan" in sent and mission.objective in sent
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_conversation_shows_only_what_the_user_wrote(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """The note that starts the fresh context is not shown as part of the user's message."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await service.send_guidance(mission.mission_id, "Now add a changelog")
+            conversation.get_conversation_history().add_message(
+                AIMessage.create(AIMessageSource.USER, submitted[-1][1])
+            )
+            snapshot = service.snapshot(mission.mission_id)
+            assert snapshot is not None
+            users = [entry.text for entry in snapshot.conversation if entry.speaker == MissionSpeaker.USER]
+            assert users[-1] == "Now add a changelog"
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_guidance_during_a_round_keeps_the_context(self, mindspace, submitted):
+        """A message sent while the round is still being worked on does not start a fresh context."""
+        async def run() -> None:
+            service, mission, _conversation = await _start_mission_with_plan(mindspace, ["completed", "pending"])
+            await service.send_guidance(mission.mission_id, "Use tabs")
+            assert not submitted.fresh
+            service.stop()
+
+        asyncio.run(run())
+
+
+class TestNextStepsReminder:
+    """The lead is reminded to suggest next steps in what Mission Control sends it, not only when the mission starts."""
+
+    def test_follow_up_reminds_the_lead(self, mindspace, submitted):
+        """A follow-up to a finished plan carries the reminder to suggest next steps."""
+        async def run() -> None:
+            service, mission, _conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await service.send_guidance(mission.mission_id, "Add a feature")
+            assert "`next_steps`" in submitted[-1][1]
+            service.stop()
+
+        asyncio.run(run())
+
+
+class TestNextSteps:
+    """A finished mission offers the next steps its lead suggests until the user takes them or new work starts."""
+
+    def test_suggestions_are_kept_with_the_mission(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """The lead's suggestions are recorded and stored with the mission."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _finished_plan_message(', "next_steps": ["Add tests", "Deploy"]')
+            )
+
+            assert mission.next_steps == ["Add tests", "Deploy"]
+            assert _store(mindspace).load_all()[0].next_steps == ["Add tests", "Deploy"]
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_plan_reported_again_without_suggestions_keeps_them(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """A plan that does not mention next steps leaves the earlier suggestions in place."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _finished_plan_message(', "next_steps": ["Add tests"]')
+            )
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _finished_plan_message("")
+            )
+
+            assert mission.next_steps == ["Add tests"]
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_taking_a_suggestion_sends_it_and_stops_offering_it(self, mindspace, submitted):
+        """A suggestion the user sends goes to the lead as their request and is no longer offered."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _finished_plan_message(', "next_steps": ["Add tests", "Deploy"]')
+            )
+
+            await service.send_guidance(mission.mission_id, "Add tests")
+            for _ in range(5):
+                await asyncio.sleep(0)
+
+            assert "Add tests" in submitted[-1][1]
+            assert mission.next_steps == ["Deploy"]
+            assert _store(mindspace).load_all()[0].next_steps == ["Deploy"]
+            service.stop()
+
+        asyncio.run(run())
+
+    def test_new_work_clears_the_suggestions(self, mindspace, submitted):  # pylint: disable=unused-argument
+        """Once the lead starts new work, the suggestions made for the finished plan are no longer offered."""
+        async def run() -> None:
+            service, mission, conversation = await _start_mission_with_plan(mindspace, ["completed"])
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _finished_plan_message(', "next_steps": ["Add tests", "Deploy"]')
+            )
+            await service.send_guidance(mission.mission_id, "Add tests")
+            await conversation._trigger_event(  # pylint: disable=protected-access
+                AIConversationEvent.MESSAGE_COMPLETED, _plan_message(["pending"])
+            )
+
+            assert len(mission.history) == 1
+            assert not mission.next_steps
             service.stop()
 
         asyncio.run(run())

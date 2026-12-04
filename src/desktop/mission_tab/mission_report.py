@@ -1,7 +1,10 @@
-"""What can be done with a mission's final report: the files it names, and keeping it as a Word document."""
+"""What can be done with a mission's final report: the files it names, and keeping it as a Word document or a PDF."""
 
 import os
 import re
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF
+from PySide6.QtGui import QFont, QPageLayout, QPageSize, QPdfWriter, QTextDocument
 
 from docx import document_ir_to_docx_ast, serialise_docx
 from markdown_.markdown_ast_builder import MarkdownASTBuilder
@@ -46,6 +49,32 @@ def report_files(report: str, mindspace: Mindspace) -> list[str]:
     return found
 
 
+# The line under a table's heading row: dashes between bars, with optional colons for alignment.
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
+
+
+def with_tables_set_apart(text: str) -> str:
+    """
+    Return Markdown with a blank line before any table that follows straight on from a line of text.
+
+    Leads often write a table directly under the sentence that introduces it.  Without the blank
+    line the table is not recognised, and is shown as a row of bars and dashes.
+    """
+    lines = text.split("\n")
+    result: list[str] = []
+    for index, line in enumerate(lines):
+        starts_table = (
+            "|" in line and index + 1 < len(lines) and _TABLE_RULE.match(lines[index + 1]) is not None
+            and not _TABLE_RULE.match(line)
+        )
+        if starts_table and result and result[-1].strip() and "|" not in result[-1]:
+            result.append("")
+
+        result.append(line)
+
+    return "\n".join(result)
+
+
 def report_as_word(report: str) -> bytes:
     """
     Return a report as a Word document, with its headings, lists, tables and emphasis.
@@ -56,6 +85,33 @@ def report_as_word(report: str) -> bytes:
     builder = MarkdownASTBuilder(True)
     builder.update_ast(report, "", "report.md")
     return serialise_docx(document_ir_to_docx_ast(markdown_ast_to_document_ir(builder.document())))
+
+
+def report_as_pdf(report: str, font: QFont) -> bytes:
+    """
+    Return a report as a PDF on A4 pages, laid out as Mission Control shows it, with its headings, lists and tables.
+
+    Args:
+        report: The report, in Markdown
+        font: The font to set the report's text in
+    """
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    writer = QPdfWriter(buffer)
+    writer.setPageLayout(QPageLayout(
+        QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait, QMarginsF(18, 18, 18, 18),
+        QPageLayout.Unit.Millimeter
+    ))
+    writer.setResolution(300)
+    document = QTextDocument()
+    document.setDefaultFont(font)
+    document.setMarkdown(with_tables_set_apart(report))
+    document.print_(writer)
+    # The PDF is complete only once the writer is let go.
+    del writer
+    buffer.close()
+    return bytes(data.data())
 
 
 def save_report(mindspace: Mindspace, path: str, content: bytes) -> None:

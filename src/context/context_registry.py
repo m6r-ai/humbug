@@ -120,7 +120,10 @@ class ContextRegistry:
                            open.  An empty string means the open is
                            user-initiated; a non-empty value means it was
                            triggered by another context (e.g. an AI
-                           conversation or shell command).  Forwarded
+                           conversation or shell command).  An AI
+                           conversation with no context of its own, such as
+                           a mission lead, is named by its conversation ID
+                           instead, which matches no context.  Forwarded
                            opaquely to OPENED callbacks so the frontend can
                            use it for tab placement and focus decisions.
             column:        Column index (0-based) for layout.  Defaults to 0.

@@ -70,6 +70,7 @@ class MissionActivityKind(Enum):
     FILES_UNDONE = auto()
     CHECKS_PASSED = auto()
     CHECKS_FAILED = auto()
+    CHECKS_REQUESTED = auto()
     TOKEN_LIMIT_REACHED = auto()
     TOKEN_LIMIT_CHANGED = auto()
     FILE_LOCKED = auto()

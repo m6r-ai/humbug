@@ -4,10 +4,14 @@ Tests for the system AI tool: tab lifecycle and workspace management.
 import asyncio
 import json
 import os
+from typing import Any
 
 import pytest
 
+from ai import AIConversation
 from ai_tool import AIToolExecutionError, AIToolAuthorizationDenied
+from ai_transcript_conversation import AITranscriptConversation
+from conversation_context.conversation_context import ConversationContext
 from system_ai_tool.system_ai_tool import SystemAITool
 from version import CURRENT_VERSION
 
@@ -641,3 +645,25 @@ class TestContextRegistryLayout:
 
         assert len(events) == 1
         assert events[0] == (context_id, 2)
+
+
+class TestRequesterOfAnOpen:
+    """A tab the AI opens is attributed to the conversation that asked for it."""
+
+    def test_a_conversation_with_no_tab_is_named_by_its_conversation_id(self, system_tool: SystemAITool) -> None:
+        """A conversation with no tab, such as a mission lead, names itself by its conversation ID, not as the user."""
+        requester = AIConversation()
+        requester.set_conversation_id("/mindspace/.humbug/conversations/Mission.conv")
+
+        assert system_tool._requester_id(requester) == "/mindspace/.humbug/conversations/Mission.conv"  # pylint: disable=protected-access
+
+    def test_a_conversation_with_a_tab_is_named_by_its_tab(self, temp_mindspace: Any) -> None:
+        """A conversation shown in a tab names itself by that tab's ID."""
+        mindspace, mindspace_path = temp_mindspace
+        transcript = AITranscriptConversation(os.path.join(mindspace_path, "chat.conv"))
+        context_id = mindspace.contexts().open(context_type="conversation", path=transcript.path(), title="chat")
+        mindspace.contexts().register_model(context_id, ConversationContext(context_id, transcript))
+
+        tool = SystemAITool(mindspace)
+
+        assert tool._requester_id(transcript.inner_conversation()) == context_id  # pylint: disable=protected-access

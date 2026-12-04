@@ -798,6 +798,7 @@ def get_french_strings() -> LanguageStrings:
         mission_lead_waiting="Attend votre réponse",
         mission_reply="Répondre",
         mission_composer_reply="Répondez au responsable de mission… ({key} pour envoyer)",
+        mission_composer_suggestion="Essayez : {0}  (Tab pour l’utiliser)",
         mission_task_progress="Avancement",
         mission_task_evidence="Preuves",
         mission_task_worked_by="Pris en charge par {0}",
@@ -822,6 +823,7 @@ def get_french_strings() -> LanguageStrings:
         mission_milestone_planning="Ensuite : planifier ce qui reste de l'objectif",
         mission_milestone_checks="Suite : faire réussir les vérifications de fin",
         mission_milestone_follow_up="Ensuite : planifier votre nouvelle demande",
+        mission_glance_asked="Votre demande",
         mission_glance_now="Maintenant",
         mission_glance_progress="Avancement",
         mission_glance_blocked_step="Étape bloquée : {0}",
@@ -1110,17 +1112,20 @@ def get_french_strings() -> LanguageStrings:
         mission_search="Rechercher des missions",
         mission_search_none="Aucune mission ne correspond",
         mission_report_save_word="Enregistrer comme document Word…",
+        mission_report_save_pdf="Enregistrer en PDF…",
         mission_report_copy_image="Copier comme image",
         mission_report_files="Dans ce rapport :",
         mission_report_open_file="Ouvrir {0}",
         mission_report_save_word_title="Enregistrer le rapport comme document Word",
         mission_report_word_filter="Documents Word (*.docx)",
+        mission_report_save_pdf_title="Enregistrer le rapport en PDF",
+        mission_report_pdf_filter="Documents PDF (*.pdf)",
         mission_report_save_failed="Le rapport n'a pas pu être enregistré : {0}",
         mission_files_title="Fichiers modifiés",
         mission_files_hint=(
-            "Modifications faites par les outils de Humbug, telles que le journal des modifications les "
-            "a enregistrées. Une commande lancée dans un terminal peut modifier des fichiers sans "
-            "qu'ils soient listés."
+            "Modifications faites pendant cette étape de la mission, depuis votre dernière demande de "
+            "travail, par les outils de Humbug, telles que le journal des modifications les a enregistrées. "
+            "Une commande lancée dans un terminal peut modifier des fichiers sans qu'ils soient listés."
         ),
         mission_files_undo_all="Tout annuler",
         mission_files_created="{0} créé(s)",
@@ -1151,6 +1156,8 @@ def get_french_strings() -> LanguageStrings:
             "réussi. Si l’une échoue, il est renvoyé la corriger, jusqu’à 3 fois."
         ),
         mission_checks_title="Vérifications de fin",
+        mission_checks_run_again="Relancer",
+        mission_checks_run_again_tip="Demander au responsable de relancer maintenant toutes les vérifications de fin",
         mission_checks_hint=(
             "Le responsable exécute chaque vérification et rapporte ce qu’il a constaté. Les commandes "
             "qu’il lance demandent toujours votre approbation."
@@ -1164,6 +1171,7 @@ def get_french_strings() -> LanguageStrings:
             "renvoyer le responsable. Consultez les résultats, puis envoyez des instructions ou appuyez "
             "sur Continuer pour lui accorder {0} essais de plus."
         ),
+        mission_activity_checks_requested="Le responsable doit relancer les {0} vérifications de fin",
         mission_activity_checks_passed="Les {0} vérifications de fin ont réussi",
         mission_activity_checks_failed="Vérifications de fin non réussies : {0}",
         mission_activity_files_undone="Vous avez annulé les modifications de {0} fichiers",
@@ -1179,8 +1187,9 @@ def get_french_strings() -> LanguageStrings:
         mission_file_changed_since="Modifié depuis",
         mission_files_undo_title="Annuler des modifications",
         mission_files_undo_confirm="Remettre {0} comme il était avant que cette mission le modifie ?",
-        mission_files_undo_all_confirm="Remettre chaque fichier modifié par cette mission comme il était avant ?",
+        mission_files_undo_all_confirm="Remettre chaque fichier listé ici comme il était avant cette étape ?",
         mission_files_undo_failed="Certaines modifications n'ont pas pu être annulées :\n{0}",
+        mission_tokens_round="{0} pour cette étape",
         mission_tokens="{0} jetons",
         mission_tokens_detail="Entrée {0} · Sortie {1}. Comptés pendant que Humbug suivait la mission",
         mission_working_for="Au travail depuis {0}",
@@ -1252,6 +1261,8 @@ def get_french_strings() -> LanguageStrings:
         ),
         mission_report_stats="Étapes terminées : {0} sur {1}  ·  Agents dans l'équipe : {2}",
         mission_follow_up="Poser une question de suivi",
+        mission_next_steps="Et ensuite ?",
+        mission_next_step_tooltip="Demander au responsable de faire ceci ensuite",
         mission_activity_reversible_approved="{0} approuvé — enregistré dans le journal",
         mission_activity_everything_approved="{0} approuvé — l'approbation automatique est réglée sur Tout",
         mission_activity_user_message="Vous, à {0} : « {1} »",

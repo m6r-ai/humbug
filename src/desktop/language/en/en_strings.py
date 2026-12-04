@@ -764,6 +764,7 @@ def get_english_strings() -> LanguageStrings:
         mission_lead_waiting="Waiting for your reply",
         mission_reply="Reply",
         mission_composer_reply="Reply to the mission lead… ({key} to submit)",
+        mission_composer_suggestion="Try: {0}  (Tab to use it)",
         mission_task_progress="Progress",
         mission_task_evidence="Evidence",
         mission_task_worked_by="Worked on by {0}",
@@ -788,6 +789,7 @@ def get_english_strings() -> LanguageStrings:
         mission_milestone_planning="Next: planning what is left of the goal",
         mission_milestone_checks="Next: getting the done checks to pass",
         mission_milestone_follow_up="Next: planning your new request",
+        mission_glance_asked="You asked",
         mission_glance_now="Now",
         mission_glance_progress="Progress",
         mission_glance_blocked_step="Blocked step: {0}",
@@ -1053,16 +1055,20 @@ def get_english_strings() -> LanguageStrings:
         mission_search="Search missions",
         mission_search_none="No missions match",
         mission_report_save_word="Save as a Word document…",
+        mission_report_save_pdf="Save as PDF…",
         mission_report_copy_image="Copy as an image",
         mission_report_files="In this report:",
         mission_report_open_file="Open {0}",
         mission_report_save_word_title="Save the report as a Word document",
         mission_report_word_filter="Word documents (*.docx)",
+        mission_report_save_pdf_title="Save the report as a PDF",
+        mission_report_pdf_filter="PDF documents (*.pdf)",
         mission_report_save_failed="The report could not be saved: {0}",
         mission_files_title="Files Changed",
         mission_files_hint=(
-            "Changes made through Humbug's own tools, as the change journal recorded them. A command "
-            "run in a terminal can change files without being listed."
+            "Changes made in this round of the mission, since you last asked for new work, through Humbug's "
+            "own tools, as the change journal recorded them. A command run in a terminal can change files "
+            "without being listed."
         ),
         mission_files_undo_all="Undo all",
         mission_files_created="{0} created",
@@ -1087,6 +1093,8 @@ def get_english_strings() -> LanguageStrings:
             "fails, the lead is sent back to fix it, up to 3 times."
         ),
         mission_checks_title="Done Checks",
+        mission_checks_run_again="Run again",
+        mission_checks_run_again_tip="Ask the lead to run every done check again now",
         mission_checks_hint="The lead runs each check and reports what it saw. Commands it runs still need your approval.",
         mission_checks_count="{0}/{1} passed",
         mission_check_passed="Passed",
@@ -1097,6 +1105,7 @@ def get_english_strings() -> LanguageStrings:
             "back. Look at the results under Done Checks, then send guidance, or press Carry on to give "
             "it {0} more tries."
         ),
+        mission_activity_checks_requested="Asked the lead to run the {0} done checks again",
         mission_activity_checks_passed="All {0} done checks passed",
         mission_activity_checks_failed="Done checks not passed: {0}",
         mission_activity_files_undone="You undid the changes to {0} files",
@@ -1112,8 +1121,9 @@ def get_english_strings() -> LanguageStrings:
         mission_file_changed_since="Changed since",
         mission_files_undo_title="Undo changes",
         mission_files_undo_confirm="Put {0} back as it was before this mission changed it?",
-        mission_files_undo_all_confirm="Put every file this mission changed back as it was before?",
+        mission_files_undo_all_confirm="Put every file listed here back as it was before this round changed it?",
         mission_files_undo_failed="Some changes could not be undone:\n{0}",
+        mission_tokens_round="{0} this round",
         mission_tokens="{0} tokens",
         mission_tokens_detail="Input {0} · Output {1}. Counted while Humbug was following the mission",
         mission_working_for="Working for {0}",
@@ -1184,6 +1194,8 @@ def get_english_strings() -> LanguageStrings:
         ),
         mission_report_stats="Steps done: {0} of {1}  ·  Agents on the team: {2}",
         mission_follow_up="Ask a follow-up",
+        mission_next_steps="What next?",
+        mission_next_step_tooltip="Ask the lead to do this next",
         mission_activity_reversible_approved="Approved {0} — recorded in the journal",
         mission_activity_everything_approved="Approved {0} — auto-approve is set to Everything",
         mission_activity_user_message="You, to {0}: “{1}”",

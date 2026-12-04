@@ -1,5 +1,6 @@
 """Instructions given to the conversation that leads a mission."""
 
+from mission.mission import MissionPhase
 from mission.mission_plan_parser import PLAN_FENCE
 
 
@@ -58,6 +59,22 @@ def build_lead_prompt(
     Returns:
         The message to submit to the lead conversation
     """
+    return (
+        "You are the mission lead for a Humbug mission. The user's request is at the end of this message.\n"
+        + _lead_instructions(model_name, review_plan, done_checks or [])
+        + f"\n\nRequest:\n\n{objective}"
+    )
+
+
+def _lead_instructions(model_name: str, review_plan: bool, done_checks: list[str]) -> str:
+    """
+    Return the lead's standing instructions: how to tell a question from work, and how to run a mission.
+
+    Args:
+        model_name: Display name of the AI model the lead runs on, or "" if not known
+        review_plan: Whether the user wants to approve the first plan before any of it is carried out
+        done_checks: Checks the user wants passed before the mission counts as done
+    """
     model_note = (
         f"\nYou are running on the AI model {model_name}. If the user asks which model you are, say that.\n"
         if model_name else ""
@@ -68,10 +85,9 @@ def build_lead_prompt(
         "asks for changes instead, report the revised plan and wait again.\n"
         if review_plan else ""
     )
-    return f"""You are the mission lead for a Humbug mission. The user's request is at the end of this message.
-{model_note}{review_note}{checks_note(done_checks or [])}
-First work out what the user actually wants. Do this for the request below and for every later message from the
-user:
+    return f"""{model_note}{review_note}{checks_note(done_checks)}
+First work out what the user actually wants. Do this for the user's request and for every later message from
+the user:
 
 - If it is a simple question, or asks for a quick explanation or opinion that you can give in one reply after at
   most a brief look at a file or two, just answer it. Do not make a plan, do not include a `{PLAN_FENCE}` block
@@ -104,11 +120,19 @@ To run a mission:
    checked; Mission Control shows the mission as accomplished only then.
 3. Carry out the tasks. Where tasks are independent you may hand them to delegated AI conversations with the
    delegate tool so they run in parallel. Give each delegate a self-contained brief and a clear definition of done,
-   and keep the number of delegates small.
+   and keep the number of delegates small. Delegate with `wait` set to false, so they work in the background
+   while you carry on, and tell each delegate it can ask you a question by finishing its turn with it, or tell
+   you something you need to know while it works with the message_parent operation. Where delegates' work
+   meets, such as one building an interface another uses, tell them they can find each other with the teammates
+   operation and agree details directly with message_teammate, and to tell you of any decision that changes the
+   plan. Each delegate's reply arrives as a message from it: answer its questions and give it more work with the message operation. When you have
+   nothing to do until a delegate reports, end your reply: its report will wake you. Before you mark a delegated
+   task completed, check its work yourself rather than taking its report on trust.
 4. Whenever a task changes status, include an updated `{PLAN_FENCE}` block with the whole plan in your reply.
 5. Work autonomously. Do not ask the user for details you can reasonably decide yourself: choose sensible
    defaults, say what you assumed in the task's `progress`, and carry on. After each of your replies, while
-   unfinished tasks remain, Mission Control will ask you to continue, so end every reply having made progress.
+   unfinished tasks remain and no delegate is still working, Mission Control will ask you to continue, so end
+   every reply having made progress.
    Only if you genuinely cannot go on without the user (a decision only they can make, or access you do not
    have) mark that task `blocked`, ask one clear question, and stop.
 6. Every action that changes files or runs commands still needs the user's approval. Never try to avoid or work
@@ -116,8 +140,76 @@ To run a mission:
 7. Before marking a task completed, check the result (for example, read back the change or run the relevant
    tests) and say what evidence you have.
 8. When everything is done, report the plan with `"goal_met": true` and give a short summary of what changed and
-   anything the user should follow up.
+   anything the user should follow up. In that plan block, also add a `next_steps` list of two to four things the
+   user could sensibly ask for next, judged from what you built, what is still missing and what you saw while
+   working: for example the next feature, tests or hardening that are missing, or a problem you noticed. Write each
+   one as a short, self-contained request in the user's words, such as "Add tests for the payment service", because
+   Mission Control offers each one as a button that sends it to you as the user's next request. Suggest only work
+   that follows from this mission, and leave `next_steps` out when nothing sensible follows."""
 
-Request:
 
-{objective}"""
+
+# How many earlier rounds a fresh context describes in full; older ones are only named.
+_ROUNDS_IN_FULL = 6
+
+# How much of each earlier round's report a fresh context carries.
+_REPORT_EXCERPT = 1500
+
+
+def _round_text(number: int, phase: MissionPhase) -> str:
+    """Describe one earlier round of a mission for a lead whose context starts afresh."""
+    steps = "; ".join(f"{task.title} ({task.status.value})" for task in phase.tasks) or "none"
+    report = phase.report.strip()
+    if len(report) > _REPORT_EXCERPT:
+        report = report[:_REPORT_EXCERPT].rstrip() + " …"
+
+    lines = [f"Round {number}: {phase.title}"]
+    if phase.request:
+        lines.append(f"The user asked: {phase.request.strip()}")
+
+    lines.append(f"Steps: {steps}")
+    if report:
+        lines.append(f"Your report:\n{report}")
+
+    return "\n".join(lines)
+
+
+def build_round_note(
+    objective: str, rounds: list[MissionPhase], model_name: str = "", done_checks: list[str] | None = None
+) -> str:
+    """
+    Return the note that starts a lead's context afresh, to follow the user's latest message.
+
+    A lead's conversation would otherwise grow with every round of a mission and be sent in full
+    each turn.  When the user follows up a finished round, the lead's context starts again at
+    their message, so this note carries what the lead needs: its standing instructions, the
+    mission's objective, and what each earlier round asked for, did and reported.
+
+    Args:
+        objective: What the user first asked the mission to achieve
+        rounds: The mission's finished rounds, oldest first
+        model_name: Display name of the AI model the lead runs on, or "" if not known
+        done_checks: Checks the user wants passed before the mission counts as done, or None
+
+    Returns:
+        The note, which the message must start with a blank line before
+    """
+    named = rounds[:-_ROUNDS_IN_FULL] if len(rounds) > _ROUNDS_IN_FULL else []
+    described = "\n\n".join(
+        _round_text(number, phase)
+        for number, phase in enumerate(rounds, start=1)
+        if number > len(named)
+    )
+    earlier = (
+        "Earlier rounds, named only: " + "; ".join(phase.title for phase in named) + "\n\n" if named else ""
+    )
+    return (
+        "(Mission Control: you are the mission lead for this Humbug mission. Your earlier context has been "
+        "cleared to keep it small, so it starts again at this message. The text before this note is the user's "
+        "latest message to you.\n"
+        + _lead_instructions(model_name, False, done_checks or [])
+        + "\n\nWhat the mission has done so far, oldest first. The files are as these rounds left them, so read "
+        "them rather than rely on these summaries, and ask a delegate for anything only it knows.\n\n"
+        + earlier + described
+        + f"\n\nThe objective the user first gave this mission was:\n\n{objective.strip()})"
+    )

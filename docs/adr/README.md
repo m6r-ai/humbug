@@ -96,3 +96,5 @@ What costs, risks, or constraints does this decision impose?
 | [0024](0024-two-bounds-context-and-load.md) | Two bounds — context and load | Accepted |
 | [0025](0025-editor-writes-are-file-writes.md) | An editor write is a file write | Accepted |
 | [0026](0026-autonomous-mode.md) | Autonomous Mode — conversation-native missions alongside Classic Mode | Proposed — Pending Maintainer Review |
+| [0027](0027-two-way-delegation.md) | Two-way messaging between a delegating conversation and its children | Accepted |
+| [0028](0028-lead-context-per-round.md) | A mission lead's context starts afresh with each round of work | Accepted |

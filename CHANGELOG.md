@@ -79,6 +79,38 @@ New features:
     does not verify; resuming relies on the lead checking what was finished; recent activity is not kept after
     the mindspace closes; and auto-approve's protection is only as good as the change journal, which covers
     files inside the mindspace below its size limit. Missions are stored in `.humbug/missions/`.
+- A delegating AI and its child AIs can now talk to each other while they work. A parent can let a child work
+  in the background and carry on itself, and the child's reply arrives as a message when it finishes. A child
+  can ask its parent a question or tell it about a decision, and the parent can answer, redirect the child or
+  give it more to do. Messages between AIs need no approval and never cancel an approval you have given. A
+  Mission Control lead uses this to work with its helpers as a team, and waits for them without being asked to
+  continue. Messages waiting to be read are not kept if Humbug closes. See ADR-0027 and the Delegating Tasks
+  Between AIs chapter of the user manual.
+- Mission Control's summary strip now shows **You asked**: the request the mission is working on in the
+  current round, from your objective to your latest follow-up, beside what the lead is doing now.
+- Mission Control's **Files Changed** lists only the current round of work: after a follow-up brings a new
+  plan, it shows what that plan changed rather than everything since the mission started.
+- A mission lead's memory now starts afresh with each round of work: when you follow up a finished plan, the
+  AI is sent your follow-up with a summary of the earlier rounds and its instructions, rather than the
+  whole mission so far, so long missions stay fast and affordable instead of growing until they hit the
+  model's limit. The full conversation is still kept and shown. See ADR-0028.
+- Messages waiting for an AI to read them, such as a helper's report that arrived while the lead was busy,
+  are now kept when Humbug closes and delivered with the next message. A resumed mission's lead is told
+  which helpers were cut off before they reported.
+- Delegated AIs working for the same parent can now find each other and message each other directly, for
+  example to agree how their pieces of work fit together.
+- Mission Control shows the tokens the current round has used beside the total, and each earlier result
+  sums up its round: files created, changed and deleted, lines added and removed, and tokens used.
+- The **Done Checks** card has **Run again**, to have the lead run every done check again at any time.
+- A finished mission's report can be saved as a PDF, as well as a Word document.
+- A finished mission's report now offers **What next?**: up to four follow-ups the lead suggests, such as
+  missing tests or the next feature. Clicking one sends it to the lead as your follow-up, and the first is
+  shown in the empty message box, where **Tab** puts it ready to edit and send.
+- Terminals, files and other tabs that an Autonomous mission's lead or helpers open now open behind the
+  current tab, like the conversations it delegates to, instead of taking a column of their own and taking
+  the keyboard focus.
+- A column holding Mission Control keeps the width its full dashboard needs when other columns open beside
+  it: the other columns narrow first. Widths you set by dragging are kept as you set them.
 - The change journal now ignores editor swap files (`*.swp`) by default, so they no longer appear in the
   change list.
 - Added GPT 6.2 models.
@@ -86,6 +118,7 @@ New features:
 
 Bug fixes:
 
+- Two messages sent to an idle conversation at the same moment could start two AI replies at once.
 - The "approve all writes in this message turn" text label did not use the correct background colour.
 - A tab the AI opened took the keyboard focus and made itself the current tab, even though it is opened
   in another column so the user can keep working. Focus is now decided once, when the tab is opened, and

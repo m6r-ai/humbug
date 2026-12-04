@@ -92,6 +92,8 @@ class AIConversation:
         # Conversation state and interruption handling
         self._state = ConversationState.IDLE
         self._pending_user_messages: list[AIMessage] = []
+        self._pending_interrupts = False
+        self._closed = False
 
         # Callbacks for events
         self._callbacks: dict[AIConversationEvent, set[Callable]] = {
@@ -339,11 +341,28 @@ class AIConversation:
         finally:
             self._conversation.end_load()
 
+        self.restore_saved_state(history)
+
+    def restore_saved_state(self, history: AIConversationHistory) -> None:
+        """
+        Take up where a saved history left off: where the AI's context starts, and the messages it had not read.
+
+        The waiting messages are delivered with the next message the conversation is sent.
+
+        Args:
+            history: The history as it was saved
+        """
+        self._conversation.set_context_start(history.context_start())
+        self._pending_user_messages = history.pending_messages()
+        self._conversation.set_pending_messages(self._pending_user_messages)
+
     async def submit_message(
         self,
         requester: str | None,
         user_message: str,
-        attachment_guids: list[str] | None = None
+        attachment_guids: list[str] | None = None,
+        interrupts: bool = True,
+        fresh_context: bool = False
     ) -> None:
         """
         Submit a user message to the conversation.
@@ -352,31 +371,55 @@ class AIConversation:
         appended to the tool results as user feedback. If streaming an AI response,
         the message will be queued and processed after the current cycle completes.
 
+        A message that interrupts is the user changing course: it ends any standing
+        approval and refuses the next tool authorization so the AI reads it first.
+        One that does not, such as a report from a delegated conversation, waits for
+        the next point the AI reads messages and leaves the turn as it was.
+
         Args:
             requester: Name of the user submitting the message (or None)
             user_message: The user message to submit
             attachment_guids: Optional list of attachment GUIDs to associate with the message
+            interrupts: Whether the message interrupts the AI's current work
+            fresh_context: Whether the AI's context starts afresh at this message, so it is no longer
+                sent what came before; ignored for a message that has to wait to be read
         """
         settings = self.conversation_settings()
-
-        # A new message starts a new turn, so any standing approval has lapsed.
-        self._auto_approve_file_changes = False
 
         # If we're actively processing, queue the message
         if self._state in (ConversationState.EXECUTING_TOOLS, ConversationState.STREAMING_AI_RESPONSE):
             self._logger.info("[conv=%s] Queuing message during active processing", self._conversation_id)
+            if interrupts:
+                # The user changing course mid-turn ends any standing approval they gave for it.
+                self._auto_approve_file_changes = False
+                self._pending_interrupts = True
+
             message = AIMessage.create(
                 AIMessageSource.USER_QUEUED,
                 user_message,
+                user_name=requester,
                 model=settings.model,
-            provider=settings.provider,
+                provider=settings.provider,
                 temperature=settings.temperature,
                 reasoning_capability=settings.reasoning,
                 reasoning_effort=settings.reasoning_effort,
             )
             self._pending_user_messages.append(message)
+            self._conversation.set_pending_messages(self._pending_user_messages)
             await self._trigger_event(AIConversationEvent.MESSAGE_ADDED_AND_COMPLETED, message)
             return
+
+        # A new message starts a new turn, so any standing approval has lapsed.
+        self._auto_approve_file_changes = False
+
+        # The turn is under way from here, so a message sent before its task runs is queued
+        # for it rather than starting a second turn alongside it.
+        self._state = ConversationState.STREAMING_AI_RESPONSE
+
+        # Messages still waiting from before, such as ones kept when Humbug closed, come first.
+        if self._pending_user_messages:
+            waiting = self._take_pending_user_messages()[0]
+            user_message = f"{waiting}\n\n{user_message}" if waiting else user_message
 
         # Normal submission when idle
         message = AIMessage.create(
@@ -391,6 +434,9 @@ class AIConversation:
             attachments=attachment_guids if attachment_guids else None,
         )
         self._conversation.add_message(message)
+        if fresh_context:
+            self._conversation.set_context_start(message.id)
+
         await self._trigger_event(AIConversationEvent.MESSAGE_ADDED_AND_COMPLETED, message)
 
         # Start AI response
@@ -437,7 +483,7 @@ class AIConversation:
                 self._is_streaming = False
                 return
 
-            stream = backend.stream_message(self._conversation, self._settings)
+            stream = backend.stream_message(self._conversation.request_view(), self._settings)
             async for response in stream:
                 await self._update_streaming_response(
                     reasoning=response.reasoning,
@@ -531,8 +577,9 @@ class AIConversation:
             True if authorized, False if denied
         """
         # Before we request tool approval, check we don't have a queued message from the user.  If we do, we should process
-        # that first since it may impact the tool call or even make it irrelevant.
-        if self._pending_user_messages:
+        # that first since it may impact the tool call or even make it irrelevant.  A queued message that does not
+        # interrupt, such as a delegated conversation's report, is read with the tool results instead.
+        if self._pending_interrupts:
             self._logger.debug("Processing %d queued messages before requesting tool authorization",
                                 len(self._pending_user_messages))
             return False
@@ -829,22 +876,10 @@ class AIConversation:
                         break
 
         # Check for pending queued messages and append them to tool results
-        queued_content = ""
         if self._pending_user_messages:
             self._logger.debug("Appending %d queued messages to tool results", len(self._pending_user_messages))
 
-            # Collect queued messages
-            queued_texts = []
-            for msg in self._pending_user_messages:
-                if msg.content:
-                    queued_texts.append(msg.content)
-
-            # Format as user feedback
-            if queued_texts:
-                queued_content = "\n\n".join([f"{text}" for text in queued_texts])
-
-            # Clear the queue
-            self._pending_user_messages.clear()
+        queued_content = self._take_pending_user_messages()[0]
 
         # Create a specific user message with the tool results (and any queued messages)
         tool_response_message = AIMessage.create(
@@ -1216,6 +1251,47 @@ class AIConversation:
         self._auto_approve_file_changes = False
         await self._trigger_event(AIConversationEvent.COMPLETED)
 
+    def close(self) -> None:
+        """Note that the conversation has been closed: nothing saves or shows it from now on."""
+        self._closed = True
+
+    def is_closed(self) -> bool:
+        """
+        Return True if the conversation has been closed.
+
+        A conversation with no tab, such as a mission lead Mission Control runs, is not
+        closed: only closing its transcript closes it.
+        """
+        return self._closed
+
+    def has_queued_messages(self) -> bool:
+        """Return True if messages are waiting to be read, so the conversation will carry on after this turn."""
+        return bool(self._pending_user_messages)
+
+    def _take_pending_user_messages(self) -> tuple[str, str | None]:
+        """
+        Remove the queued messages and return their combined text, and who sent them.
+
+        Returns:
+            The queued texts joined into one, and the sender's name if every message came from
+            the same sender, or None if they came from more than one or none was named
+        """
+        # Collect queued messages
+        queued_texts = []
+        senders = set()
+        for msg in self._pending_user_messages:
+            senders.add(msg.user_name)
+            if msg.content:
+                queued_texts.append(msg.content)
+
+        # Clear the queue
+        self._pending_user_messages.clear()
+        self._conversation.set_pending_messages([])
+        self._pending_interrupts = False
+
+        # Format as user feedback
+        return "\n\n".join(queued_texts), senders.pop() if len(senders) == 1 else None
+
     async def _handle_pending_user_messages(self) -> None:
         """Process any user messages queued during AI response streaming."""
         # Check if we have any queued messages to process.
@@ -1225,22 +1301,13 @@ class AIConversation:
         self._logger.debug("Processing %d queued messages after AI response completion",
                             len(self._pending_user_messages))
 
-        # Collect queued messages
-        queued_texts = []
-        for msg in self._pending_user_messages:
-            if msg.content:
-                queued_texts.append(msg.content)
-
-        # Format as user feedback
-        queued_content = "\n\n".join([f"{text}" for text in queued_texts])
-
-        # Clear the queue
-        self._pending_user_messages.clear()
+        queued_content, sender = self._take_pending_user_messages()
 
         # Create a specific user message with the queued messages
         queued_message = AIMessage.create(
             AIMessageSource.USER,
-            content=queued_content
+            content=queued_content,
+            user_name=sender
         )
         self._conversation.add_message(queued_message)
         await self._trigger_event(AIConversationEvent.MESSAGE_ADDED, queued_message)
@@ -1333,6 +1400,8 @@ class AIConversation:
                     self._logger.exception("Error cancelling tool %s", tool_name)
 
         self._pending_user_messages.clear()
+        self._conversation.set_pending_messages([])
+        self._pending_interrupts = False
 
         self._state = ConversationState.IDLE
 

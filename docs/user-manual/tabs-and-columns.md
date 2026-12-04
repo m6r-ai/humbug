@@ -52,6 +52,12 @@ columns manually.
 
 You can resize columns by dragging the splitter handles between them.
 
+When a column is added or closed, Humbug sizes the columns for you. Each column gets the width its
+tabs suit, and when they do not all fit, they narrow in proportion. A column holding Mission Control
+is the exception: it keeps the width its full dashboard needs, and the other columns give up their
+space first. It narrows only when the other columns are already as narrow as they go. Widths you set
+by dragging a handle are kept as you set them, Mission Control's included.
+
 ---
 
 ## Working with tabs

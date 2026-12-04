@@ -2,6 +2,7 @@
 
 import asyncio
 import dataclasses
+import math
 from datetime import datetime, timedelta, timezone
 import os
 import re
@@ -30,6 +31,7 @@ from mission.mission_snapshot import (
 from PySide6.QtWidgets import QLabel
 
 from desktop.mission_tab import mission_tab as mission_tab_module
+from desktop.mission_tab import mission_report as mission_report_module
 from desktop.mission_tab import mission_widget as mission_widget_module
 from desktop.mission_tab import mission_scene as mission_scene_module
 from desktop.mission_tab import mission_network as mission_network_module
@@ -83,7 +85,9 @@ def submitted(monkeypatch):
     """Record messages submitted to conversations instead of sending them to an AI."""
     calls: list[str] = []
 
-    async def fake_submit(_self, _requester, user_message, attachment_guids=None):  # pylint: disable=unused-argument
+    async def fake_submit(  # pylint: disable=unused-argument
+        _self, _requester, user_message, attachment_guids=None, interrupts=True, fresh_context=False
+    ):
         calls.append(user_message)
 
     monkeypatch.setattr(AIConversation, "submit_message", fake_submit)
@@ -1265,6 +1269,45 @@ class TestMissionAtAGlance:
         assert fresh is not None and fresh.progress_text.startswith("Finished: Earlier docs")
         tab.deleteLater()
 
+    def test_glance_names_what_the_user_asked_for_in_this_round(self, mindspace_sandbox, qapp) -> None:  # pylint: disable=unused-argument
+        """The glance shows the request the current round answers: the objective, then each follow-up as it is sent."""
+        tab = MissionTab("mission")
+        mission = self._mission()
+
+        def glance() -> MissionGlanceView:
+            view = tab._mission_view(self._snapshot(mission, MissionStatus.RUNNING)).glance  # pylint: disable=protected-access
+            assert view is not None
+            return view
+
+        assert glance().asked_detail == mission.objective
+        mission.request = "Add a changelog\nwith every release"
+        assert (glance().asked_text, glance().asked_detail) == ("Add a changelog", "Add a changelog\nwith every release")
+        mission.follow_up = "Now translate it"
+        assert glance().asked_text == "Now translate it"
+        tab.deleteLater()
+
+    def test_earlier_round_says_what_it_changed_and_cost(self, mindspace_sandbox, qapp) -> None:  # pylint: disable=unused-argument
+        """A counted round lists its files, lines and tokens; one from before they were kept says nothing."""
+        tab = MissionTab("mission")
+        counted = MissionPhase(
+            "Docs", "", [], "2026-11-09T09:00:00+00:00", tokens=85000, files_created=2, files_changed=1,
+            lines_added=120, lines_removed=4,
+        )
+        assert tab._round_summary(counted) == "2 created  ·  1 changed  ·  +120 −4 lines  ·  85k tokens"  # pylint: disable=protected-access
+        assert tab._round_summary(MissionPhase("Old", "", [], "2026-11-09T09:00:00+00:00")) == ""  # pylint: disable=protected-access
+        tab.deleteLater()
+
+    def test_tokens_say_what_this_round_has_cost(self, mindspace_sandbox, qapp) -> None:  # pylint: disable=unused-argument
+        """Once a mission has earlier rounds, its token count adds what the current round has used."""
+        tab = MissionTab("mission")
+        mission = self._mission()
+        mission.input_tokens = 1_200_000
+        assert "this round" not in tab._tokens_text(mission)  # pylint: disable=protected-access
+        mission.history = [MissionPhase("Earlier docs", "", [], "2026-11-09T09:00:00+00:00")]
+        mission.round_tokens_from = 1_000_000
+        assert tab._tokens_text(mission).endswith("200k this round")  # pylint: disable=protected-access
+        tab.deleteLater()
+
     def test_follow_up_to_a_finished_mission_shows_it_is_being_worked_on(self, mindspace_sandbox, qapp) -> None:  # pylint: disable=unused-argument
         """While the lead works on the user's latest message, the message is named at the top; not before or after."""
         tab = MissionTab("mission")
@@ -1408,6 +1451,20 @@ class TestMilestonesAndCelebration:
         assert not shown(MissionStatus.COMPLETED)
         assert marked == ["m"]
         tab.deleteLater()
+
+    def test_request_is_shown_with_the_whole_of_it_on_hover(self, qapp) -> None:  # pylint: disable=unused-argument
+        """What the user asked for is a fact of its own, shortened, with the whole request as its tooltip."""
+        widget = MissionWidget()
+        widget.set_mission(dataclasses.replace(
+            _view(completed=False, stage=2),
+            glance=MissionGlanceView("", MissionTone.ACCENT, "", "Add a changelog", "Add a changelog\nwith every release"),
+        ))
+        cell, _badge, caption, value = widget._glance_cells["asked"]  # pylint: disable=protected-access
+        assert not cell.isHidden()
+        assert caption.text() == "YOU ASKED"
+        assert value.text() == "Add a changelog"
+        assert value.toolTip() == "Add a changelog\nwith every release"
+        widget.deleteLater()
 
     def test_glance_facts_show_with_their_text_and_hide_without(self, qapp) -> None:  # pylint: disable=unused-argument
         """Each fact under the title appears only when it has something to say, and the facts go when neither has."""
@@ -1611,6 +1668,123 @@ class TestMissionJourney:
         assert "docs/" in widget._report_body.text()  # pylint: disable=protected-access
         assert widget._report_stats.text().startswith("Steps done: 2 of 2")  # pylint: disable=protected-access
         assert widget._confetti.is_celebrating()  # pylint: disable=protected-access
+        widget.deleteLater()
+
+    def test_suggested_next_steps_are_offered_and_ask_for_the_one_clicked(self, qapp) -> None:  # pylint: disable=unused-argument
+        """Each next step the lead suggests is a button on the report, and clicking one asks for it."""
+        widget = MissionWidget()
+        chosen: list[str] = []
+        widget.next_step_selected.connect(chosen.append)
+        widget.set_mission(dataclasses.replace(_view(completed=True, stage=3), next_steps=["Add tests", "Deploy"]))
+
+        assert not widget._next_steps_row.isHidden()  # pylint: disable=protected-access
+        layout = widget._next_steps_layout  # pylint: disable=protected-access
+        rows = [layout.itemAt(i).widget() for i in range(layout.count())]
+        assert [row.accessibleName() for row in rows] == ["Add tests", "Deploy"]
+        QTest.mouseClick(rows[1], Qt.MouseButton.LeftButton)
+        assert chosen == ["Deploy"]
+        widget.deleteLater()
+
+    def test_first_suggestion_is_offered_in_the_composer(self, qapp) -> None:  # pylint: disable=unused-argument
+        """The composer shows the lead's first suggestion, and Tab in the empty box puts it there to send."""
+        widget = MissionWidget()
+        widget.set_mission(dataclasses.replace(_view(completed=True, stage=3), next_steps=["Add tests", "Deploy"]))
+        widget.resize(1200, 900)
+        widget.show()
+        QApplication.processEvents()
+        composer = widget._input  # pylint: disable=protected-access
+
+        assert "Add tests" in composer.placeholderText()
+        QTest.keyClick(composer, Qt.Key.Key_Tab)
+        assert composer.toPlainText() == "Add tests"
+        widget.deleteLater()
+
+    def test_composer_offers_nothing_once_work_resumes(self, qapp) -> None:  # pylint: disable=unused-argument
+        """A mission at work again offers no suggestion, and Tab does not fill the box."""
+        widget = MissionWidget()
+        widget.set_mission(dataclasses.replace(_view(completed=True, stage=3), next_steps=["Add tests"]))
+        widget.set_mission(_view(completed=False, stage=2))
+        composer = widget._input  # pylint: disable=protected-access
+
+        assert "Add tests" not in composer.placeholderText()
+        QTest.keyClick(composer, Qt.Key.Key_Tab)
+        assert composer.toPlainText() == ""
+        widget.deleteLater()
+
+    def test_long_suggestions_wrap_rather_than_widen_the_report(self, qapp) -> None:  # pylint: disable=unused-argument
+        """However long a suggestion is, the finished report fits a narrow window, and the composer's hint keeps to one line."""
+        widget = MissionWidget()
+        long_step = "Build a Gateway SDK load generator to replace the CLI-bound performance baseline " * 3
+        widget.set_mission(dataclasses.replace(_view(completed=True, stage=3), next_steps=[long_step]))
+        widget.resize(420, 900)
+        widget.show()
+        QApplication.processEvents()
+
+        assert widget._next_steps_row.minimumSizeHint().width() < 300  # pylint: disable=protected-access
+        composer = widget._input  # pylint: disable=protected-access
+        hint = composer.placeholderText()
+        assert hint.endswith("…") and composer.fontMetrics().horizontalAdvance(hint) <= composer.viewport().width()
+        assert long_step.strip() in composer.toolTip()
+        widget.deleteLater()
+
+    def test_sending_a_message_takes_the_user_to_what_they_asked(self, qapp) -> None:  # pylint: disable=unused-argument
+        """Once the mission shows a message the user sent, the page glides to the request; it does not before or again."""
+        widget = MissionWidget()
+        widget.resize(1200, 900)
+        widget.show()
+        asked = MissionGlanceView("", MissionTone.ACCENT, "", "Add tests", "Add tests")
+        working = dataclasses.replace(_view(completed=False, stage=2), glance=asked)
+        glided: list[QWidget] = []
+        widget.glide_to = glided.append  # type: ignore[method-assign]
+
+        widget.set_mission(dataclasses.replace(_view(completed=True, stage=3), glance=asked, next_steps=["Add tests"]))
+        layout = widget._next_steps_layout  # pylint: disable=protected-access
+        QTest.mouseClick(layout.itemAt(0).widget(), Qt.MouseButton.LeftButton)
+        # The mission has not taken up the message yet, so the page stays on the report.
+        widget.set_mission(dataclasses.replace(_view(completed=True, stage=3), glance=asked, next_steps=["Add tests"]))
+        assert not glided
+
+        widget.set_mission(working)
+        assert glided == [widget._glance_cells["asked"][0]]  # pylint: disable=protected-access
+        widget.set_mission(working)
+        assert len(glided) == 1
+
+        widget._input.setPlainText("And the docs")  # pylint: disable=protected-access
+        QTest.keyClick(widget._input, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)  # pylint: disable=protected-access
+        widget.set_mission(working)
+        assert len(glided) == 2
+        widget.deleteLater()
+
+    def test_message_to_a_mission_with_no_request_shown_leaves_the_page(self, qapp) -> None:  # pylint: disable=unused-argument
+        """Where nothing shows what was asked, as in a classic mission, sending a message does not move the page later."""
+        widget = MissionWidget()
+        widget.show()
+        glided: list[QWidget] = []
+        widget.glide_to = glided.append  # type: ignore[method-assign]
+        widget.set_mission(_view(completed=False, stage=2))
+        widget._input.setPlainText("Hello")  # pylint: disable=protected-access
+        QTest.keyClick(widget._input, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)  # pylint: disable=protected-access
+        widget.set_mission(_view(completed=False, stage=2))
+        widget.set_mission(dataclasses.replace(
+            _view(completed=False, stage=2), glance=MissionGlanceView("", MissionTone.ACCENT, "", "Later", "Later")
+        ))
+        assert not glided
+        widget.deleteLater()
+
+    def test_run_again_asks_for_the_checks_to_be_run(self, qapp) -> None:  # pylint: disable=unused-argument
+        """The Done Checks card's Run again button reports that the user wants the checks run."""
+        widget = MissionWidget()
+        asked: list[bool] = []
+        widget.checks_rerun_requested.connect(lambda: asked.append(True))
+        widget._checks_rerun.click()  # pylint: disable=protected-access
+        assert asked == [True] and widget._checks_rerun.text() == "Run again"  # pylint: disable=protected-access
+        widget.deleteLater()
+
+    def test_report_without_suggestions_offers_none(self, qapp) -> None:  # pylint: disable=unused-argument
+        """A finished mission whose lead suggested nothing shows no next steps."""
+        widget = MissionWidget()
+        widget.set_mission(_view(completed=True, stage=3))
+        assert widget._next_steps_row.isHidden()  # pylint: disable=protected-access
         widget.deleteLater()
 
     def test_opening_the_report_folds_does_not_celebrate_again(self, qapp) -> None:  # pylint: disable=unused-argument
@@ -1826,6 +2000,17 @@ class TestAgentFollowUp:
         snapshot = types.SimpleNamespace(mission=None)
         speech = tab._agent_speech(lead, "Theo", "", snapshot, None, ["Ada"])  # type: ignore[arg-type]  # pylint: disable=protected-access
         assert speech == "Waiting for Ada to finish and report back…"
+        tab.deleteLater()
+
+    def test_lead_waiting_on_background_helpers_says_so(self, mindspace_sandbox, qapp) -> None:  # pylint: disable=unused-argument
+        """A lead that ended its turn while helpers work in the background names the helpers it is waiting for."""
+        tab = MissionTab("mission")
+        lead = MissionAgent(
+            context_id="lead", title="lead", is_lead=True, state=MissionAgentState.IDLE, tool_name="", tool_target=""
+        )
+        snapshot = types.SimpleNamespace(mission=None)
+        speech = tab._agent_speech(lead, "Theo", "", snapshot, None, ["Ada", "Nova"])  # type: ignore[arg-type]  # pylint: disable=protected-access
+        assert speech == "Waiting for Ada, Nova to finish and report back…"
         tab.deleteLater()
 
 
@@ -3321,7 +3506,9 @@ class TestComposerTools:
         """A file attached in the composer is read as a conversation tab reads it and sent with the mission's brief."""
         sent: list[list[str] | None] = []
 
-        async def fake_submit(_self, _requester, _user_message, attachment_guids=None):
+        async def fake_submit(  # pylint: disable=unused-argument
+            _self, _requester, _user_message, attachment_guids=None, interrupts=True, fresh_context=False
+        ):
             sent.append(attachment_guids)
 
         monkeypatch.setattr(AIConversation, "submit_message", fake_submit)
@@ -4110,7 +4297,7 @@ class TestFinalReport:
     ])
     def test_table_written_under_its_sentence_is_recognised(self, before, after) -> None:
         """A table straight under the line introducing it is set apart, and nothing else is changed."""
-        assert mission_widget_module._with_tables_set_apart(before) == after  # pylint: disable=protected-access
+        assert mission_report_module.with_tables_set_apart(before) == after
 
     def test_table_under_its_sentence_is_shown_and_copied_as_a_table(self, qapp) -> None:  # pylint: disable=unused-argument
         """Such a table is drawn as a table in the report, and copied as one."""
@@ -4238,7 +4425,7 @@ class TestFinishedMissionPage:
         widget.deleteLater()
 
     def test_rarer_actions_are_offered_on_the_report(self, qapp, monkeypatch) -> None:  # pylint: disable=unused-argument
-        """With the mission card put away, the report's own menu offers keeping the report, switching mode and deleting."""
+        """With the mission card put away, the report's own menu offers keeping the report as Word or PDF, switching mode and deleting."""
         widget = self._finished()
         offered: list[str] = []
         menu = mock.MagicMock()
@@ -4249,7 +4436,8 @@ class TestFinishedMissionPage:
 
         widget._report_more_button.click()  # pylint: disable=protected-access
         assert offered == [
-            strings.mission_report_save_word, strings.mission_report_copy_image, strings.mission_run_again,
+            strings.mission_report_save_word, strings.mission_report_save_pdf, strings.mission_report_copy_image,
+            strings.mission_run_again,
             strings.mission_switch_to_classic, strings.mission_delete,
         ]
         widget.deleteLater()
@@ -5176,6 +5364,14 @@ class TestReportActions:
         assert document[:2] == b"PK"
         assert b"word/document.xml" in document
 
+    def test_report_becomes_a_pdf(self, qapp) -> None:  # pylint: disable=unused-argument
+        """The report is turned into a PDF document of at least one page."""
+        document = mission_report_module.report_as_pdf(
+            "# Done\n\nWrote the guide.\n| Area | Status |\n|---|---|\n| Docs | Done |", QApplication.font()
+        )
+        assert document.startswith(b"%PDF")
+        assert b"/Type /Page" in document
+
     def test_saved_report_is_recorded_in_the_journal(self, mindspace_sandbox) -> None:  # pylint: disable=unused-argument
         """Saving the report in the mindspace records the write, so it can be undone like any change."""
         mindspace = MindspaceManager().mindspace()
@@ -5206,6 +5402,25 @@ class TestReportActions:
 
         assert offered and offered[0].endswith("Mission report.docx")
         assert (tmp_path / "out.docx").read_bytes()[:2] == b"PK"
+        tab.close_tab()
+        MissionServiceHolder().release()
+
+    def test_tab_saves_the_report_as_a_pdf(self, mindspace_sandbox, qapp, monkeypatch, tmp_path) -> None:  # pylint: disable=unused-argument
+        """Save as PDF offers the mission's name with a .pdf extension and writes a PDF there."""
+        tab = MissionTab("mission")
+        tab.attach_service()
+        offered: list[str] = []
+
+        def ask(_parent, _title, directory, _filter):
+            offered.append(directory)
+            return str(tmp_path / "out.pdf"), ""
+
+        monkeypatch.setattr(mission_tab_module.QFileDialog, "getSaveFileName", ask)
+        tab._selected_mission_id = "m"  # pylint: disable=protected-access
+        tab._on_report_pdf_requested("# Done")  # pylint: disable=protected-access
+
+        assert offered and offered[0].endswith("Mission report.pdf")
+        assert (tmp_path / "out.pdf").read_bytes().startswith(b"%PDF")
         tab.close_tab()
         MissionServiceHolder().release()
 
@@ -5459,4 +5674,15 @@ class TestLockedDecisions:
         tab._auto_approve_note = lambda _decision, _mission: ""  # type: ignore[method-assign]  # pylint: disable=protected-access
         assert not tab._decision_view(decision).answerable  # pylint: disable=protected-access
         assert tab._decision_view(dataclasses.replace(decision, unlocked_path="docs/a.md")).answerable  # pylint: disable=protected-access
+        tab.deleteLater()
+
+
+class TestMissionTabWidth:
+    """Mission Control keeps room for its full layout when columns are shared."""
+
+    def test_minimum_width_is_the_full_layout_width(self, mindspace_sandbox, qapp) -> None:  # pylint: disable=unused-argument
+        """The tab asks for the width at which its dashboard keeps the side panel beside the main column."""
+        tab = MissionTab("mission")
+
+        assert tab.minimum_width() == math.ceil(1020 * StyleManager().zoom_factor())
         tab.deleteLater()

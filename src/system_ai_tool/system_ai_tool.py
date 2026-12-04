@@ -284,14 +284,21 @@ class SystemAITool(AITool):
 
         return abs_path
 
-    def _requester_tab_id(self, requester_ref: Any) -> str | None:
-        """Return the tab_id of the conversation that issued this tool call."""
+    def _requester_id(self, requester_ref: Any) -> str:
+        """
+        Return the ID that names the conversation that issued this tool call as the requester of an open.
+
+        That is its tab's ID.  A conversation with no tab, such as a mission lead Mission Control
+        runs, is named by its conversation ID instead, so the open is still known to be the AI's
+        rather than the user's.
+        """
         for info in self._mindspace.contexts().list_all():
             model = self._mindspace.contexts().get_model(info.context_id, ConversationContext)
             if model is not None and model.ai_transcript_conversation().inner_conversation() is requester_ref:
                 return info.context_id
 
-        return None
+        conversation_id = getattr(requester_ref, "conversation_id", None)
+        return conversation_id() if callable(conversation_id) else ""
 
     def _tab_info_dict(self, info: Any) -> dict[str, Any]:
         """
@@ -345,7 +352,7 @@ class SystemAITool(AITool):
             if directory and not os.path.exists(directory):
                 os.makedirs(directory, exist_ok=True)
 
-            requester_id = self._requester_tab_id(requester_ref) or ""
+            requester_id = self._requester_id(requester_ref)
             context_id = self._mindspace.contexts().open(
                 context_type="editor",
                 path=file_path,
@@ -379,7 +386,7 @@ class SystemAITool(AITool):
     ) -> AIToolResult:
         """Create a new terminal tab."""
         try:
-            requester_id = self._requester_tab_id(requester_ref) or ""
+            requester_id = self._requester_id(requester_ref)
             context_id = self._mindspace.contexts().open(
                 context_type="terminal",
                 title="Terminal",
@@ -424,7 +431,7 @@ class SystemAITool(AITool):
         try:
             self._mindspace.ensure_mindspace_dir(self._mindspace.conversations_rel_path())
 
-            requester_id = self._requester_tab_id(requester_ref) or ""
+            requester_id = self._requester_id(requester_ref)
             title = os.path.splitext(os.path.basename(conversation_path))[0]
             context_id = self._mindspace.contexts().open(
                 context_type="conversation",
@@ -542,7 +549,7 @@ class SystemAITool(AITool):
             ai_conversation.update_conversation_settings(conversation_settings)
             transcript = AITranscriptConversation(full_path, ai_conversation)
 
-            requester_id = self._requester_tab_id(requester_ref) or ""
+            requester_id = self._requester_id(requester_ref)
             context_id = self._mindspace.contexts().open(
                 context_type="conversation",
                 path=full_path,
@@ -607,7 +614,7 @@ class SystemAITool(AITool):
             )
 
         try:
-            requester_id = self._requester_tab_id(requester_ref) or ""
+            requester_id = self._requester_id(requester_ref)
             norm_path = os.path.normpath(preview_path)
             name = os.path.basename(norm_path)
             is_mindspace_root = norm_path == os.path.normpath(self._mindspace.mindspace_path())
@@ -665,7 +672,7 @@ class SystemAITool(AITool):
             )
 
         try:
-            requester_id = self._requester_tab_id(requester_ref) or ""
+            requester_id = self._requester_id(requester_ref)
             context_id = self._mindspace.contexts().open(
                 context_type="diff",
                 path=file_path,

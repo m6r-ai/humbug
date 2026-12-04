@@ -372,11 +372,13 @@ class MissionResultView:
         heading: Which round it was, when it finished and how much of its plan was done
         request_text: What the user asked for in that round, or ""
         report: The lead's final report on that round, or ""
+        summary_text: What the round changed and the tokens it used, or "" for a round from before they were kept
     """
     key: str
     heading: str
     request_text: str
     report: str
+    summary_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -401,7 +403,8 @@ class MissionChatView:
 @dataclass(frozen=True)
 class MissionGlanceView:
     """
-    The mission at a glance, shown with its title: what it is doing now and how far it has got.
+    The mission at a glance, shown with its title: what the user asked for, what it is doing now and how
+    far it has got.
 
     Each fact has one place on the dashboard, so neither repeats what is said elsewhere: a notice
     that the mission was interrupted, paused or failed says what is happening instead of the lead,
@@ -411,10 +414,14 @@ class MissionGlanceView:
         now_text: What is happening now, in the lead's words, or "" when something else says it
         now_tone: Colour of that
         progress_text: How far the mission has got and what comes next, or "" before any step is done
+        asked_text: What the user asked for that the mission is working on now, shortened, or ""
+        asked_detail: The whole of that request
     """
     now_text: str
     now_tone: MissionTone
     progress_text: str
+    asked_text: str = ""
+    asked_detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -427,7 +434,8 @@ class MissionView:
     `glance` is the mission at a glance, or None where it is not shown, and
     `working_on_text` says the lead is working on the user's latest message,
     or is "" when it is not.  `celebrate` is set the one time the mission's
-    completion is to be celebrated.
+    completion is to be celebrated.  `next_steps` are the requests the lead suggests the user
+    could make next, offered with the final report.
     """
     header: MissionHeaderView
     stats: list[MissionStatView]
@@ -452,3 +460,4 @@ class MissionView:
     checks: list[MissionCheckView] = field(default_factory=list)
     checks_summary: str = ""
     report_files: list[str] = field(default_factory=list)
+    next_steps: list[str] = field(default_factory=list)

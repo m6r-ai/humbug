@@ -322,3 +322,39 @@ def test_a_mission_is_over_its_limit_only_when_it_has_one_and_used_it():
     assert not mission.over_budget()
     mission.token_budget = 1000
     assert mission.over_budget()
+
+
+class TestNextStepsAreStored:
+    """The next steps the lead suggests are kept with the mission."""
+
+    def test_next_steps_survive_a_round_trip(self):
+        """The suggestions are saved and loaded in order."""
+        mission = _mission()
+        mission.next_steps = ["Add tests", "Deploy"]
+        assert Mission.from_dict(mission.to_dict()).next_steps == ["Add tests", "Deploy"]
+
+    def test_record_without_next_steps_loads_with_none(self):
+        """A record from before suggestions were kept loads with none."""
+        data = _mission().to_dict()
+        data.pop("nextSteps")
+        assert not Mission.from_dict(data).next_steps
+
+
+class TestRoundsAreStored:
+    """Where the current round of work starts in the change journal is kept with the mission."""
+
+    def test_round_start_survives_a_round_trip(self):
+        """The round's start and a pending follow-up's start are saved and loaded."""
+        mission = _mission()
+        mission.round_journal_from = 12
+        mission.follow_up_journal_from = 20
+        loaded = Mission.from_dict(mission.to_dict())
+        assert (loaded.round_journal_from, loaded.follow_up_journal_from) == (12, 20)
+
+    def test_record_without_rounds_lists_from_the_start(self):
+        """A record from before rounds were kept loads with its changes counted from the mission's start."""
+        data = _mission().to_dict()
+        data.pop("roundJournalFrom")
+        data.pop("followUpJournalFrom")
+        loaded = Mission.from_dict(data)
+        assert (loaded.round_journal_from, loaded.follow_up_journal_from) == (0, 0)

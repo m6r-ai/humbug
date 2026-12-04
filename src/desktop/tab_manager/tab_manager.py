@@ -18,6 +18,7 @@ from desktop.status_message import StatusMessage
 from desktop.style_manager import StyleManager
 from desktop.tab.tab_base import TabBase
 from desktop.tab_manager.column_splitter import ColumnSplitter
+from desktop.tab_manager.column_widths import fit_column_widths
 from desktop.tab_manager.column_widget import ColumnWidget
 from desktop.tab_manager.spacer_drop_widget import SpacerDropWidget
 from desktop.tab_manager.tab_bar import TabBar
@@ -2511,10 +2512,13 @@ class TabManager(QWidget):
 
         Each column is sized to its preferred width. Tabs that return None from preferred_width()
         are treated as having the zoom-scaled default preferred width. If the total of all column
-        widths is less than the available width, symmetric spacers centre the content.
+        widths is less than the available width, symmetric spacers centre the content.  When it
+        is more, columns shrink in proportion, but none below the minimum width its tabs ask for:
+        the other columns give up the space first.
 
         When reset_layout is True, any user-customised column widths are discarded so
-        that columns return to their preferred sizes.
+        that columns return to their preferred sizes.  Widths the user chose are honoured as
+        they are, without the tabs' minimums.
         """
         # Don't reset sizes while the user is actively dragging a handle.
         if self._column_splitter.user_resizing():
@@ -2551,37 +2555,37 @@ class TabManager(QWidget):
                 return
 
         # Compute each column's preferred width. Tabs returning None use the default.
+        # A column's minimum is the largest any of its tabs asks for.
         col_preferred: list[int] = []
+        col_minimum: list[int] = []
         for column in self._tab_columns:
             pref: int | None = None
+            minimum = min_col_width
             for i in range(column.count()):
                 tab = cast(TabBase, column.widget(i))
                 tab_pref = tab.preferred_width()
                 if tab_pref is not None:
                     pref = tab_pref if pref is None else max(pref, tab_pref)
 
+                minimum = max(minimum, tab.minimum_width() or 0)
+
             col_preferred.append(pref if pref is not None else default_col_width)
+            col_minimum.append(minimum)
 
-        total_preferred = sum(max(min_col_width, p) for p in col_preferred)
-        sizes = [min_col_width] * len(self._tab_columns)
-
-        total_preferred += self._column_splitter.handleWidth() * (len(self._tab_columns) - 1)
+        wanted = [max(m, p) for m, p in zip(col_minimum, col_preferred)]
+        handle_total = self._column_splitter.handleWidth() * (len(self._tab_columns) - 1)
+        total_preferred = sum(wanted) + handle_total
 
         if total_preferred <= available:
             # Enough room: give each column its preferred width and centre with spacers.
-            for i, p in enumerate(col_preferred):
-                sizes[i] = max(min_col_width, p)
-
+            sizes = wanted
             slack = available - total_preferred
             self._left_spacer.setFixedWidth(math.ceil(slack / 2))
             self._right_spacer.setFixedWidth(slack // 2)
 
         else:
             # Not enough room: scale proportionally, no spacers.
-            scale = available / total_preferred
-            for i, p in enumerate(col_preferred):
-                sizes[i] = max(min_col_width, math.ceil(p * scale))
-
+            sizes = fit_column_widths(wanted, col_minimum, min_col_width, available - handle_total)
             self._left_spacer.setFixedWidth(0)
             self._right_spacer.setFixedWidth(0)
 

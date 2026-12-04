@@ -37,9 +37,9 @@ three, in reverse.
 | `quick-switcher.md` | `src/desktop/quick_switcher/`, `src/desktop/palette.py` |
 | `attachments.md` | `src/desktop/conversation_tab/conversation_input.py`, attachment extraction for PDF/DOCX |
 | `forking-conversations.md` | `src/desktop/conversation_sidebar/` (folders, pinning, undo/redo), `src/conversation_dag/`, ADR-0019 |
-| `delegation.md` | `src/delegate_ai_tool/`, `src/conversation_dag/`, ADR-0011 |
+| `delegation.md` | `src/delegate_ai_tool/`, `src/conversation_dag/`, ADR-0011, ADR-0027 |
 | `token-usage.md` | `src/desktop/usage_tab/`, `src/mindspace/mindspace_usage.py` |
-| `mission-control.md` | `src/desktop/mission_tab/`, `src/mission/`, `src/desktop/mission_sidebar/`, ADR-0026 (autonomous mode) |
+| `mission-control.md` | `src/desktop/mission_tab/`, `src/mission/`, `src/desktop/mission_sidebar/`, ADR-0026 (autonomous mode), ADR-0028 (lead context per round) |
 | `user-settings.md` | `src/desktop/user/`, `src/desktop/settings_dialog.py` (`_build_display_page`, `_build_file_access_page`, `_build_network_access_page`, `_build_ai_backends_page`), `src/filesystem_ai_tool/filesystem_access_settings.py`, `src/http_ai_tool/http_access_settings.py` |
 | `mindspace-settings.md` | `src/mindspace/mindspace_settings.py`, `src/desktop/settings_dialog.py` (the `This Mindspace` pages) |
 | `conversation-settings.md` | `src/desktop/conversation_tab/conversation_settings_dialog.py`, `src/ai/ai_conversation_settings.py` |
