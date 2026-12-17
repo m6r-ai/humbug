@@ -90,7 +90,6 @@ def mindspace_sandbox(qapp, tmp_path, monkeypatch):
     UserManager._instance = None  # pylint: disable=protected-access
 
     manager = MindspaceManager()
-    manager._home_config = str(tmp_path / "mindspace.json")  # pylint: disable=protected-access
     path = str(tmp_path / "mindspace")
     manager.create_mindspace(path, [])
     manager.open_mindspace(path)
@@ -101,7 +100,7 @@ def mindspace_sandbox(qapp, tmp_path, monkeypatch):
         conversations_dir=manager.mindspace().conversations_dir(),
     )
 
-    manager._release_claim()  # pylint: disable=protected-access
+    manager.close_mindspace()
     MindspaceManager._instance = None  # pylint: disable=protected-access
     UserManager._instance = None  # pylint: disable=protected-access
 

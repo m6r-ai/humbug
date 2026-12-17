@@ -236,7 +236,9 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 - `language/` - Localization support
 - `log_tab/` - Log tab implementation
 - `markdown/` - Markdown and code rendering stack
-- `mindspace/` - Qt-facing mindspace singleton (`MindspaceManager`), directory tracking, VCS polling, and mindspace folder management
+- `mindspace/` - Qt-facing mindspace singleton (`MindspaceManager`, which wraps
+  `mindspace.MindspaceSession` with Qt signals), directory tracking, the VCS poller's Qt
+  wrapper, and mindspace folder management
 - `preview_sidebar/` - Preview panel implementation
 - `preview_tab/` - Preview tab implementation
 - `search_sidebar/` - Search panel implementation
@@ -354,6 +356,14 @@ Front-end-agnostic mindspace model. Manages the mindspace path, settings, search
 interactions log, the context registry, and the conversations directory (`.humbug/conversations/`).
 Conversations are migrated from the legacy `conversations/` root directory on open.
 No Qt or GUI dependencies.
+
+`MindspaceSession` is a process's hold on the mindspace it has open, and is what a
+front-end opens and closes a mindspace through.  It owns the `Mindspace` model, the
+exclusive claim (a `json_store.acquire` lock under `.humbug/`) that refuses a mindspace
+another instance already has open, the last and recently opened mindspaces in
+`~/.humbug/mindspace.json` (merged on write so every instance's entries survive), and the
+change poller.  Every front-end must open mindspaces through it, or two front-ends could
+hold the same mindspace at once.
 
 The interaction log (`MindspaceInteractions`) is an append-only store of segmented JSON Lines
 files under `.humbug/log/`, addressed by contiguous sequence numbers that start at 1.  It never

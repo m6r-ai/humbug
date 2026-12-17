@@ -87,7 +87,6 @@ modules:
       - help_ai_tool
       - http_ai_tool
       - http_client
-      - json_store
       - markdown_
       - menai_ai_tool
       - mindspace
@@ -246,6 +245,7 @@ modules:
       - ai_tool
       - context
       - conversation_context
+      - json_store
       - path_matching
     external_dependencies:
       - "standard_library"
