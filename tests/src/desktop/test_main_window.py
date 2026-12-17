@@ -14,11 +14,12 @@ import tempfile
 import pytest
 from PySide6.QtWidgets import QDialog, QWidget
 
+from user.instance_registry import InstanceRegistry
+
 from desktop.language.en.en_strings import get_english_strings
 from desktop.language.language_strings import LanguageStrings
 from desktop.main_window import MainWindow
 from desktop.message_box import MessageBoxButton, MessageBoxType
-from desktop.user.instance_registry import InstanceRegistry
 from mindspace.mindspace_error import MindspaceError, MindspaceExistsError
 
 

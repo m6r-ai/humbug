@@ -8,7 +8,7 @@ import threading
 
 import pytest
 
-from desktop import json_store
+from user import json_store
 
 
 class TestReadJson:

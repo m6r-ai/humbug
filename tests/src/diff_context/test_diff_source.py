@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from desktop.diff_tab.diff_source import DiffSourceError, GitWorkingTreeDiffSource, JournalDiffSource
+from diff_context.diff_source import DiffSourceError, GitWorkingTreeDiffSource, JournalDiffSource
 from mindspace.journal_entry import JournalActor
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_settings import MindspaceSettings

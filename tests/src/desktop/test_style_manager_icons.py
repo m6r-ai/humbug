@@ -4,7 +4,8 @@
 import pytest
 from PySide6.QtGui import QIcon, QRegion
 
-from desktop.color_theme import ColorTheme
+from user.color_theme import ColorTheme
+
 from desktop.quick_switcher.quick_switcher_widget import QuickSwitcherWidget
 from desktop.style_manager import StyleManager
 

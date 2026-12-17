@@ -10,16 +10,16 @@ from PySide6.QtGui import QKeyEvent, QResizeEvent
 from diff import DiffParser, DiffParseError
 from diff.diff_types import DiffHunk
 from syntax import ProgrammingLanguageUtils
-
-from desktop.diff_tab.diff_source import (
+from diff_context.diff_row import DiffRow, DiffRowType, DiffViewMode
+from diff_context.diff_source import (
     DiffSourceError, GitWorkingTreeDiffSource, JournalDiffSource,
 )
+from diff_context.diff_view_builder import DiffViewBuilder
+
 from desktop.style_manager import StyleManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.language.language_manager import LanguageManager
 from desktop.diff_tab.diff_pane import DiffPane
-from desktop.diff_tab.diff_row import DiffRow, DiffRowType, DiffViewMode
-from desktop.diff_tab.diff_view_builder import DiffViewBuilder
 from desktop.widgets import SMOOTH_SCROLL_DURATION_MS, SMOOTH_SCROLL_INTERVAL_MS
 
 

@@ -248,9 +248,9 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 - `terminal_tab/` - Terminal tab implementation
 - `trash_sidebar/` - Trash panel: lists deleted conversations and restores or destroys
   them
-- `user/` - User management: global settings (`UserManager`, `UserSettings`), the
-  registry of running instances (`InstanceRegistry`), and launching a second instance
-  with the same configuration (`LaunchContext`)
+- `user/` - Qt-facing user management: the settings singleton that loads, saves and
+  watches the global settings file (`UserManager`), and launching a second instance with
+  the same configuration (`LaunchContext`)
 - `vcs_sidebar/` - VCS/diff panel implementation
 - `widgets/` - Reusable Qt widgets
 
@@ -258,7 +258,9 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 Unified diff parsing and application with fuzzy matching.
 
 ### `src/diff_context/`
-Context model for open diff tabs (`DiffContext`).
+Context model for open diff tabs (`DiffContext`), the sources a diff is loaded from
+(`GitWorkingTreeDiffSource`, `JournalDiffSource`), and the row model a diff view is
+built from (`DiffRow`, `DiffViewBuilder`).  No Qt dependencies.
 
 ### `src/document_converter_ai_tool/`
 AI tool implementation for converting documents between supported formats (e.g. Markdown ↔ DOCX).
@@ -461,6 +463,12 @@ AI tool implementation for terminal tab operations (read, write, status).
 
 ### `src/terminal_context/`
 Context model for open terminal tabs (`TerminalContext`).
+
+### `src/user/`
+Front-end-agnostic user state: the global settings dataclass (`UserSettings`) and the
+values it holds (`ColorTheme`, `LanguageCode`, `OnboardingTourStatus`,
+`UserFileSortOrder`), the registry of running instances (`InstanceRegistry`), and the
+atomic JSON file helpers both use (`json_store`).  No Qt dependencies.
 
 ### `src/version/`
 The single source of truth for the Humbug version number (`CURRENT_VERSION`).  The

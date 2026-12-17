@@ -343,7 +343,7 @@ class TestMovingATabKeepsItsContext:
 @pytest.fixture
 def arabic(tab_manager):
     """Switch to a right-to-left language for the duration of a test."""
-    from desktop.language.language_code import LanguageCode  # pylint: disable=import-outside-toplevel
+    from user.language_code import LanguageCode  # pylint: disable=import-outside-toplevel
 
     manager = tab_manager._language_manager  # pylint: disable=protected-access
     original = manager.current_language()

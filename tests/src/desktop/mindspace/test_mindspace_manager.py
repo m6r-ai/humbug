@@ -6,7 +6,7 @@ import os
 import pytest
 
 # pylint: disable=wrong-import-position
-from desktop import json_store
+from user import json_store
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from mindspace.mindspace_error import MindspaceAlreadyOpenError
 from mindspace.mindspace_settings import MindspaceSettings

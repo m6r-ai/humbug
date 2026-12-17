@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmap, QResizeEvent
 
 from context.context_info import ContextInfo
 from context.context_registry import ContextEvent, ContextRegistry
+from user.user_settings import UserSettings
 
 from desktop.drop_payload import DropPayload
 from desktop.language.language_manager import LanguageManager
@@ -26,7 +27,6 @@ from desktop.tab_manager.tab_manager_error import TabManagerError
 from desktop.tab_manager.tab_overview import TabOverviewEntry, TabOverviewWidget
 from desktop.tab_manager.tab_style import build_tab_manager_stylesheet, build_tab_bar_stylesheet
 from desktop.tab_manager.welcome_widget import WelcomeWidget
-from desktop.user.user_settings import UserSettings
 
 ContextFactory = Callable[[ContextInfo, ContextRegistry, QWidget], "TabBase | None"]
 

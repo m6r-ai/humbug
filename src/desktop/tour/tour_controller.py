@@ -5,11 +5,12 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject
 
+from user.onboarding_tour_status import OnboardingTourStatus
+
 from desktop.language.language_manager import LanguageManager
 from desktop.tour.tour_overlay import TourOverlay
 from desktop.tour.tour_step import TourStep
 from desktop.tour.tour_steps import build_tour_steps
-from desktop.user.onboarding_tour_status import OnboardingTourStatus
 from desktop.user.user_manager import UserError, UserManager
 
 if TYPE_CHECKING:

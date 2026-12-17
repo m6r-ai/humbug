@@ -8,7 +8,7 @@ import sys
 import tempfile
 from collections.abc import Iterator
 
-from desktop.user.instance_registry import InstanceRegistry
+from user.instance_registry import InstanceRegistry
 
 
 def write_record(tmp_dir: str, pid: int, mindspace_path: str, start_time: float) -> None:

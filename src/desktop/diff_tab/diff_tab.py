@@ -8,11 +8,11 @@ from PySide6.QtCore import QRegularExpression
 
 from context.context_registry import ContextRegistry
 from diff_context.diff_context import DiffContext
+from diff_context.diff_row import DiffViewMode
 from editor_context.editor_context import EditorContext
 from git import GitNotFoundError, find_repo_root
 
 from desktop.diff_tab.diff_widget import DiffWidget
-from desktop.diff_tab.diff_row import DiffViewMode
 from desktop.language.language_manager import LanguageManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.mindspace.mindspace_vcs_poller import MindspaceVCSPoller

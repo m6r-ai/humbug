@@ -3,7 +3,7 @@
 import pytest
 
 # pylint: disable=wrong-import-position
-from desktop.language.language_code import LanguageCode
+from user.language_code import LanguageCode
 from desktop.language.language_manager import LanguageManager
 from desktop.sidebar.sidebar_base import SidebarBase
 from desktop.sidebar_manager.sidebar_manager import SidebarManager

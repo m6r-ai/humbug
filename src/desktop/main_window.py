@@ -41,6 +41,9 @@ from mindspace.mindspace_settings import MindspaceSettings
 from preview_ai_tool.preview_ai_tool import PreviewAITool
 from system_ai_tool.system_ai_tool import SystemAITool
 from terminal_ai_tool.terminal_ai_tool import TerminalAITool
+from user.color_theme import ColorTheme
+from user.instance_registry import InstanceRecord, InstanceRegistry
+from user.user_settings import UserSettings
 
 from desktop.about_dialog import AboutDialog
 from desktop.color_role import ColorRole
@@ -81,7 +84,6 @@ from desktop.sidebar_manager import SidebarManager
 from desktop.usage_tab.usage_tab import UsageTab
 from desktop.style_manager import StyleManager
 from desktop.tab.tab_base import TabBase
-from desktop.color_theme import ColorTheme
 from desktop.status_message import StatusMessage
 from desktop.tab_manager import TabManager
 from desktop.terminal_tab.terminal_tab import TerminalTab
@@ -93,9 +95,7 @@ from desktop.journal_sidebar.recorded_version import open_recorded_version
 from desktop.update_checker import UpdateChecker
 from desktop.update_dialog import UpdateDialog
 from desktop.user.user_manager import UserManager, UserError
-from desktop.user.instance_registry import InstanceRecord, InstanceRegistry
 from desktop.user.launch_context import LaunchContext
-from desktop.user.user_settings import UserSettings
 from desktop.vcs_sidebar.vcs_sidebar import VCSSidebar
 
 

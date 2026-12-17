@@ -6,8 +6,9 @@ import tempfile
 
 import pytest
 
+from user.user_settings import UserSettings
+
 from desktop.user.user_manager import UserError, UserManager
-from desktop.user.user_settings import UserSettings
 
 
 @pytest.fixture

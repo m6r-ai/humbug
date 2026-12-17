@@ -1,6 +1,7 @@
 """Tests for translating a diff pane click into an editor line and column."""
 
-from desktop.diff_tab.diff_row import DiffRow, DiffRowType, DiffViewMode
+from diff_context.diff_row import DiffRow, DiffRowType, DiffViewMode
+
 from desktop.diff_tab.diff_widget import DiffWidget
 
 

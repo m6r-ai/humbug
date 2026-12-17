@@ -11,10 +11,10 @@ from PySide6.QtCore import QObject, Signal
 
 from ai import AIBackendSettings, AIManager
 from ai.ai_conversation_settings import AIConversationSettings
+from user import json_store
+from user.user_settings import UserSettings
 
-from desktop import json_store
 from desktop.file_watcher.file_watcher import FileWatcher
-from desktop.user.user_settings import UserSettings
 
 
 class UserError(Exception):

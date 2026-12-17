@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 
-from desktop.user.user_settings import UserSettings
+from user.user_settings import UserSettings
 from http_ai_tool.http_access_settings import HttpAccessSettings
 
 

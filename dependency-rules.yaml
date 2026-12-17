@@ -98,6 +98,7 @@ modules:
       - terminal
       - terminal_ai_tool
       - terminal_context
+      - user
       - version
     external_dependencies:
       - "standard_library"
@@ -110,7 +111,10 @@ modules:
       - "standard_library"
 
   diff_context:
-    internal_dependencies: []
+    internal_dependencies:
+      - diff
+      - git
+      - mindspace
     external_dependencies:
       - "standard_library"
 
@@ -289,6 +293,14 @@ modules:
   terminal_context:
     internal_dependencies:
       - terminal
+    external_dependencies:
+      - "standard_library"
+
+  user:
+    internal_dependencies:
+      - ai
+      - filesystem_ai_tool
+      - http_ai_tool
     external_dependencies:
       - "standard_library"
 

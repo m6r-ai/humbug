@@ -19,13 +19,13 @@ from PySide6.QtWidgets import QMenu, QWidget
 from PySide6.QtSvg import QSvgRenderer
 
 from syntax import TokenType
+from user.color_theme import ColorTheme
 
 from desktop.color_role import ColorRole
 from desktop.icons.icon_pack import active_inactive_icon_names, app_icon_svg, theme_icon_svg, update_icon_svg
 from desktop.palette import (
     COLOR_BLIND_PALETTE, DARK_PALETTE, LIGHT_PALETTE, OCEAN_LIGHT_PALETTE, OverlayPalette, Palette
 )
-from desktop.color_theme import ColorTheme
 
 class ColorMode(Enum):
     """
