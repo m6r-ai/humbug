@@ -18,12 +18,14 @@ from ai_tool_setup import register_ai_tools
 from ai_transcript_conversation import AITranscriptConversation
 from context.context_info import ContextInfo
 from context.context_registry import ContextRegistry
-from diff_context.diff_context import JournalDiffTarget
+from context_model_setup import register_model_factories
+from diff_context.diff_context import DiffContext
 from mindspace.mindspace_error import (
     MindspaceAlreadyOpenError, MindspaceError, MindspaceExistsError
 )
 from mindspace.mindspace_log_level import MindspaceLogLevel
 from mindspace.mindspace_settings import MindspaceSettings
+from preview_context.preview_context import PreviewContext
 from user.color_theme import ColorTheme
 from user.instance_registry import InstanceRecord, InstanceRegistry
 from user.user_settings import UserSettings
@@ -131,11 +133,15 @@ def _create_terminal_tab(
 
 
 def _create_preview_tab(
-    info: ContextInfo, _registry: ContextRegistry, parent: QWidget
-) -> PreviewTab:
+    info: ContextInfo, registry: ContextRegistry, parent: QWidget
+) -> PreviewTab | None:
     """Context factory for PreviewTab."""
-    tab = PreviewTab(info.context_id, info.path, parent)
-    line = _registry.get_model(info.context_id, int)
+    preview_context = registry.get_model(info.context_id, PreviewContext)
+    if preview_context is None:
+        return None
+
+    tab = PreviewTab(info.context_id, info.path, preview_context, parent)
+    line = preview_context.initial_line()
     if line is not None:
         # Zero-delay timer deferring the jump until the tab is laid out. Parented to
         # the tab so it is destroyed with it and can never fire after teardown.
@@ -151,12 +157,12 @@ def _create_diff_tab(
     info: ContextInfo, _registry: ContextRegistry, parent: QWidget
 ) -> DiffTab:
     """Context factory for DiffTab."""
-    target = _registry.get_model(info.context_id, JournalDiffTarget)
+    diff_context = _registry.get_model(info.context_id, DiffContext)
     tab = DiffTab(
         info.context_id, info.path, parent,
-        journal_sequence=target.sequence if target is not None else None,
+        journal_sequence=diff_context.journal_sequence() if diff_context is not None else None,
     )
-    line = _registry.get_model(info.context_id, int)
+    line = diff_context.initial_line() if diff_context is not None else None
     if line is not None:
         # Zero-delay timer deferring the jump until the tab is laid out. Parented to
         # the tab so it is destroyed with it and can never fire after teardown.
@@ -822,6 +828,7 @@ class MainWindow(QMainWindow):
         self._command_registry.register_command(ShellCommandHelp(self._command_registry))
 
         register_ai_tools(mindspace, self._user_manager.settings)
+        register_model_factories(mindspace)
 
         self._startup_timer = QTimer(self)
         self._startup_timer.setSingleShot(True)

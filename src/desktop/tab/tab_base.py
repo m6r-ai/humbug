@@ -203,9 +203,21 @@ class TabBase(QFrame):
 
         Called after the tab is added to a column and after a tab is moved
         between columns.  The default implementation is a no-op.  Tabs that
-
         own a context model (editor, terminal, preview, conversation) override
-        this to register it.
+        this to register it.  A tab whose model the registry builds (diff)
+        overrides it to attach itself as the model's view instead.
+
+        Args:
+            registry: The ContextRegistry for the active mindspace.
+        """
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """
+        Stop being the view of this tab's context model.
+
+        Called when the tab leaves its column, whether it is closing or being
+        rebuilt in another one.  The default implementation is a no-op.  Tabs
+        that attach themselves as a model's view override this to detach.
 
         Args:
             registry: The ContextRegistry for the active mindspace.

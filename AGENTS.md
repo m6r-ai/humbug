@@ -205,6 +205,18 @@ open, their column, position, and focus) and serialises session state.  Each
 context model supplies its own content state via `save_content_state`; the
 frontend supplies view state as an opaque blob.  See ADR-0008.
 
+A context type with a model factory (`register_model_factory`) gets its model from the
+registry: the factory runs as the context opens, before `OPENED`, with the opener's
+`parameters`, and on restore with the saved content state, so the model exists with or
+without a frontend.  A frontend attaches its view to that model and detaches it when the
+view goes away.  The types without a factory still have their model built by the desktop
+tab, and are being moved over one at a time.  See ADR-0026.
+
+### `src/context_model_setup/`
+The one definition of how context models are built: `register_model_factories(registry)`
+gives the registry each context type's factory.  Every front-end calls this, as it calls
+`register_ai_tools`, so a context type moved to a factory is moved for all of them.
+
 ### `src/conversation_ai_tool/`
 AI tool implementation for conversation tab operations (read, search, navigate messages).
 
@@ -273,6 +285,8 @@ Unified diff parsing and application with fuzzy matching.
 Context model for open diff tabs (`DiffContext`), the sources a diff is loaded from
 (`GitWorkingTreeDiffSource`, `JournalDiffSource`), and the row model a diff view is
 built from (`DiffRow`, `DiffViewBuilder`).  No Qt dependencies.
+`create_diff_context` is the diff type's model factory, and `DiffContextView` is what a
+frontend implements to be attached as a diff's view.
 
 ### `src/document_converter_ai_tool/`
 AI tool implementation for converting documents between supported formats (e.g. Markdown ↔ DOCX).
@@ -487,7 +501,11 @@ Public API: `parse(data: bytes) -> PDFDocument` and `extract_text(doc: PDFDocume
 AI tool implementation for preview tab operations (search, scroll).
 
 ### `src/preview_context/`
-Context model for open preview tabs (`PreviewContext`).
+Context model for open preview tabs (`PreviewContext`) and the reader that builds a
+preview's content for a file or directory (`PreviewContent`).  The model owns the content:
+it reads it when first needed and again whenever a view reloads it, so the AI searches
+what the tab shows.  `create_preview_context` is the preview type's model factory, and
+`PreviewContextView` is what a frontend implements to be attached as a preview's view.
 
 ### `src/syntax/`
 Language-specific syntax highlighting system.

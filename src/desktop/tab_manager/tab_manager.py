@@ -578,8 +578,10 @@ class TabManager(QWidget):
             mru_list.remove(tab_id)
 
         del self._tabs[tab_id]
+        registry = self._mindspace_manager.mindspace().contexts()
+        tab.detach_context_models(registry)
         if close_context:
-            self._mindspace_manager.mindspace().contexts().close(tab_id)
+            registry.close(tab_id)
 
         index = column.indexOf(tab)
         tab_bar = column.tabBar()
@@ -1003,7 +1005,8 @@ class TabManager(QWidget):
         cannot be serialised is carried across by the migration state.  The
         context, by contrast, is not destroyed: it is left open and re-pointed at
         the target column, so its content state and view state survive the move.
-        The rebuilt tab then registers a fresh model for the same context.
+        The rebuilt tab then registers a fresh model for the same context, or,
+        where the registry built the model, attaches itself as its view.
 
         Args:
             tab: Tab to move

@@ -7,8 +7,14 @@ import stat
 from datetime import datetime
 
 from mindspace.mindspace import Mindspace
-from desktop.preview_tab.preview_error import PreviewIOError
-from desktop.file_utils import BINARY_IMAGE_EXTENSIONS
+
+from preview_context.preview_error import PreviewIOError
+
+
+IMAGE_EXTENSIONS: frozenset[str] = frozenset({
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp",
+    ".tiff", ".tif", ".webp", ".svg", ".ico",
+})
 
 
 class PreviewContentType(Enum):
@@ -348,7 +354,7 @@ class PreviewContent:
         """
         ext = os.path.splitext(file_path.lower())[1]
 
-        if ext in BINARY_IMAGE_EXTENSIONS:
+        if ext in IMAGE_EXTENSIONS:
             return 'image'
 
         markdown_extensions = {'.md', '.markdown'}

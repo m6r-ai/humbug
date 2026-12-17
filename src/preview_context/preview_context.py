@@ -1,8 +1,24 @@
-from collections.abc import Callable
 import os
 import re
-from typing import Any
+from typing import Any, Protocol
 
+from context.context_info import ContextInfo
+from mindspace.mindspace import Mindspace
+
+from preview_context.preview_content import PreviewContent, PreviewContentType
+from preview_context.preview_error import PreviewIOError
+
+
+class PreviewContextView(Protocol):
+    """The operations on a preview that only a frontend showing it can perform."""
+
+    def scroll_to_content_position(
+        self, block_index: int, section_index: int, position: int, viewport_position: str
+    ) -> bool:
+        """Scroll to a position in the content, returning True if it was reached."""
+
+    def scroll_to_line(self, line: int) -> bool:
+        """Scroll the given source line into view, returning True if it was found."""
 
 
 class PreviewContext:
@@ -10,11 +26,13 @@ class PreviewContext:
     Model-layer context for a preview tab.
 
     Owns the raw content strings from PreviewContent and implements search
-    against them directly.
+    against them directly.  The content is read from the path when it is first
+    needed and again whenever a view reloads it, so what is searched is what
+    was last read.
 
     The visualisation side-effect (scrolling the viewport to a position) is
-    emitted as a callback so the front end can react without the context
-    needing to know about widgets.
+    performed by whichever view a frontend has attached, so the context never
+    needs to know about widgets.  See ADR-0026.
     """
 
     context_type = "preview"
@@ -23,9 +41,8 @@ class PreviewContext:
         self,
         context_id: str,
         path: str,
-        content_blocks: list[tuple[Any, str]],
-        on_scroll_to_position: Callable | None = None,
-        on_scroll_to_line: Callable | None = None,
+        loader: PreviewContent,
+        initial_line: int | None = None,
     ) -> None:
         """
         Initialise the preview context.
@@ -33,19 +50,16 @@ class PreviewContext:
         Args:
             context_id: Stable identifier issued by the ContextRegistry.
             path: Absolute path to the file or directory being previewed.
-            content_blocks: List of (PreviewContentType, str) tuples from
-                PreviewContent.get_preview_content().
-            on_scroll_to_position: Optional callable(block_index, section_index,
-                text_position, viewport_position) invoked when the AI requests a
-                scroll.
-            on_scroll_to_line: Optional callable(line) invoked when a source line
-                should be scrolled into view (e.g. when opened from the editor).
+            loader: Reads the preview content for a path.
+            initial_line: Source line a view should show first (e.g. when
+                opened from the editor), or None.
         """
         self._context_id = context_id
         self._path = path
-        self._content_blocks = content_blocks
-        self._on_scroll_to_position = on_scroll_to_position
-        self._on_scroll_to_line = on_scroll_to_line
+        self._loader = loader
+        self._initial_line = initial_line
+        self._content_blocks: list[tuple[PreviewContentType, str]] | None = None
+        self._view: PreviewContextView | None = None
 
     def context_id(self) -> str:
         """Return the stable context identifier."""
@@ -55,14 +69,63 @@ class PreviewContext:
         """
         Return this preview's content state as a JSON-safe dictionary.
 
-        The content blocks are derived from the file at the path and are
-        repopulated by the frontend when the context is restored, so only the
-        path is persisted.
+        The content blocks are derived from the file at the path and are read
+        again when the context is restored, so only the path is persisted.
 
         Returns:
             Dictionary with a path key.
         """
         return {"path": self._path}
+
+    def path(self) -> str:
+        """Return the path being previewed."""
+        return self._path
+
+    def set_path(self, path: str) -> None:
+        """
+        Preview a different path, as when the file is renamed.
+
+        The content is read from the new path when it is next needed.
+
+        Args:
+            path: The new absolute path.
+        """
+        self._path = path
+        self._content_blocks = None
+
+    def initial_line(self) -> int | None:
+        """Return the source line a view should show first, or None."""
+        return self._initial_line
+
+    def load(self) -> tuple[list[tuple[PreviewContentType, str]], set[str]]:
+        """
+        Read the preview content from the path and keep it as this preview's content.
+
+        Returns:
+            The content blocks, and the paths the content was built from.
+
+        Raises:
+            PreviewIOError: If the path cannot be read.  The content last read
+                is kept.
+        """
+        content_blocks, dependencies = self._loader.get_preview_content(self._path)
+        self._content_blocks = content_blocks
+        return list(content_blocks), dependencies
+
+    def _get_content_blocks(self) -> list[tuple[PreviewContentType, str]]:
+        """
+        Return the content last read, reading it first if it never has been.
+
+        A path that cannot be read has no content.
+        """
+        if self._content_blocks is None:
+            try:
+                self.load()
+
+            except PreviewIOError:
+                return []
+
+        return self._content_blocks or []
 
     def get_info(self) -> dict[str, Any]:
         """
@@ -75,26 +138,15 @@ class PreviewContext:
             content_type = "directory"
 
         else:
-            ext = os.path.splitext(self._path.lower())[1]
-            image_extensions = {
-                '.png', '.jpg', '.jpeg', '.gif', '.bmp',
-                '.tiff', '.tif', '.webp', '.svg', '.ico',
-            }
-            markdown_extensions = {'.md', '.markdown'}
-            if ext in image_extensions:
-                content_type = "image"
+            file_type = self._loader.get_file_type(self._path)
+            content_type = "file" if file_type == "other" else file_type
 
-            elif ext in markdown_extensions:
-                content_type = "markdown"
-
-            else:
-                content_type = "file"
-
+        content_blocks = self._get_content_blocks()
         return {
             "path": self._path,
             "content_type": content_type,
-            "content_blocks": len(self._content_blocks),
-            "has_content": bool(self._content_blocks),
+            "content_blocks": len(content_blocks),
+            "has_content": bool(content_blocks),
         }
 
     def search(
@@ -143,7 +195,7 @@ class PreviewContext:
 
         matches: list[dict[str, Any]] = []
 
-        for block_idx, (_content_type, raw_text) in enumerate(self._content_blocks):
+        for block_idx, (_content_type, raw_text) in enumerate(self._get_content_blocks()):
             if pattern is not None:
                 for m in pattern.finditer(raw_text):
                     pos = m.start()
@@ -197,6 +249,28 @@ class PreviewContext:
             "matches": matches,
         }
 
+    def attach_view(self, view: PreviewContextView) -> None:
+        """
+        Make a frontend's view the one this preview's view operations act on.
+
+        Args:
+            view: The view now showing this preview.
+        """
+        self._view = view
+
+    def detach_view(self, view: PreviewContextView) -> None:
+        """
+        Stop acting on a view that is going away.
+
+        A view that is no longer the attached one is ignored, so a replacement
+        attached first is never detached by the view it replaced.
+
+        Args:
+            view: The view that is going away.
+        """
+        if self._view is view:
+            self._view = None
+
     def scroll_to(
         self,
         block_index: int,
@@ -205,11 +279,10 @@ class PreviewContext:
         viewport_position: str = "center",
     ) -> bool:
         """
-        Request that the frontend scroll to a specific content position.
+        Request that the attached view scroll to a specific content position.
 
-        Validates the block_index against the known content, then fires the
-        on_scroll_to_position callback if one was supplied.  A CLI frontend
-        would supply None and this becomes a no-op beyond the validation.
+        Validates the block_index against the known content before asking the
+        view.
 
         Args:
             block_index:       0-based index of the content block.
@@ -219,36 +292,53 @@ class PreviewContext:
                                ('top', 'center', or 'bottom').
 
         Returns:
-            True if the scroll was requested successfully, False if the
-            block_index is out of range.
+            True if the view scrolled to the position, False if the
+            block_index is out of range, the view could not reach the
+            position, or no view is attached.
         """
-        if block_index < 0 or block_index >= len(self._content_blocks):
+        if block_index < 0 or block_index >= len(self._get_content_blocks()):
             return False
 
-        if self._on_scroll_to_position is not None:
-            return bool(
-                self._on_scroll_to_position(
-                    block_index, section_index, text_position, viewport_position
-                )
-            )
+        if self._view is None:
+            return False
 
-        return True
+        return self._view.scroll_to_content_position(
+            block_index, section_index, text_position, viewport_position
+        )
 
     def scroll_to_line(self, line: int) -> bool:
         """
-        Request that the frontend scroll the given source line into view.
-
-        Fires the on_scroll_to_line callback if one was supplied.  A CLI frontend
-        would supply None and this becomes a no-op.
+        Request that the attached view scroll the given source line into view.
 
         Args:
             line: 1-based source line to bring into view.
 
         Returns:
-            True if the scroll was requested successfully, False if no callback
-            was supplied.
+            True if the line was scrolled into view, False if it was not found
+            or no view is attached.
         """
-        if self._on_scroll_to_line is None:
+        if self._view is None:
             return False
 
-        return bool(self._on_scroll_to_line(line))
+        return self._view.scroll_to_line(line)
+
+
+def create_preview_context(info: ContextInfo, parameters: dict[str, Any], mindspace: Mindspace) -> PreviewContext:
+    """
+    Build the model for a preview context as it opens or is restored.
+
+    Args:
+        info: The context being opened.
+        parameters: The open parameters or restored content state: when
+            opening, an optional line to show first.
+        mindspace: The mindspace model, used for paths in directory listings.
+
+    Returns:
+        The preview context.
+    """
+    return PreviewContext(
+        context_id=info.context_id,
+        path=info.path,
+        loader=PreviewContent(mindspace),
+        initial_line=parameters.get("line"),
+    )

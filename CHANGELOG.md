@@ -58,6 +58,12 @@ Bug fixes:
   AI never asked for appeared with no explanation.  The prompt now names the URL that was redirected.
 - A tool call that asked for approval more than once, such as an HTTP request whose redirect targets each
   need approving, showed only the first prompt.  Every request is now shown.
+- A diff opened from the Journal panel to compare a recorded version with the current file compared
+  against the last commit instead after the mindspace was closed and reopened.  It now still compares
+  against the recorded version.
+- After a previewed file changed, the AI's preview search kept searching the content the tab had when it
+  was opened, so it could miss text the tab was showing or report text that was gone.  It now searches
+  what the tab shows.
 
 ## v59 (2026-11-07)
 

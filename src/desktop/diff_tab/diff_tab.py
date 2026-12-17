@@ -89,14 +89,16 @@ class DiffTab(TabBase):
         self._language_manager.language_changed.connect(self._on_language_changed)
 
     def register_context_models(self, registry: ContextRegistry) -> None:
-        """Register the DiffContext with the registry."""
-        diff_context = DiffContext(
-            context_id=self._tab_id,
-            path=self._path,
-            on_scroll_to_line=self.scroll_to_line,
-            journal_sequence=self._journal_sequence,
-        )
-        registry.register_model(self._tab_id, diff_context)
+        """Attach this tab as the view of the DiffContext the registry built."""
+        diff_context = registry.get_model(self._tab_id, DiffContext)
+        if diff_context is not None:
+            diff_context.attach_view(self)
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """Stop being the view of this tab's DiffContext."""
+        diff_context = registry.get_model(self._tab_id, DiffContext)
+        if diff_context is not None:
+            diff_context.detach_view(self)
 
     def scroll_to_line(self, line: int) -> bool:
         """

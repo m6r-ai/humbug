@@ -1,7 +1,7 @@
 # ADR-0026: The backend creates context models; a frontend attaches views to them
 
 Date: 2026-12-17  
-Status: Proposed
+Status: Accepted
 
 ## Context
 

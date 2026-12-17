@@ -30,7 +30,7 @@ three, in reverse.
 | `journal.md` | `src/desktop/journal_sidebar/`, `src/mindspace/file_journal.py`, `journal_reversal.py`, `mindspace_change_watcher.py`, `mindspace_scan_pruned_paths.py`, `src/path_matching/` (ADR-0018, ADR-0020) |
 | `editing-files.md` | `src/desktop/editor_tab/`, `src/editor_context/`, `src/syntax/` |
 | `terminal.md` | `src/desktop/terminal_tab/`, `src/terminal/` |
-| `preview.md` | `src/desktop/preview_tab/`, `src/markdown_/`, `src/html_/`, `src/pdf/`, `src/docx/` |
+| `preview.md` | `src/desktop/preview_tab/`, `src/preview_context/`, `src/markdown_/`, `src/html_/`, `src/pdf/`, `src/docx/` |
 | `git-diffs.md` | `src/desktop/diff_tab/`, `src/desktop/vcs_sidebar/`, `src/diff/`, `src/git/` |
 | `ai-tools.md` | `src/ai_tool/` (the registry) and `src/ai_tool_setup/` (the tool registrations); per-tool approval behaviour in each `src/*_ai_tool/` module |
 | `searching.md` | `src/desktop/search_sidebar/`, `src/mindspace/mindspace_search_engine.py`, `mindspace_ignored_dirs.py`, `src/desktop/widgets/find_widget.py` |

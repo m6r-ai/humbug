@@ -2344,7 +2344,7 @@ class EditorWidget(QPlainTextEdit):
                 context_type="preview",
                 path=self._path,
                 title=os.path.basename(self._path),
-                initial_model=line,
+                parameters={"line": line},
             )
 
     def _open_in_diff(self, line: int) -> None:
@@ -2371,5 +2371,5 @@ class EditorWidget(QPlainTextEdit):
                 context_type="diff",
                 path=self._path,
                 title=os.path.basename(self._path),
-                initial_model=line,
+                parameters={"line": line},
             )

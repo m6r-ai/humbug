@@ -9,6 +9,8 @@ import uuid
 from context.context_info import ContextInfo
 
 
+ContextModelFactory = Callable[[ContextInfo, dict[str, Any]], Any]
+
 class ContextEvent(Enum):
     """Events emitted by the ContextRegistry."""
     OPENED = auto()        # args: (context_info: ContextInfo, is_ephemeral: bool, requester_id: str)
@@ -39,6 +41,7 @@ class ContextRegistry:
         """Initialise an empty registry."""
         self._contexts: dict[str, ContextInfo] = {}
         self._models: dict[str, Any] = {}
+        self._model_factories: dict[str, ContextModelFactory] = {}
         self._content_state: dict[str, dict[str, Any]] = {}
         self._frontend_state: dict[str, dict[str, Any]] = {}
         self._current_by_column: dict[int, str] = {}
@@ -101,6 +104,7 @@ class ContextRegistry:
         column: int = 0,
         position: int | None = None,
         read_only: bool = False,
+        parameters: dict[str, Any] | None = None,
     ) -> str:
         """
         Register a new open context and emit OPENED.
@@ -128,6 +132,10 @@ class ContextRegistry:
                            appended to the end of the column.
             read_only:     True when the context shows state that must not be
                            written back, such as an earlier version of a file.
+            parameters:    What the context type's model factory needs to
+                           build the model, such as a line to show first.
+                           Ignored when initial_model is given or the type
+                           has no factory.
 
         Returns:
             The context_id for the newly registered context.
@@ -153,8 +161,49 @@ class ContextRegistry:
         if initial_model is not None:
             self._models[context_id] = initial_model
 
+        else:
+            self._create_model(info, parameters or {})
+
         self._emit(ContextEvent.OPENED, info, is_ephemeral, requester_id)
         return context_id
+
+    def register_model_factory(self, context_type: str, factory: ContextModelFactory) -> None:
+        """
+        Set the function that builds the model for every context of a type.
+
+        The factory runs when a context of that type opens, before OPENED is
+        emitted, so the model exists whether or not any frontend shows it.
+
+        Args:
+            context_type: The kind of context the factory builds models for.
+            factory: Callable taking the context's ContextInfo and its open
+                parameters (or, on restore, its saved content state) and
+                returning the model.
+        """
+        self._model_factories[context_type] = factory
+
+    def _create_model(self, info: ContextInfo, parameters: dict[str, Any]) -> None:
+        """
+        Build and store a context's model with its type's factory, if it has one.
+
+        A factory that fails leaves the context without a model rather than
+        failing the open, so one bad entry cannot stop a session restoring.
+
+        Args:
+            info: The context being opened.
+            parameters: The open parameters, or the restored content state.
+        """
+        factory = self._model_factories.get(info.context_type)
+        if factory is None:
+            return
+
+        try:
+            self._models[info.context_id] = factory(info, parameters)
+
+        except Exception:
+            self._logger.exception(
+                "Failed to create model for context %s (%s)", info.context_id, info.context_type
+            )
 
     def close(self, context_id: str) -> None:
         """
@@ -664,6 +713,7 @@ class ContextRegistry:
                 context_id=context_id,
                 column=layout.get("column", 0),
                 position=layout.get("position", 0),
+                parameters=self._content_state[context_id],
             )
 
         focused_id = state.get("focused_id")

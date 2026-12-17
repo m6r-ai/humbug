@@ -48,6 +48,15 @@ modules:
     external_dependencies:
       - "standard_library"
 
+  context_model_setup:
+    internal_dependencies:
+      - context
+      - diff_context
+      - mindspace
+      - preview_context
+    external_dependencies:
+      - "standard_library"
+
   context:
     internal_dependencies: []
     external_dependencies:
@@ -92,6 +101,7 @@ modules:
       - ai_tool_setup
       - ai_transcript_conversation
       - context
+      - context_model_setup
       - conversation_context
       - conversation_dag
       - diff
@@ -122,6 +132,7 @@ modules:
 
   diff_context:
     internal_dependencies:
+      - context
       - diff
       - git
       - mindspace
@@ -278,7 +289,9 @@ modules:
       - "standard_library"
 
   preview_context:
-    internal_dependencies: []
+    internal_dependencies:
+      - context
+      - mindspace
     external_dependencies:
       - "standard_library"
 

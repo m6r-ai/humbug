@@ -742,3 +742,91 @@ class TestReorderWithinColumn:
 
         order = [entry["layout"]["context_id"] for entry in saved["contexts"]]
         assert order == [third, first, second]
+
+
+class TestModelFactories:
+    """A registered factory builds the model of every context of its type."""
+
+    def test_the_model_exists_before_opened_is_emitted(self) -> None:
+        """Subscribers to OPENED find the model the factory built."""
+        registry = ContextRegistry()
+        registry.register_model_factory("stub", lambda info, parameters: _StubModel(info.path))
+        seen: list[object] = []
+        registry.register_callback(
+            ContextEvent.OPENED,
+            lambda info, _ephemeral, _requester: seen.append(registry.get_model(info.context_id, _StubModel)),
+        )
+
+        registry.open(context_type="stub", path="/tmp/a.txt")
+
+        assert len(seen) == 1
+        assert isinstance(seen[0], _StubModel)
+
+    def test_the_factory_receives_the_open_parameters(self) -> None:
+        """What the opener passes as parameters reaches the factory."""
+        registry = ContextRegistry()
+        received: list[dict] = []
+        registry.register_model_factory("stub", lambda info, parameters: received.append(parameters))
+
+        registry.open(context_type="stub", parameters={"line": 3})
+
+        assert received == [{"line": 3}]
+
+    def test_the_factory_receives_empty_parameters_when_none_are_given(self) -> None:
+        """An open with no parameters gives the factory an empty dictionary."""
+        registry = ContextRegistry()
+        received: list[dict] = []
+        registry.register_model_factory("stub", lambda info, parameters: received.append(parameters))
+
+        registry.open(context_type="stub")
+
+        assert received == [{}]
+
+    def test_other_types_are_left_without_a_model(self) -> None:
+        """A type with no factory gets no model."""
+        registry = ContextRegistry()
+        registry.register_model_factory("stub", lambda info, parameters: _StubModel("x"))
+
+        cid = registry.open(context_type="other")
+
+        assert registry.get_model(cid, _StubModel) is None
+
+    def test_an_initial_model_is_used_instead_of_the_factory(self) -> None:
+        """A model supplied by the opener is the context's model, and the factory is not run."""
+        registry = ContextRegistry()
+        calls: list[str] = []
+        registry.register_model_factory("stub", lambda info, parameters: calls.append("ran"))
+        supplied = _StubModel("supplied")
+
+        cid = registry.open(context_type="stub", initial_model=supplied)
+
+        assert registry.get_model(cid, _StubModel) is supplied
+        assert not calls
+
+    def test_a_failing_factory_leaves_the_context_open_without_a_model(self) -> None:
+        """A factory that raises does not stop the context opening."""
+        registry = ContextRegistry()
+
+        def fail(_info, _parameters):
+            raise RuntimeError("broken")
+
+        registry.register_model_factory("stub", fail)
+
+        cid = registry.open(context_type="stub")
+
+        assert registry.get(cid) is not None
+        assert registry.get_model(cid, object) is None
+
+    def test_restore_rebuilds_models_from_their_content_state(self) -> None:
+        """Restoring a session passes each context's saved content state to its factory."""
+        registry = ContextRegistry()
+        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        state = registry.save_state()
+
+        restored = ContextRegistry()
+        restored.register_model_factory("stub", lambda info, parameters: _StubModel(parameters["value"]))
+        restored.restore_state(state)
+
+        model = restored.get_model(cid, _StubModel)
+        assert model is not None
+        assert model.save_content_state() == {"value": "hello"}
