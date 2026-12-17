@@ -230,7 +230,8 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 - `diff_tab/` - Diff tab implementation
 - `editor_tab/` - Editor tab implementation
 - `file_sidebar/` - Files panel implementation
-- `file_watcher/` - Singleton file/directory polling service
+- `file_watcher/` - Singleton file/directory polling service: drives
+  `file_watcher.FileChangeTracker` from a Qt timer that runs only while something is watched
 - `icons/` - Application icon pack
 - `language/` - Localization support
 - `log_tab/` - Log tab implementation
@@ -249,9 +250,9 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 - `trash_sidebar/` - Trash panel: lists deleted conversations and restores or destroys
   them
 - `user/` - Qt-facing user management: the settings singleton (`UserManager`) that
-  wraps `user.UserSettingsStore`, re-emits its changes as a Qt signal and watches the
-  global settings file for other instances' writes, and launching a second instance with
-  the same configuration (`LaunchContext`)
+  wraps `user.UserSettingsStore`, re-emits its changes as a Qt signal and gives it the
+  desktop `FileWatcher` to watch with, and launching a second instance with the same
+  configuration (`LaunchContext`)
 - `vcs_sidebar/` - VCS/diff panel implementation
 - `widgets/` - Reusable Qt widgets
 
@@ -282,6 +283,14 @@ failed write is undone in the buffer.  See ADR-0025.
 
 ### `src/editor_context/`
 Context model for open editor tabs (`EditorContext`, `EditorDiffApplier`).
+
+### `src/file_watcher/`
+Front-end-agnostic file and directory change detection (`FileChangeTracker`).  It polls
+modification times and directory listings rather than using OS notifications, so it
+works on network filesystems and needs only the standard library.  Each
+(path, callback) registration keeps its own baseline.  It has no clock of its own: the
+front-end calls `poll()` and is told through `on_active_changed` when there is anything
+to poll for.
 
 ### `src/filesystem_ai_tool/`
 AI tool implementation for file operations.
@@ -468,7 +477,8 @@ Context model for open terminal tabs (`TerminalContext`).
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and
 keeps the AI backends in step with them (`UserSettingsStore`, which reports changes
-through a callback), the global settings dataclass (`UserSettings`) and the values it
+through a callback and reloads when another instance writes a newer revision, using
+whatever file watching function the front-end passes to `start_watching`), the global settings dataclass (`UserSettings`) and the values it
 holds (`ColorTheme`, `LanguageCode`, `OnboardingTourStatus`,
 `UserFileSortOrder`), the registry of running instances (`InstanceRegistry`), and the
 atomic JSON file helpers both use (`json_store`).  No Qt dependencies.

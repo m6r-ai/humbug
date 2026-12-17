@@ -40,11 +40,12 @@ class UserSettingsStore:
         self._user_path = os.path.expanduser(f"~/{self.USER_DIR}")
         self._settings: UserSettings | None = None
         self._ai_manager = AIManager()
+        self._watching = False
         self._load_settings()
         self._load_fetched_models()
         self._initialize_ai_backends()
 
-    def settings_path(self) -> str:
+    def _get_settings_path(self) -> str:
         """Get path to user settings file."""
         return os.path.join(self._user_path, self.SETTINGS_FILE)
 
@@ -68,7 +69,7 @@ class UserSettingsStore:
             # Ensure user directory exists
             os.makedirs(self._user_path, mode=0o700, exist_ok=True)
 
-            settings_path = self.settings_path()
+            settings_path = self._get_settings_path()
             legacy_path = self._get_legacy_api_keys_path()
 
             # Try to load from new format first
@@ -105,7 +106,7 @@ class UserSettingsStore:
         if not self._settings:
             return
 
-        settings_path = self.settings_path()
+        settings_path = self._get_settings_path()
         self._merge_revision_from_disk(settings_path)
         self._settings.save(settings_path)
         self._logger.info("Saved user settings to %s", settings_path)
@@ -193,7 +194,7 @@ class UserSettingsStore:
         self._settings = new_settings
 
         try:
-            with json_store.locked(self.settings_path()):
+            with json_store.locked(self._get_settings_path()):
                 self._save_settings()
 
         except OSError as e:
@@ -228,7 +229,7 @@ class UserSettingsStore:
             if not hasattr(settings, name):
                 raise UserError(f"Unknown user setting: {name}")
 
-        settings_path = self.settings_path()
+        settings_path = self._get_settings_path()
 
         try:
             with json_store.locked(settings_path):
@@ -286,6 +287,38 @@ class UserSettingsStore:
         except Exception:  # pylint: disable=broad-except
             self._logger.exception("Error notifying listeners of user settings change")
 
+    def start_watching(self, watch_file: Callable[[str, Callable[[str], None]], None]) -> None:
+        """
+        Watch the shared settings file for changes made by other Humbug instances.
+
+        The file is the single source of truth for global settings, shared by every
+        instance.  Watching it is how a change made in one instance reaches the others
+        without an IPC channel.
+
+        Args:
+            watch_file: The front-end's file watching service: called with the path to
+                watch and the callback to run when that path changes.
+        """
+        if self._watching:
+            return
+
+        watch_file(self._get_settings_path(), self._on_settings_file_changed)
+        self._watching = True
+        self._logger.info("Watching user settings file for external changes")
+
+    def _on_settings_file_changed(self, _path: str) -> None:
+        """
+        Handle a detected change to the shared settings file.
+
+        The change may be this instance's own write, so the on-disk revision is
+        compared against the in-memory one and the reload is skipped when they match.
+        """
+        try:
+            self.reload_if_changed()
+
+        except Exception:  # pylint: disable=broad-except
+            self._logger.exception("Failed to reload user settings after external change")
+
     def reload_if_changed(self) -> bool:
         """
         Reload settings from disk if another instance has written a newer revision.
@@ -297,7 +330,7 @@ class UserSettingsStore:
             OSError: If the settings file cannot be read
             json.JSONDecodeError: If the settings file contains invalid JSON
         """
-        settings_path = self.settings_path()
+        settings_path = self._get_settings_path()
         if not os.path.exists(settings_path):
             return False
 

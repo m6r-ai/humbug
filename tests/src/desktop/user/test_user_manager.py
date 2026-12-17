@@ -6,6 +6,7 @@ import pytest
 
 from user.user_settings import UserSettings
 
+from desktop.file_watcher import FileWatcher
 from desktop.user.user_manager import UserManager
 
 
@@ -45,26 +46,37 @@ class TestSettingsChangedSignal:
 
 
 class TestSettingsFileChange:
-    def test_a_newer_revision_on_disk_is_loaded_and_signalled(self, user_manager):
+    @pytest.fixture
+    def file_watcher(self, qapp, monkeypatch):
+        """A fresh FileWatcher singleton."""
+        monkeypatch.setattr(FileWatcher, "_instance", None)
+        watcher = FileWatcher()
+        yield watcher
+
+        watcher.deleteLater()
+        qapp.processEvents()
+        monkeypatch.setattr(FileWatcher, "_instance", None)
+
+    def test_a_newer_revision_on_disk_is_loaded_and_signalled(self, user_manager, file_watcher):
+        user_manager.start_watching()
+        received = []
+        user_manager.settings_changed.connect(lambda: received.append(True))
+
         settings_path = os.path.expanduser("~/.humbug/user-settings.json")
         on_disk = UserSettings.load(settings_path)
         on_disk.check_for_updates = False
         on_disk.save(settings_path)
-
-        received = []
-        user_manager.settings_changed.connect(lambda: received.append(True))
-
-        user_manager._on_settings_file_changed(settings_path)  # pylint: disable=protected-access
+        os.utime(settings_path, (1, 1))
+        file_watcher._timer.timeout.emit()  # pylint: disable=protected-access
 
         assert received == [True]
         assert user_manager.settings().check_for_updates is False
 
-    def test_an_unchanged_file_is_not_signalled(self, user_manager):
+    def test_an_unchanged_file_is_not_signalled(self, user_manager, file_watcher):
+        user_manager.start_watching()
         received = []
         user_manager.settings_changed.connect(lambda: received.append(True))
 
-        user_manager._on_settings_file_changed(  # pylint: disable=protected-access
-            os.path.expanduser("~/.humbug/user-settings.json")
-        )
+        file_watcher._timer.timeout.emit()  # pylint: disable=protected-access
 
         assert received == []

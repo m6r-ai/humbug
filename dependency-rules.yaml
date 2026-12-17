@@ -80,6 +80,7 @@ modules:
       - document_converter_ai_tool
       - editor_ai_tool
       - editor_context
+      - file_watcher
       - filesystem_ai_tool
       - git
       - git_ai_tool
@@ -157,6 +158,11 @@ modules:
       # mindspace.journal_entry is touched; nothing here reaches the mindspace
       # model, and mindspace does not depend on editor_context, so there is no cycle.
       - mindspace
+    external_dependencies:
+      - "standard_library"
+
+  file_watcher:
+    internal_dependencies: []
     external_dependencies:
       - "standard_library"
 

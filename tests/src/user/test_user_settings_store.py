@@ -154,3 +154,45 @@ class TestReloadIfChanged:
         store.reload_if_changed()
 
         assert notifications == []
+
+
+class TestStartWatching:
+    def test_registers_the_settings_file(self, store):
+        registrations = []
+
+        store.start_watching(lambda path, callback: registrations.append(path))
+
+        assert registrations == [os.path.expanduser("~/.humbug/user-settings.json")]
+
+    def test_registers_only_once(self, store):
+        registrations = []
+
+        store.start_watching(lambda path, callback: registrations.append(path))
+        store.start_watching(lambda path, callback: registrations.append(path))
+
+        assert len(registrations) == 1
+
+    def test_a_newer_revision_on_disk_is_loaded_when_the_file_changes(self, store, notifications):
+        callbacks = []
+        store.start_watching(lambda path, callback: callbacks.append(callback))
+
+        settings_path = os.path.expanduser("~/.humbug/user-settings.json")
+        on_disk = UserSettings.load(settings_path)
+        on_disk.check_for_updates = False
+        on_disk.save(settings_path)
+        callbacks[0](settings_path)
+
+        assert store.settings().check_for_updates is False
+        assert notifications == [True]
+
+    def test_an_unreadable_file_is_logged_rather_than_raised(self, store, notifications):
+        callbacks = []
+        store.start_watching(lambda path, callback: callbacks.append(callback))
+
+        settings_path = os.path.expanduser("~/.humbug/user-settings.json")
+        with open(settings_path, "w", encoding="utf-8") as f:
+            f.write("{not json")
+
+        callbacks[0](settings_path)
+
+        assert notifications == []
