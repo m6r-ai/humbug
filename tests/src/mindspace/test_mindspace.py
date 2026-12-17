@@ -1,5 +1,6 @@
 """Tests for Mindspace AI settings broadcasting and session state persistence."""
 import os
+import re
 import shutil
 
 import pytest
@@ -466,3 +467,36 @@ class TestKeepingHumbugOutOfGit:
 
         with open(gitignore, encoding="utf-8") as f:
             assert f.read() == "usage.json\n"
+
+
+class TestNewConversationPath:
+    """New conversation files are named by creation time."""
+
+    def test_the_title_is_the_utc_creation_time_to_the_millisecond(self, tmp_path, monkeypatch):
+        mindspace = _make_mindspace(tmp_path, monkeypatch)
+
+        title, _ = mindspace.new_conversation_path()
+
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}-\d{3}", title)
+
+    def test_the_file_goes_in_the_conversations_directory_by_default(self, tmp_path, monkeypatch):
+        mindspace = _make_mindspace(tmp_path, monkeypatch)
+
+        title, path = mindspace.new_conversation_path()
+
+        assert path == os.path.join(mindspace.conversations_dir(), f"{title}.conv")
+
+    def test_the_file_goes_in_a_chosen_folder(self, tmp_path, monkeypatch):
+        mindspace = _make_mindspace(tmp_path, monkeypatch)
+
+        title, path = mindspace.new_conversation_path("notes")
+
+        assert path == os.path.join(mindspace.mindspace_path(), "notes", f"{title}.conv")
+
+    def test_a_prefix_starts_the_title_and_filename(self, tmp_path, monkeypatch):
+        mindspace = _make_mindspace(tmp_path, monkeypatch)
+
+        title, path = mindspace.new_conversation_path(prefix="dAI-")
+
+        assert title.startswith("dAI-")
+        assert os.path.basename(path) == f"{title}.conv"

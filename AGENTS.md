@@ -184,6 +184,14 @@ tool classifies its own requests, because only it knows the paths it resolved, b
 whether the classification matters: `AIConversation` holds the user's turn-scoped standing
 approval and is the only thing that can resolve a request without asking.  See ADR-0022.
 
+### `src/ai_tool_setup/`
+The one definition of the AI tool set: `register_ai_tools(mindspace, get_user_settings)`
+registers every tool with `AIToolManager`, together with the path resolver the filesystem
+and document converter tools use and the access lists built from the user's settings.  The
+filesystem denylist always gains the open mindspace's `.humbug/**`.  Every front-end calls
+this rather than registering tools itself, so a new tool, or a change to an access rule, is
+made once.  A new tool is added here, and to the README's capability list.
+
 ### `src/ai_transcript_conversation/`
 AI transcript and conversation support.
 

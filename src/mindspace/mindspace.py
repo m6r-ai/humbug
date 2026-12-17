@@ -342,6 +342,25 @@ class Mindspace:
         """
         return os.path.join(self.MINDSPACE_DIR, self.CONVERSATIONS_DIR)
 
+    def new_conversation_path(self, relative_folder: str | None = None, prefix: str = "") -> tuple[str, str]:
+        """
+        Generate a timestamped title and absolute path for a new conversation file.
+
+        Args:
+            relative_folder: Optional folder path relative to mindspace. Defaults to the
+                conversations directory.
+            prefix: Text placed before the timestamp in the title, marking what created
+                the conversation.
+
+        Returns:
+            Tuple of (title, absolute_path).
+        """
+        timestamp = datetime.now(timezone.utc)
+        title = prefix + timestamp.strftime("%Y-%m-%d-%H-%M-%S-%f")[:23]
+        folder = relative_folder if relative_folder is not None else self.conversations_rel_path()
+        filename = os.path.join(folder, f"{title}.conv")
+        return title, self.get_absolute_path(filename)
+
     def journal_dir(self) -> str:
         """
         Return the absolute path to the change journal directory, creating it if needed.

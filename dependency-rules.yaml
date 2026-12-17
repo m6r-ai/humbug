@@ -17,6 +17,27 @@ modules:
     external_dependencies:
       - "standard_library"
 
+  ai_tool_setup:
+    internal_dependencies:
+      - ai_tool
+      - clock_ai_tool
+      - conversation_ai_tool
+      - delegate_ai_tool
+      - document_converter_ai_tool
+      - editor_ai_tool
+      - filesystem_ai_tool
+      - git_ai_tool
+      - help_ai_tool
+      - http_ai_tool
+      - menai_ai_tool
+      - mindspace
+      - preview_ai_tool
+      - system_ai_tool
+      - terminal_ai_tool
+      - user
+    external_dependencies:
+      - "standard_library"
+
   ai_tool:
     external_dependencies:
       - "standard_library"
@@ -68,36 +89,24 @@ modules:
     internal_dependencies:
       - ai
       - ai_tool
+      - ai_tool_setup
       - ai_transcript_conversation
-      - clock_ai_tool
       - context
-      - conversation_ai_tool
       - conversation_context
       - conversation_dag
-      - delegate_ai_tool
       - diff
       - diff_context
-      - document_converter_ai_tool
-      - editor_ai_tool
       - editor_context
       - file_watcher
-      - filesystem_ai_tool
       - git
-      - git_ai_tool
-      - help_ai_tool
-      - http_ai_tool
       - http_client
       - markdown_
-      - menai_ai_tool
       - mindspace
       - pdf
       - docx
-      - system_ai_tool
-      - preview_ai_tool
       - preview_context
       - syntax
       - terminal
-      - terminal_ai_tool
       - terminal_context
       - user
       - version

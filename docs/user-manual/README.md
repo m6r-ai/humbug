@@ -32,7 +32,7 @@ three, in reverse.
 | `terminal.md` | `src/desktop/terminal_tab/`, `src/terminal/` |
 | `preview.md` | `src/desktop/preview_tab/`, `src/markdown_/`, `src/html_/`, `src/pdf/`, `src/docx/` |
 | `git-diffs.md` | `src/desktop/diff_tab/`, `src/desktop/vcs_sidebar/`, `src/diff/`, `src/git/` |
-| `ai-tools.md` | `src/ai_tool/` (the registry and `main_window.py`'s tool registrations); per-tool approval behaviour in each `src/*_ai_tool/` module |
+| `ai-tools.md` | `src/ai_tool/` (the registry) and `src/ai_tool_setup/` (the tool registrations); per-tool approval behaviour in each `src/*_ai_tool/` module |
 | `searching.md` | `src/desktop/search_sidebar/`, `src/mindspace/mindspace_search_engine.py`, `mindspace_ignored_dirs.py`, `src/desktop/widgets/find_widget.py` |
 | `quick-switcher.md` | `src/desktop/quick_switcher/`, `src/desktop/palette.py` |
 | `attachments.md` | `src/desktop/conversation_tab/conversation_input.py`, attachment extraction for PDF/DOCX |
@@ -54,7 +54,7 @@ three, in reverse.
 - **Settings pages and their contents.** `src/desktop/settings_dialog.py` builds them; a new
   `_build_*_page` method means a new section in `user-settings.md` or `mindspace-settings.md`.
 - **The tool table in `ai-tools.md` and `mindspace-settings.md`.** Both list the registered tools;
-  `main_window.py` registers them.
+  `src/ai_tool_setup/ai_tool_setup.py` registers them.
 - **Defaults.** Values such as the checkpoint interval, scrollback limit, and tab size are quoted in
   the manual; they come from `src/mindspace/mindspace_settings.py` and the `user_settings.py`
   dataclass.
