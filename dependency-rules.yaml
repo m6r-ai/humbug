@@ -57,6 +57,7 @@ modules:
       - editor_context
       - mindspace
       - preview_context
+      - terminal_context
     external_dependencies:
       - "standard_library"
 
@@ -330,6 +331,8 @@ modules:
 
   terminal_context:
     internal_dependencies:
+      - context
+      - mindspace
       - terminal
     external_dependencies:
       - "standard_library"

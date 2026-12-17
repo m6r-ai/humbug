@@ -88,7 +88,7 @@ class DiffTab(TabBase):
         # partially constructed tab can never receive the signal.
         self._language_manager.language_changed.connect(self._on_language_changed)
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
+    def attach_context_models(self, registry: ContextRegistry) -> None:
         """Attach this tab as the view of the DiffContext the registry built."""
         diff_context = registry.get_model(self._tab_id, DiffContext)
         if diff_context is not None:

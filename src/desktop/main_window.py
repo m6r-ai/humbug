@@ -27,6 +27,7 @@ from mindspace.mindspace_error import (
 from mindspace.mindspace_log_level import MindspaceLogLevel
 from mindspace.mindspace_settings import MindspaceSettings
 from preview_context.preview_context import PreviewContext
+from terminal_context.terminal_context import TerminalContext
 from user.color_theme import ColorTheme
 from user.instance_registry import InstanceRecord, InstanceRegistry
 from user.user_settings import UserSettings
@@ -120,10 +121,13 @@ def _create_editor_tab(
 
 def _create_terminal_tab(
     info: ContextInfo, registry: ContextRegistry, parent: QWidget
-) -> TerminalTab:
+) -> TerminalTab | None:
     """Context factory for TerminalTab."""
-    command = registry.get_content_state(info.context_id).get("command")
-    return TerminalTab(info.context_id, command, parent)
+    terminal_context = registry.get_model(info.context_id, TerminalContext)
+    if terminal_context is None:
+        return None
+
+    return TerminalTab(info.context_id, terminal_context, parent)
 
 
 def _create_preview_tab(
@@ -822,7 +826,7 @@ class MainWindow(QMainWindow):
         self._command_registry.register_command(ShellCommandHelp(self._command_registry))
 
         register_ai_tools(mindspace, self._user_manager.settings)
-        register_model_factories(mindspace)
+        register_model_factories(mindspace, lambda: self._mindspace_manager.change_poller().trigger())
 
         self._startup_timer = QTimer(self)
         self._startup_timer.setSingleShot(True)

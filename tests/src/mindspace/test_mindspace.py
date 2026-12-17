@@ -42,14 +42,15 @@ class _FakeTranscript:
 
 
 def _register_conversation(registry: ContextRegistry, transcript: _FakeTranscript) -> str:
-    """Open a conversation context registered with the given transcript."""
-    cid = registry.open(context_type="conversation")
-    context = ConversationContext(
-        context_id=cid,
-        ai_transcript_conversation=transcript,  # type: ignore[arg-type]
+    """Open a conversation context whose model holds the given transcript."""
+    registry.register_model_factory(
+        "conversation",
+        lambda info, _parameters: ConversationContext(
+            context_id=info.context_id,
+            ai_transcript_conversation=transcript,  # type: ignore[arg-type]
+        ),
     )
-    registry.register_model(cid, context)
-    return cid
+    return registry.open(context_type="conversation")
 
 
 class TestApplyAiSettingsToAll:

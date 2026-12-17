@@ -35,7 +35,7 @@ def tab_manager(qapp, manager):
     """
     tm = TabManager(lambda _payload: None, None)
 
-    register_model_factories(manager.mindspace())
+    register_model_factories(manager.mindspace(), lambda: None)
 
     def _create_conversation_tab(info, registry, parent):
         conversation_context = registry.get_model(info.context_id, ConversationContext)

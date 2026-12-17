@@ -96,7 +96,7 @@ class PreviewTab(TabBase):
         """Return the tool name for this tab type."""
         return "preview"
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
+    def attach_context_models(self, registry: ContextRegistry) -> None:
         """Attach this tab as the view of its PreviewContext."""
         self._preview_context.attach_view(self)
 

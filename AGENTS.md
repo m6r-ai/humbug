@@ -209,12 +209,15 @@ A context type with a model factory (`register_model_factory`) gets its model fr
 registry: the factory runs as the context opens, before `OPENED`, with the opener's
 `parameters`, and on restore with the saved content state, so the model exists with or
 without a frontend.  A frontend attaches its view to that model and detaches it when the
-view goes away.  The terminal is the one type that still has its model built by its
-desktop tab.  See ADR-0026.
+view goes away.  A factory registered with a `release` function holds live resources,
+such as a terminal's process; the registry releases them when the context closes or the
+registry is cleared, never when a view goes away.  See ADR-0026.
 
 ### `src/context_model_setup/`
-The one definition of how context models are built: `register_model_factories(registry)`
-gives the registry each context type's factory.  Every front-end calls this, as it calls
+The one definition of how context models are built: `register_model_factories(mindspace,
+on_terminal_activity)` gives the mindspace's registry each context type's factory.  The
+callback is the front-end's hook for terminal input and output, which the desktop uses to
+trigger the change poller.  Every front-end calls this, as it calls
 `register_ai_tools`, so a context type moved to a factory is moved for all of them.
 
 ### `src/conversation_ai_tool/`
@@ -538,7 +541,12 @@ Cross-platform terminal emulator with Unix and Windows implementations.
 AI tool implementation for terminal tab operations (read, write, status).
 
 ### `src/terminal_context/`
-Context model for open terminal tabs (`TerminalContext`).
+Context model for open terminal tabs (`TerminalContext`).  The model owns the terminal's
+process and emulator state and runs the loop that reads the process's output into that
+state, so a terminal runs whether or not a view shows it, and a column move only moves the
+view.  `create_terminal_context` is the terminal type's model factory; the process is
+terminated when the context closes.  `TerminalContextView` is what a frontend implements
+to be told about new output.
 
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and

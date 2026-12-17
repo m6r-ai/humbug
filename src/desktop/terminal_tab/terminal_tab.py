@@ -1,7 +1,5 @@
 """Terminal tab implementation."""
 
-import asyncio
-from collections.abc import Coroutine
 import os
 import sys
 import logging
@@ -10,12 +8,9 @@ from typing import Any
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from PySide6.QtCore import Qt, QRegularExpression
 
-from terminal import TerminalBase, TerminalState, create_terminal
-
 from context.context_registry import ContextRegistry
 from mindspace.mindspace_settings import MindspaceSettings
 from terminal_context.terminal_context import TerminalContext
-
 
 from desktop.language.language_manager import LanguageManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
@@ -24,55 +19,7 @@ from desktop.style_manager import StyleManager
 from desktop.color_role import ColorRole
 from desktop.widgets import FindWidget
 from desktop.tab import TabBase
-from desktop.terminal_tab.terminal_status import TerminalStatusInfo
 from desktop.terminal_tab.terminal_widget import TerminalWidget
-
-
-class UTF8Buffer:
-    """Class to handle UTF-8 character streams."""
-    def __init__(self) -> None:
-        self.buffer = b''
-
-    def add_data(self, data: bytes) -> bytes:
-        """Add data to buffer and return complete UTF-8 characters."""
-        self.buffer += data
-        # Find the last complete character
-        boundary = self.find_last_complete_character()
-
-        # Split at the boundary
-        complete = self.buffer[:boundary]
-        self.buffer = self.buffer[boundary:]
-        return complete
-
-    def find_last_complete_character(self) -> int:
-        """Find index where last complete UTF-8 character ends."""
-        i = len(self.buffer)
-        while i > 0:
-            i -= 1
-            byte = self.buffer[i]
-
-            # If we find a start byte (not continuation byte)
-            if byte & 0b11000000 != 0b10000000:
-                # Check if this starts a complete sequence
-                if byte & 0b10000000 == 0:  # ASCII byte
-                    return i + 1
-
-                if (byte & 0b11100000) == 0b11000000:  # 2-byte sequence
-                    if i + 2 <= len(self.buffer):
-                        return i + 2
-
-                elif (byte & 0b11100000) == 0b11100000:  # 3-byte sequence
-                    if i + 3 <= len(self.buffer):
-                        return i + 3
-
-                elif (byte & 0b11110000) == 0b11110000:  # 4-byte sequence
-                    if i + 4 <= len(self.buffer):
-                        return i + 4
-
-                # If we get here, we found an incomplete sequence
-                return i
-
-        return 0
 
 
 class TerminalTab(TabBase):
@@ -81,38 +28,29 @@ class TerminalTab(TabBase):
     def __init__(
         self,
         tab_id: str,
-        command: str | None = None,
+        terminal_context: TerminalContext,
         parent: QWidget | None = None,
-        start_process: bool = True
     ) -> None:
         """
         Initialize terminal tab.
 
         Args:
             tab_id: Unique identifier for this tab, or a UUID will be generated if not provided.
-            command: Optional command to run in terminal
+            terminal_context: The context model this tab shows, which owns the
+                terminal's process and emulator state
             parent: Optional parent widget
-            start_process: Whether to start the terminal process immediately
         """
         super().__init__(tab_id, parent)
         self._logger = logging.getLogger("TerminalTab")
-        self._command = command
+        self._terminal_context = terminal_context
+        self._command = terminal_context.command()
         self._mindspace_manager = MindspaceManager()
 
-        # Read scrollback settings
         settings = self._mindspace_manager.settings()
         assert settings is not None, "Settings should be available in TerminalTab"
-        scrollback_limit = None
-        if settings.terminal_scrollback_enabled:
-            scrollback_limit = settings.terminal_scrollback_lines
-
         minimum_width = None
         if settings.terminal_fixed_width_enabled:
             minimum_width = settings.terminal_fixed_width
-
-        # Create terminal process and state before the widget so the context can own them
-        self._terminal_process: TerminalBase = create_terminal(self._mindspace_manager.mindspace_path())
-        self._terminal_state = TerminalState(24, minimum_width or 80, scrollback_limit, None)
 
         # Create layout
         layout = QVBoxLayout(self)
@@ -128,8 +66,8 @@ class TerminalTab(TabBase):
         self._find_widget.find_previous.connect(lambda: self._find_next(False))
         layout.addWidget(self._find_widget)
 
-        # Create terminal widget with scrollback limit
-        self._terminal_widget = TerminalWidget(self, scrollback_limit, minimum_width, self._terminal_state)
+        # Create terminal widget showing the model's emulator state
+        self._terminal_widget = TerminalWidget(terminal_context.terminal_state(), minimum_width, self)
 
         # Wrap terminal widget in a centring container so the scrollbar sits
         # adjacent to the content rather than at the far right of the column.
@@ -147,28 +85,12 @@ class TerminalTab(TabBase):
 
         self._language_manager = LanguageManager()
 
-        # Initialize process and task tracking
-        self._tasks: set[asyncio.Task] = set()
         self._prev_rows = 0
         self._prev_cols = 0
         self._win_padding_lines = 0
-        self._running = True
-        self._transferring = False
 
         # Initialize window size handling
         self._terminal_widget.size_changed.connect(self._on_terminal_size_changed)
-
-        # Build the context and register it with the mindspace
-        self._terminal_context = TerminalContext(
-            context_id=self._tab_id,
-            terminal_process=self._terminal_process,
-            terminal_state=self._terminal_state,
-            command=self._command,
-        )
-
-        # Start local shell process
-        if start_process:
-            self._create_tracked_task(self._start_process())
 
         self.apply_style()
 
@@ -190,9 +112,22 @@ class TerminalTab(TabBase):
     def on_path_renamed(self, new_path: str) -> None:
         """Terminal tabs have no meaningful path; ignore renames."""
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
-        """Register the TerminalContext with the registry."""
-        registry.register_model(self._tab_id, self._terminal_context)
+    def attach_context_models(self, registry: ContextRegistry) -> None:
+        """Attach this tab as the view of its TerminalContext."""
+        self._terminal_context.attach_view(self)
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """Stop being the view of this tab's TerminalContext."""
+        self._terminal_context.detach_view(self)
+
+    def terminal_output(self) -> None:
+        """Show output the terminal's process has just written."""
+        self._terminal_widget.show_output()
+        self.set_updated(True)
+
+    def process_started(self) -> None:
+        """Show the name of the process that has just started."""
+        self.update_status()
 
     def set_active(self, widget: QWidget, active: bool) -> None:
         """
@@ -204,15 +139,6 @@ class TerminalTab(TabBase):
         """
         if active:
             self.activated.emit()
-
-    def terminal_context(self) -> TerminalContext:
-        """
-        Return the TerminalContext for this tab.
-
-        Returns:
-            The TerminalContext owned by this tab.
-        """
-        return self._terminal_context
 
     def activate(self) -> None:
         """Activate the tab."""
@@ -250,148 +176,18 @@ class TerminalTab(TabBase):
 
             self._prev_rows = rows
             self._prev_cols = cols
-            self._terminal_process.update_window_size(rows, cols)
+            self._terminal_context.update_window_size(rows, cols)
 
         self.update_status()
-
-    def _create_tracked_task(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task:
-        """
-        Create a tracked asyncio task.
-
-        Args:
-            coro: Coroutine to create task from
-
-        Returns:
-            Created task
-        """
-        task = asyncio.create_task(coro)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return task
-
-    async def _start_process(self) -> None:
-        """Start the terminal process."""
-        try:
-            self._logger.debug("Starting terminal process...")
-
-            # Start process using platform-specific implementation
-            pid, _main_fd = await self._terminal_process.start(self._command)
-            self._logger.debug("Process started with pid %d", pid)
-
-            # Update initial terminal size
-            rows, cols = self._terminal_widget.get_terminal_size()
-            self._terminal_process.update_window_size(rows, cols)
-            self.update_status()
-
-            # Create task for reading
-            self._create_tracked_task(self._read_loop())
-
-        except Exception as e:
-            self._logger.exception("Failed to start terminal process: %s", str(e))
-            self._terminal_widget.put_data(f"Failed to start terminal: {str(e)}\r\n".encode())
-
-    async def _read_loop(self) -> None:
-        """Read data from the terminal."""
-        try:
-            utf8_buffer = UTF8Buffer()
-
-            while self._running:
-                try:
-                    # Check if process has ended
-                    if not self._terminal_process.is_running():
-                        self._logger.info("Shell process ended")
-                        break
-
-                    # Read using platform-specific implementation with timeout
-                    try:
-                        # Call read_data directly without wait_for since it's already async
-                        data = await self._terminal_process.read_data(8192)
-
-                        # Check we didn't stop running
-                        if not self._running:
-                            break
-
-                        if data:
-                            complete_data = utf8_buffer.add_data(data)
-                            if complete_data:
-                                self._terminal_widget.put_data(complete_data)
-                                self.set_updated(True)
-                                self._mindspace_manager.change_poller().trigger()
-
-                    except EOFError:
-                        # Terminal pipe closed/EOF reached
-                        self._logger.info("Terminal pipe closed")
-                        break
-
-                    except OSError as e:
-                        if not self._running:
-                            break
-
-                        self._logger.exception("Error reading from terminal: %s", str(e))
-                        break
-
-                except asyncio.CancelledError:
-                    self._logger.debug("Read loop task cancelled")
-                    raise  # Re-raise to ensure proper task cancellation
-
-                except Exception as e:
-                    if not self._running:
-                        break
-
-                    self._logger.exception("Error in read loop: %s", str(e))
-                    break
-
-        except asyncio.CancelledError:
-            self._logger.debug("Read loop task cancelled")
-            raise  # Re-raise to ensure proper task cancellation
-
-        except Exception as e:
-            self._logger.exception("Error in read loop: %s", str(e))
-
-        finally:
-            # Check if we should auto-close the terminal
-            should_auto_close = False
-            if self._running and not self._transferring:
-                settings = self._mindspace_manager.settings()
-                if settings and settings.terminal_close_on_exit:
-                    should_auto_close = True
-
-            if should_auto_close:
-                # Request tab closure via signal
-                self._logger.debug("Shell exited, requesting tab closure")
-                self.close_requested.emit()
-
-            else:
-                # Show completion message if not auto-closing
-                if self._running and not self._transferring:
-                    try:
-                        self._terminal_widget.put_data(b"\r\n[Process completed]\r\n")
-
-                    except Exception as e:
-                        self._logger.debug("Could not write completion message: %s", e)
 
     def _on_data_ready(self, data: bytes) -> None:
         """
         Handle input the user has typed, passing it to the terminal process.
 
-        A checkpoint is taken before the input is written.  A write is not a command
-        boundary — one write may carry a whole batch of commands, and they run as soon
-        as the bytes arrive, so there is no point between them to hook.  The checkpoint
-        is therefore taken at the earliest moment a command might run, which is the
-        only direction that helps: the state it records is the state about to be
-        overwritten.  How often that can happen is the poller's business, not this
-        method's.
-
         Args:
             data: The input to write to the PTY.
         """
-        try:
-            if self._running:
-                asyncio.create_task(self._terminal_process.write_data(data))
-                self._mindspace_manager.change_poller().trigger()
-
-        except Exception as e:
-            self._logger.error("Failed to write to process: %s", str(e))
+        self._terminal_context.write_input(data)
 
     def capture_view_state(self) -> dict:
         """
@@ -409,21 +205,15 @@ class TerminalTab(TabBase):
         """
         Capture the state needed to rebuild this terminal tab in another column.
 
-        This includes the terminal visual state (buffers, cursor), the command
-        used to start the terminal, and a reference to this tab so its running
-        process can be transferred to the replacement.
+        The terminal's process and emulator state belong to its model, which the
+        replacement attaches to, so they keep running through the move.
         """
         metadata: dict[str, Any] = {}
-
-        if self._command:
-            metadata["command"] = self._command
-
-        metadata.update(self._terminal_widget.create_migration_state())
-        metadata['source_tab'] = self
         metadata['find_widget'] = self._find_widget.create_state_metadata()
 
         return {
             "tab_id": self._tab_id,
+            "terminal_context": self._terminal_context,
             "metadata": metadata,
         }
 
@@ -432,75 +222,16 @@ class TerminalTab(TabBase):
         """
         Create a replacement terminal tab carrying state from a column move.
 
-        The replacement does not start its own process; instead it adopts the
-        process from the source tab referenced in the migrated state.
+        The replacement shows the same model as the tab it replaces, so the
+        process and its output carry on without interruption.
         """
         metadata = state["metadata"]
-        command = metadata.get("command")
-
-        tab = cls(state["tab_id"], command, parent, start_process=False)
-        tab._terminal_widget.restore_migration_state(metadata)
-
-        source_tab = metadata['source_tab']
-        tab._transfer_process_from(source_tab)
+        tab = cls(state["tab_id"], state["terminal_context"], parent)
 
         if 'find_widget' in metadata:
             tab._find_widget.restore_from_metadata(metadata['find_widget'])
 
         return tab
-
-    # pylint: disable=protected-access
-    def _transfer_process_from(self, source_tab: 'TerminalTab') -> None:
-        """
-        Transfer terminal process state from another tab.
-
-        This method safely transfers ownership of a running terminal process
-        from one tab to another, ensuring proper cleanup and preventing
-        resource leaks.
-
-        Args:
-            source_tab: Source terminal tab to transfer from
-        """
-        if source_tab._terminal_process is None:
-            return
-
-        # Mark source tab as transferring to prevent completion message
-        source_tab._transferring = True
-
-        # Stop process management in source tab without terminating process
-        source_tab._running = False
-
-        # Cancel all tasks in source tab
-        for task in source_tab._tasks:
-            task.cancel()
-
-        source_tab._tasks.clear()
-
-        # Create a new terminal implementation for this tab
-        self._terminal_process = create_terminal(self._mindspace_manager.mindspace_path())
-
-        # Transfer the process state
-        source_tab._terminal_process.transfer_to(self._terminal_process)
-
-        # Rebuild the context so it references the transferred process
-        self._terminal_context = TerminalContext(
-            context_id=self._tab_id,
-            terminal_process=self._terminal_process,
-            terminal_state=self._terminal_state,
-            command=self._command,
-        )
-
-        # Create new read loop task in this tab
-        self._create_tracked_task(self._read_loop())
-
-        # Log transfer for debugging
-        pid = self._terminal_process.get_process_id()
-        self._logger.debug(
-            "Transferred process %d from tab %s to tab %s",
-            pid if pid else -1,
-            source_tab._tab_id,
-            self._tab_id
-        )
 
     def set_path(self, path: str) -> None:
         """
@@ -516,29 +247,7 @@ class TerminalTab(TabBase):
         return True
 
     def close_tab(self) -> None:
-        """Close the terminal."""
-        # Immediately stop running and prevent further operations
-        self._running = False
-        self._transferring = False
-
-        # Cancel all existing tasks
-        for task in self._tasks:
-            if not task.done():
-                task.cancel()
-
-        # Clear task set
-        self._tasks.clear()
-
-        # Terminate process
-        if self._terminal_process:
-            try:
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    # Create and run termination task directly
-                    loop.create_task(self._terminal_process.terminate())
-
-            except Exception as e:
-                self._logger.exception("Error terminating process: %s", str(e))
+        """Close the terminal tab; the process ends when its context closes."""
 
     def can_save(self) -> bool:
         """Check if terminal can be saved."""
@@ -617,7 +326,7 @@ class TerminalTab(TabBase):
 
     def update_status(self) -> None:
         """Update status bar."""
-        name = self._terminal_process.get_process_name()
+        name = self._terminal_context.process_name()
         rows, columns = self._terminal_widget.get_terminal_size()
         message = StatusMessage(
             self._language_manager.strings().terminal_status.format(
@@ -660,74 +369,6 @@ class TerminalTab(TabBase):
         self._terminal_widget.find_text(text, True, case_sensitive, regexp)
         current, total, truncated = self._terminal_widget.get_match_status()
         self._find_widget.set_match_status(current, total, truncated)
-
-    def get_terminal_buffer_content(self, max_lines: int | None = None) -> str:
-        """
-        Get terminal buffer content.
-
-        Args:
-            max_lines: Maximum number of lines to return (None for all)
-
-        Returns:
-            Terminal buffer content as string
-        """
-        return self._terminal_widget.get_buffer_content(max_lines)
-
-    def get_terminal_status_info(self) -> TerminalStatusInfo:
-        """
-        Get complete terminal status information.
-
-        Returns:
-            TerminalStatusInfo containing complete terminal status
-        """
-        # Get widget-level status information
-        widget_status = self._terminal_widget.get_widget_status_info()
-
-        # Get process information
-        process_id = self._terminal_process.get_process_id()
-        process_running = self._terminal_process.is_running()
-        process_name = self._terminal_process.get_process_name()
-        shell = self._terminal_process.get_process_name()
-        platform = self._terminal_process.get_platform()
-
-        return TerminalStatusInfo(
-            # Widget info
-            terminal_size=widget_status.terminal_size,
-            cursor_position=widget_status.cursor_position,
-            cursor_visible=widget_status.cursor_visible,
-            buffer_lines=widget_status.buffer_lines,
-
-            # Tab/Process info
-            tab_id=self._tab_id,
-            tab_running=self._running,
-            process_id=process_id,
-            process_running=process_running,
-            process_name=process_name,
-
-            # Shell info
-            shell=shell,
-            platform=platform,
-        )
-
-    async def send_keystrokes(self, keystrokes: str) -> None:
-        """
-        Send keystrokes to terminal process.
-
-        Args:
-            keystrokes: Keystrokes string to send
-
-        Raises:
-            RuntimeError: If terminal process is not available or not running
-        """
-        if not self._terminal_process:
-            raise RuntimeError("Terminal process is not available")
-
-        if not self._running:
-            raise RuntimeError("Terminal is not running")
-
-        # Send keystrokes with newline to execute it
-        keystrokes_bytes = keystrokes.encode('utf-8')
-        await self._terminal_process.write_data(keystrokes_bytes)
 
     def apply_mindspace_settings(self, settings: MindspaceSettings) -> None:
         """Apply updated mindspace settings, reacting to terminal width changes."""

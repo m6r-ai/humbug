@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 from ai import AIConversationSettings
@@ -7,9 +8,10 @@ from diff_context.diff_context import create_diff_context
 from editor_context.editor_context import EditorContext, create_editor_context
 from mindspace.mindspace import Mindspace
 from preview_context.preview_context import PreviewContext, create_preview_context
+from terminal_context.terminal_context import TerminalContext, create_terminal_context
 
 
-def register_model_factories(mindspace: Mindspace) -> None:
+def register_model_factories(mindspace: Mindspace, on_terminal_activity: Callable[[], None]) -> None:
     """
     Give the mindspace's context registry the factory that builds each context type's model.
 
@@ -19,6 +21,9 @@ def register_model_factories(mindspace: Mindspace) -> None:
 
     Args:
         mindspace: The mindspace model whose registry gets the factories.
+        on_terminal_activity: Called whenever input reaches a terminal's process or
+            output arrives from it.  A frontend triggers the mindspace's change
+            poller here, so a checkpoint is taken when a command may change files.
     """
     def conversation_factory(info: ContextInfo, parameters: dict[str, Any]) -> ConversationContext:
         return create_conversation_context(info, parameters, _default_conversation_settings(mindspace))
@@ -29,11 +34,15 @@ def register_model_factories(mindspace: Mindspace) -> None:
     def preview_factory(info: ContextInfo, parameters: dict[str, Any]) -> PreviewContext:
         return create_preview_context(info, parameters, mindspace)
 
+    def terminal_factory(info: ContextInfo, parameters: dict[str, Any]) -> TerminalContext:
+        return create_terminal_context(info, parameters, mindspace, on_terminal_activity)
+
     registry = mindspace.contexts()
     registry.register_model_factory("conversation", conversation_factory)
     registry.register_model_factory("diff", create_diff_context)
     registry.register_model_factory("editor", editor_factory)
     registry.register_model_factory("preview", preview_factory)
+    registry.register_model_factory("terminal", terminal_factory, TerminalContext.close)
 
 
 def _default_conversation_settings(mindspace: Mindspace) -> AIConversationSettings | None:

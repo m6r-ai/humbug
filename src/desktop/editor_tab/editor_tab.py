@@ -148,7 +148,7 @@ class EditorTab(TabBase):
 
         self.tab_label_changed.emit(self._tab_id, title)
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
+    def attach_context_models(self, registry: ContextRegistry) -> None:
         """Attach this tab as the view of its EditorContext."""
         self._editor_context.attach_view(self)
 

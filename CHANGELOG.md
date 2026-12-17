@@ -69,6 +69,8 @@ Bug fixes:
   defaults after Humbug was restarted.  They are now restored.
 - Clicking a change in the Journal panel and then double-clicking it opened the recorded version again
   instead of keeping the tab already showing it.
+- Keystrokes the AI sends to a terminal now prompt a check for changed files, as your own typing
+  already did, rather than waiting for the next periodic check.
 
 ## v59 (2026-11-07)
 

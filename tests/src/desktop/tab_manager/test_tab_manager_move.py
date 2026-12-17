@@ -37,7 +37,7 @@ def tab_manager(qapp, manager, tmp_path):
 
     tm = TabManager(lambda _payload: None, None)
 
-    register_model_factories(manager.mindspace())
+    register_model_factories(manager.mindspace(), lambda: None)
 
     def _create_conversation_tab(info, registry, parent):
         conversation_context = registry.get_model(info.context_id, ConversationContext)
@@ -311,16 +311,6 @@ class TestMovingATabKeepsItsContext:
         info = manager.mindspace().contexts().get(second)
         assert info is not None
         assert info.column == 1
-
-    def test_the_content_state_survives_the_move(self, tab_manager, manager, tmp_path):
-        """Content state belongs to the context, so relocating it must not clear it."""
-        _first, second, _third = self._two_columns(tab_manager, manager, tmp_path)
-        registry = manager.mindspace().contexts()
-        registry._content_state[second] = {"cursor": 12}  # pylint: disable=protected-access
-
-        tab_manager.move_tab_to_adjacent_column(second, move_left=False)
-
-        assert registry.get_content_state(second) == {"cursor": 12}
 
     def test_the_view_state_survives_the_move(self, tab_manager, manager, tmp_path):
         """View state belongs to the context, so relocating it must not clear it."""

@@ -197,15 +197,14 @@ class TabBase(QFrame):
         """
         self.set_path(new_path)
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
+    def attach_context_models(self, registry: ContextRegistry) -> None:
         """
-        Register context models for this tab with the given registry.
+        Attach this tab as the view of the context model the registry built for it.
 
         Called after the tab is added to a column and after a tab is moved
         between columns.  The default implementation is a no-op.  Tabs that
-        own a context model (editor, terminal, preview, conversation) override
-        this to register it.  A tab whose model the registry builds (diff)
-        overrides it to attach itself as the model's view instead.
+        show a context model (editor, terminal, preview, conversation, diff)
+        override this to attach themselves as the model's view.
 
         Args:
             registry: The ContextRegistry for the active mindspace.

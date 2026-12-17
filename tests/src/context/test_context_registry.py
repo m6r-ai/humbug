@@ -365,28 +365,19 @@ class TestRestoreState:
         assert info.is_ephemeral is True
         assert info.column == 1
 
-    def test_restore_state_retains_content_state(self) -> None:
-        """Content state from the saved model is retained after restore."""
-        registry = _stub_registry()
-        cid = registry.open(context_type="stub", parameters={"value": "hello"})
-        state = registry.save_state()
-
-        restored = ContextRegistry()
-        restored.restore_state(state)
-
-        assert restored.get_content_state(cid) == {"value": "hello"}
-
-    def test_restore_state_content_state_empty_without_model(self) -> None:
-        """A context with no model restores with empty content state."""
+    def test_a_context_without_a_model_restores_with_empty_parameters(self) -> None:
+        """A context saved without a model is restored, and its factory is given no parameters."""
         registry = ContextRegistry()
-        cid = registry.open(context_type="diff", path="/tmp/a/file.py")
+        cid = registry.open(context_type="stub", path="/tmp/a/file.py")
         state = registry.save_state()
 
-        restored = ContextRegistry()
+        restored = _stub_registry()
         restored.restore_state(state)
 
         assert restored.get(cid) is not None
-        assert restored.get_content_state(cid) == {}
+        model = restored.get_model(cid, _StubModel)
+        assert model is not None
+        assert model.save_content_state() == {"value": ""}
 
     def test_restore_state_restores_frontend_state(self) -> None:
         """Opaque frontend state survives a save/restore round trip."""
@@ -457,29 +448,6 @@ class TestFrontendState:
         registry.close(cid)
 
         assert registry.get_frontend_state(cid) == {}
-
-
-class TestContentState:
-    """Tests for content state retained during restore."""
-
-    def test_get_content_state_defaults_to_empty(self) -> None:
-        """A context opened normally has no retained content state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="editor", path="/tmp/a/file.py")
-
-        assert registry.get_content_state(cid) == {}
-
-    def test_content_state_removed_on_close(self) -> None:
-        """Closing a restored context discards its retained content state."""
-        registry = _stub_registry()
-        cid = registry.open(context_type="stub", parameters={"value": "hello"})
-        state = registry.save_state()
-
-        restored = ContextRegistry()
-        restored.restore_state(state)
-        restored.close(cid)
-
-        assert restored.get_content_state(cid) == {}
 
 
 class TestOrdering:
@@ -825,3 +793,53 @@ class TestModelFactories:
         model = restored.get_model(cid, _StubModel)
         assert model is not None
         assert model.save_content_state() == {"value": "hello"}
+
+
+class TestModelRelease:
+    """A model's live resources are released when its context goes away."""
+
+    def _releasing_registry(self, released: list[str]) -> ContextRegistry:
+        """Return a registry whose stub models record their value in released when released."""
+        registry = ContextRegistry()
+        registry.register_model_factory(
+            "stub",
+            lambda info, parameters: _StubModel(parameters.get("value", "")),
+            lambda model: released.append(model.value()),
+        )
+        return registry
+
+    def test_closing_a_context_releases_its_model(self) -> None:
+        """Closing a context releases its model, and only its model."""
+        released: list[str] = []
+        registry = self._releasing_registry(released)
+        first = registry.open(context_type="stub", parameters={"value": "first"})
+        registry.open(context_type="stub", parameters={"value": "second"})
+
+        registry.close(first)
+
+        assert released == ["first"]
+
+    def test_clearing_the_registry_releases_every_model(self) -> None:
+        """Clearing the registry, as closing a mindspace does, releases every model."""
+        released: list[str] = []
+        registry = self._releasing_registry(released)
+        registry.open(context_type="stub", parameters={"value": "first"})
+        registry.open(context_type="stub", parameters={"value": "second"})
+
+        registry.clear()
+
+        assert sorted(released) == ["first", "second"]
+
+    def test_a_failing_release_does_not_stop_the_close(self) -> None:
+        """A release that raises is logged, and the context still closes."""
+        registry = ContextRegistry()
+
+        def fail(_model: object) -> None:
+            raise RuntimeError("release failed")
+
+        registry.register_model_factory("stub", lambda info, parameters: _StubModel(), fail)
+        cid = registry.open(context_type="stub")
+
+        registry.close(cid)
+
+        assert registry.get(cid) is None

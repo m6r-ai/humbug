@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import logging
-from typing import Any
 
 from terminal.terminal_buffer import TerminalBuffer, TerminalCharacterAttributes
 
@@ -704,73 +703,6 @@ class TerminalState:
                 self._logger.warning("Unknown SGR sequence: %r", params)
 
             i += 1
-
-    def create_state_metadata(self) -> dict[str, Any]:
-        """
-        Create metadata dictionary capturing current state.
-
-        Returns:
-            Dictionary containing terminal state metadata
-        """
-        metadata: dict[str, Any] = {}
-
-        # Get state from main buffer
-        metadata['main_buffer'] = self._main_buffer.get_state()
-
-        # Get alternate buffer state if it exists
-        if self._alternate_buffer:
-            metadata['alternate_buffer'] = self._alternate_buffer.get_state()
-
-        # Additional terminal state
-        metadata['terminal_title'] = self._terminal_title
-        metadata['screen_reverse_mode'] = self._screen_reverse_mode
-        metadata['mouse_tracking'] = {
-            'enabled': self._mouse_tracking.enabled,
-            'mode': self._mouse_tracking.mode,
-            'utf8_mode': self._mouse_tracking.utf8_mode,
-            'sgr_mode': self._mouse_tracking.sgr_mode
-        }
-
-        if self._current_directory:
-            metadata['current_directory'] = self._current_directory
-
-        return metadata
-
-    def restore_from_metadata(self, metadata: dict[str, Any]) -> None:
-        """
-        Restore terminal state from metadata.
-
-        Args:
-            metadata: Dictionary containing state metadata
-        """
-        # Restore buffer states
-        self._main_buffer.restore_state(metadata['main_buffer'])
-        self._current_buffer = self._main_buffer
-
-        if 'alternate_buffer' in metadata:
-            if not self._alternate_buffer:
-                self._alternate_buffer = TerminalBuffer(
-                    metadata['alternate_buffer'].dimensions['rows'],
-                    metadata['alternate_buffer'].dimensions['cols'],
-                    False,
-                    None
-                )
-
-            self._alternate_buffer.restore_state(metadata['alternate_buffer'])
-
-        # Restore terminal settings
-        self._terminal_title = metadata['terminal_title']
-        self._screen_reverse_mode = metadata['screen_reverse_mode']
-
-        # Restore mouse tracking
-        tracking = metadata['mouse_tracking']
-        self._mouse_tracking.enabled = tracking['enabled']
-        self._mouse_tracking.mode = tracking['mode']
-        self._mouse_tracking.utf8_mode = tracking['utf8_mode']
-        self._mouse_tracking.sgr_mode = tracking['sgr_mode']
-
-        if 'current_directory' in metadata:
-            self._current_directory = metadata['current_directory']
 
     def current_directory(self) -> str:
         """Get current working directory."""

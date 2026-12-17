@@ -99,7 +99,7 @@ def mindspace_sandbox(qapp, tmp_path, monkeypatch):
     manager.open_mindspace(path)
 
     # Contexts get their models from the registry, as the application arranges at startup.
-    register_model_factories(manager.mindspace())
+    register_model_factories(manager.mindspace(), lambda: None)
 
     yield MindspaceSandbox(
         manager=manager,

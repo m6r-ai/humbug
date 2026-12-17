@@ -175,7 +175,7 @@ class ConversationTab(TabBase):
         title = os.path.splitext(os.path.basename(new_path))[0] if new_path else ""
         self.tab_label_changed.emit(self._tab_id, title)
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
+    def attach_context_models(self, registry: ContextRegistry) -> None:
         """Attach this tab as the view of the ConversationContext the registry built."""
         conv_context = registry.get_model(self._tab_id, ConversationContext)
         if conv_context is not None:

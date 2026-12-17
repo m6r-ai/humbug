@@ -276,41 +276,6 @@ class TestTabStops:
         assert state.current_buffer().cursor().col == 39
 
 
-class TestStateMetadata:
-    """State serialisation and restoration."""
-
-    def test_round_trip_preserves_content(self, make_state):
-        state = make_state(rows=5, cols=20)
-        _put(state, 'Hello\r\nWorld')
-        metadata = state.create_state_metadata()
-
-        state2 = make_state(rows=5, cols=20)
-        state2.restore_from_metadata(metadata)
-        rows = get_screen_text(state2.current_buffer())
-        assert rows[0] == 'Hello'
-        assert rows[1] == 'World'
-
-    def test_round_trip_preserves_cursor(self, make_state):
-        state = make_state(rows=5, cols=20)
-        _put(state, 'Hello\r\nWorld')
-        metadata = state.create_state_metadata()
-
-        state2 = make_state(rows=5, cols=20)
-        state2.restore_from_metadata(metadata)
-        buf = state2.current_buffer()
-        assert buf.cursor().row == state.current_buffer().cursor().row
-        assert buf.cursor().col == state.current_buffer().cursor().col
-
-    def test_round_trip_preserves_title(self, make_state):
-        state = make_state(rows=5, cols=20)
-        _put(state, '\x1b]0;Test Title\x07')
-        metadata = state.create_state_metadata()
-
-        state2 = make_state(rows=5, cols=20)
-        state2.restore_from_metadata(metadata)
-        assert state2.terminal_title() == 'Test Title'
-
-
 class TestResizeViaState:
     """Resize through TerminalState (covers both buffers)."""
 

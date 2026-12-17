@@ -660,7 +660,7 @@ class TabManager(QWidget):
             # Tab already exists (session restore path) — just ensure context
             # models are registered for this tab.
             existing_tab = self._tabs[context_id]
-            self._apply_context_models(existing_tab)
+            self._attach_context_models(existing_tab)
             return
 
         registry = self._mindspace_manager.mindspace().contexts()
@@ -688,7 +688,7 @@ class TabManager(QWidget):
             column = self._tab_columns[info.column]
 
         self._add_tab(new_tab, title, requester_id, column=column)
-        self._apply_context_models(new_tab)
+        self._attach_context_models(new_tab)
 
         if self._restoring:
             self._apply_frontend_state(new_tab, registry)
@@ -705,12 +705,12 @@ class TabManager(QWidget):
         if state:
             tab.restore_view_state(state)
 
-    def _apply_context_models(self, tab: TabBase) -> None:
-        """Register context models for a tab by delegating to the tab itself."""
+    def _attach_context_models(self, tab: TabBase) -> None:
+        """Attach a tab as the view of its context model by delegating to the tab itself."""
         if not self._mindspace_manager.has_mindspace():
             return
 
-        tab.register_context_models(self._mindspace_manager.mindspace().contexts())
+        tab.attach_context_models(self._mindspace_manager.mindspace().contexts())
 
     def _on_context_closed(self, context_id: str) -> None:
         """React to a context being closed in the registry — close the Qt tab."""
@@ -1034,7 +1034,7 @@ class TabManager(QWidget):
         new_tab.set_ephemeral(False)
 
         self._add_tab_to_column(new_tab, tab_title, target_column, restore_focus=False)
-        self._apply_context_models(new_tab)
+        self._attach_context_models(new_tab)
 
         if remove_if_empty and source_column.count() == 0 and len(self._tab_columns) > 1:
             source_column_index = self._tab_columns.index(source_column)
