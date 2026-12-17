@@ -300,6 +300,11 @@ Lightweight, GUI-free tools for git operations. Provides repository discovery (i
 mindspace-bounded resolution), status, diff, log, branch, file-at-ref, and changed-files-at-ref queries. No GUI
 dependencies. Used by the VCS sidebar, diff tabs, and the git AI tool.
 
+`GitStatusPoller` keeps a mindspace's working-tree status current on the asyncio event loop: git
+runs on the executor, a 10-second timer catches edits, and the front-end's file watching function
+(passed in) triggers an immediate poll when `.git/HEAD`, `.git/index` or the mindspace root
+changes.  The desktop's `MindspaceVCSPoller` wraps it and re-emits its callbacks as Qt signals.
+
 ### `src/git_ai_tool/`
 AI tool implementation for version control operations. Exposes read-only git operations
 (status, diff, log, branch, show, stat) to the AI.
