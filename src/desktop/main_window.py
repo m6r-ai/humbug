@@ -44,6 +44,7 @@ from terminal_ai_tool.terminal_ai_tool import TerminalAITool
 from user.color_theme import ColorTheme
 from user.instance_registry import InstanceRecord, InstanceRegistry
 from user.user_settings import UserSettings
+from user.user_settings_store import UserError
 
 from desktop.about_dialog import AboutDialog
 from desktop.color_role import ColorRole
@@ -94,7 +95,7 @@ from desktop.journal_sidebar.journal_sidebar import JournalSidebar
 from desktop.journal_sidebar.recorded_version import open_recorded_version
 from desktop.update_checker import UpdateChecker
 from desktop.update_dialog import UpdateDialog
-from desktop.user.user_manager import UserManager, UserError
+from desktop.user.user_manager import UserManager
 from desktop.user.launch_context import LaunchContext
 from desktop.vcs_sidebar.vcs_sidebar import VCSSidebar
 
