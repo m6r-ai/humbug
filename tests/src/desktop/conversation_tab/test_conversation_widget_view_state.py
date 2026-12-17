@@ -13,7 +13,7 @@ from desktop.conversation_tab.conversation_widget import ConversationWidget
 def _make_widget(transcript_path: str) -> ConversationWidget:
     """Create a ConversationWidget backed by a fresh transcript."""
     transcript = AITranscriptConversation(transcript_path)
-    return ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    return ConversationWidget(transcript)
 
 
 def _make_two_turn_widget(transcript_path: str) -> ConversationWidget:
@@ -32,7 +32,7 @@ def _make_two_turn_widget(transcript_path: str) -> ConversationWidget:
     transcript = AITranscriptConversation(transcript_path)
     transcript.set_conversation_history(history)
 
-    return ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    return ConversationWidget(transcript)
 
 
 @pytest.fixture

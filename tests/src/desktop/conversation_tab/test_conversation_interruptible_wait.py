@@ -23,7 +23,7 @@ def _make_widget(transcript_path: str) -> ConversationWidget:
     """Create a ConversationWidget backed by a fresh transcript."""
     transcript = AITranscriptConversation(transcript_path)
 
-    return ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    return ConversationWidget(transcript)
 
 
 def _make_tool_call_message() -> ConversationMessage:
@@ -93,8 +93,7 @@ class TestConversationWidgetWaitHandlers:
             tool_call_message
         )
         widget._load_message_history(  # pylint: disable=protected-access
-            widget._ai_conversation.get_conversation_history().get_messages(),  # pylint: disable=protected-access
-            True
+            widget._ai_conversation.get_conversation_history().get_messages()  # pylint: disable=protected-access
         )
 
         asyncio.run(widget._on_interruptible_wait_started(tool_call_message, 12.0))  # pylint: disable=protected-access

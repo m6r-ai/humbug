@@ -15,10 +15,10 @@ from PySide6.QtGui import QKeyEvent, QMouseEvent, QAction, QKeySequence, QAction
 
 from ai.ai_conversation_settings import AIConversationSettings
 from ai_tool_setup import register_ai_tools
-from ai_transcript_conversation import AITranscriptConversation
 from context.context_info import ContextInfo
 from context.context_registry import ContextRegistry
 from context_model_setup import register_model_factories
+from conversation_context.conversation_context import ConversationContext
 from diff_context.diff_context import DiffContext
 from mindspace.mindspace_error import (
     MindspaceAlreadyOpenError, MindspaceError, MindspaceExistsError
@@ -86,19 +86,14 @@ from desktop.vcs_sidebar.vcs_sidebar import VCSSidebar
 
 def _create_conversation_tab(
     info: ContextInfo, registry: ContextRegistry, parent: QWidget
-) -> ConversationTab:
+) -> ConversationTab | None:
     """Context factory for ConversationTab."""
-    transcript = registry.get_model(info.context_id, AITranscriptConversation)
-    if transcript is not None:
-        tab = ConversationTab(
-            info.context_id, transcript.path(), parent,
-            ai_transcript_conversation=transcript,
-        )
+    conversation_context = registry.get_model(info.context_id, ConversationContext)
+    if conversation_context is None:
+        return None
 
-    else:
-        tab = ConversationTab(info.context_id, info.path, parent)
-
-    return tab
+    transcript = conversation_context.ai_transcript_conversation()
+    return ConversationTab(info.context_id, transcript.path(), transcript, parent)
 
 
 def _create_editor_tab(

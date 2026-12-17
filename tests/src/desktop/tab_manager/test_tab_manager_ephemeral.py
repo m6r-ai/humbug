@@ -5,6 +5,8 @@ import os
 import pytest
 
 # pylint: disable=wrong-import-position
+from context_model_setup import register_model_factories
+from conversation_context.conversation_context import ConversationContext
 from desktop.conversation_tab.conversation_tab import ConversationTab
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.tab_manager.tab_manager import TabManager
@@ -33,8 +35,12 @@ def tab_manager(qapp, manager):
     """
     tm = TabManager(lambda _payload: None, None)
 
-    def _create_conversation_tab(info, _registry, parent):
-        return ConversationTab(info.context_id, info.path, parent)
+    register_model_factories(manager.mindspace())
+
+    def _create_conversation_tab(info, registry, parent):
+        conversation_context = registry.get_model(info.context_id, ConversationContext)
+        transcript = conversation_context.ai_transcript_conversation()
+        return ConversationTab(info.context_id, transcript.path(), transcript, parent)
 
     tm.register_context_factory("conversation", _create_conversation_tab)
     return tm

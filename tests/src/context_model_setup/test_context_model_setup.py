@@ -4,7 +4,10 @@ import os
 
 import pytest
 
+from ai import AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource
+from ai_transcript_conversation import AITranscriptConversation
 from context_model_setup import register_model_factories
+from conversation_context.conversation_context import ConversationContext
 from diff_context import DiffContext
 from mindspace.mindspace import Mindspace
 from preview_context import PreviewContext
@@ -86,3 +89,36 @@ class TestPreviewModels:
         model = restored.contexts().get_model(cid, PreviewContext)
         assert model is not None
         assert model.path() == path
+
+
+class TestConversationModels:
+    """Conversation contexts get their model from the registry."""
+
+    def test_an_opened_conversation_can_be_read_with_no_frontend(self, mindspace) -> None:
+        """A conversation opened with nothing showing it is loaded and readable."""
+        register_model_factories(mindspace)
+        path = os.path.join(mindspace.conversations_dir(), "c.conv")
+        history = AIConversationHistory(messages=[AIMessage.create(AIMessageSource.USER, "hello")])
+        AITranscriptConversation(path).set_conversation_history(history)
+
+        cid = mindspace.contexts().open(context_type="conversation", path=path)
+
+        model = mindspace.contexts().get_model(cid, ConversationContext)
+        assert model is not None
+        assert model.get_conversation_info()["message_count"] == 1
+
+    def test_a_restored_conversation_keeps_settings_changed_since_its_last_message(self, mindspace) -> None:
+        """A settings change that no message has recorded survives closing and reopening the session."""
+        register_model_factories(mindspace)
+        path = os.path.join(mindspace.conversations_dir(), "c.conv")
+        AITranscriptConversation(path).set_conversation_history(AIConversationHistory())
+        cid = mindspace.contexts().open(context_type="conversation", path=path)
+        model = mindspace.contexts().get_model(cid, ConversationContext)
+        assert model is not None
+        model.update_conversation_settings(AIConversationSettings(model="changed-model", provider="provider-a"))
+
+        restored = _restored(mindspace.contexts().save_state())
+
+        restored_model = restored.contexts().get_model(cid, ConversationContext)
+        assert restored_model is not None
+        assert restored_model.ai_transcript_conversation().conversation_settings().model == "changed-model"

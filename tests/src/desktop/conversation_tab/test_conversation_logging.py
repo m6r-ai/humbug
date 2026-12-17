@@ -15,7 +15,7 @@ def _make_widget(mindspace_sandbox) -> tuple[ConversationWidget, str]:
     transcript = AITranscriptConversation(transcript_path)
 
     return (
-        ConversationWidget(transcript_path, ai_transcript_conversation=transcript),
+        ConversationWidget(transcript),
         transcript_path,
     )
 

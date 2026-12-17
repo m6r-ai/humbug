@@ -36,7 +36,7 @@ def _make_widget(transcript_path: str) -> ConversationWidget:
     transcript = AITranscriptConversation(transcript_path)
     transcript.set_conversation_history(AITranscriptConversation(transcript_path).read())
 
-    widget = ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    widget = ConversationWidget(transcript)
     widget.resize(1000, 800)
     widget.show()
 

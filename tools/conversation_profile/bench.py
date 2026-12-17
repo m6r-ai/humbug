@@ -188,7 +188,7 @@ def run(
 
     def construct() -> None:
         transcript = AITranscriptConversation(transcript_path)
-        view = ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+        view = ConversationWidget(transcript)
         view.resize(1000, 800)
         view.show()
         app.processEvents()

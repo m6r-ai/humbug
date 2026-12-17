@@ -653,7 +653,7 @@ class DelegateAITool(AITool):
                 context_type="conversation",
                 path=child_transcript.path(),
                 title=title,
-                initial_model=child_transcript,
+                parameters={"transcript": child_transcript},
                 requester_id=parent_context_id or "",
             )
             self._context_ids[session_id] = context_id

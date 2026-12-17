@@ -28,7 +28,7 @@ def widget(mindspace_sandbox) -> ConversationWidget:
     transcript_path = os.path.join(mindspace_sandbox.conversations_dir, "test.conv")
     transcript = AITranscriptConversation(transcript_path)
 
-    return ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    return ConversationWidget(transcript)
 
 
 def _add(widget: ConversationWidget, message: AIMessage) -> None:

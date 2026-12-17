@@ -23,7 +23,7 @@ def conv_env(mindspace_sandbox):
 def _make_widget(transcript_path: str) -> ConversationWidget:
     """Create a ConversationWidget backed by a fresh transcript."""
     transcript = AITranscriptConversation(transcript_path)
-    return ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    return ConversationWidget(transcript)
 
 
 def _two_turn_messages() -> list[AIMessage]:
@@ -43,7 +43,7 @@ def _load(widget: ConversationWidget, messages: list[AIMessage]) -> None:
         history.add_message(message)
 
     widget._load_message_history(
-        history.get_messages(), True, attachments=history.attachments()
+        history.get_messages()
     )
 
 

@@ -64,6 +64,9 @@ Bug fixes:
 - After a previewed file changed, the AI's preview search kept searching the content the tab had when it
   was opened, so it could miss text the tab was showing or report text that was gone.  It now searches
   what the tab shows.
+- A conversation's model, temperature or reasoning settings, changed since its last message, were
+  saved with the session but not restored, so the conversation came back with the mindspace's
+  defaults after Humbug was restarted.  They are now restored.
 
 ## v59 (2026-11-07)
 

@@ -547,7 +547,7 @@ class SystemAITool(AITool):
                 context_type="conversation",
                 path=full_path,
                 title=conversation_title,
-                initial_model=transcript,
+                parameters={"transcript": transcript},
                 requester_id=requester_id,
             )
 

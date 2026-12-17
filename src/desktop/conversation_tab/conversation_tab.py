@@ -36,8 +36,8 @@ class ConversationTab(TabBase):
         self,
         tab_id: str,
         path: str,
-        parent: QWidget | None = None,
-        ai_transcript_conversation: AITranscriptConversation | None = None
+        ai_transcript_conversation: AITranscriptConversation,
+        parent: QWidget | None = None
     ) -> None:
         """
         Initialize the unified conversation tab.
@@ -45,8 +45,8 @@ class ConversationTab(TabBase):
         Args:
             tab_id: Unique identifier for this tab, or a UUID will be generated if not provided.
             path: Full path to transcript file
+            ai_transcript_conversation: The conversation this tab shows, owned by its context model
             parent: Optional parent widget
-            ai_transcript_conversation: An existing AITranscriptConversation to adopt, or None
         """
         super().__init__(tab_id, parent)
         self._logger = logging.getLogger("ConversationTab")
@@ -68,10 +68,7 @@ class ConversationTab(TabBase):
         layout.addWidget(self._find_widget)
 
         # Create conversation widget
-        self._conversation_widget = ConversationWidget(
-            path, self,
-            ai_transcript_conversation=ai_transcript_conversation
-        )
+        self._conversation_widget = ConversationWidget(ai_transcript_conversation, self)
         self._conversation_widget.fork_from_index_requested.connect(self.fork_from_index)
         self._conversation_widget.conversation_settings_requested.connect(
             self.show_conversation_settings_dialog
@@ -165,7 +162,7 @@ class ConversationTab(TabBase):
             context_type="conversation",
             path=new_path,
             title=fork_title,
-            initial_model=new_ai_conversation,
+            parameters={"transcript": new_ai_conversation},
             requester_id=self._tab_id,
         )
 
@@ -179,14 +176,16 @@ class ConversationTab(TabBase):
         self.tab_label_changed.emit(self._tab_id, title)
 
     def register_context_models(self, registry: ContextRegistry) -> None:
-        """Register the ConversationContext with the registry."""
-        conv_context = ConversationContext(
-            context_id=self._tab_id,
-            ai_transcript_conversation=self.ai_conversation(),
-            on_scroll_to_message=self.scroll_to_message,
-            on_settings_applied=self.update_conversation_settings,
-        )
-        registry.register_model(self._tab_id, conv_context)
+        """Attach this tab as the view of the ConversationContext the registry built."""
+        conv_context = registry.get_model(self._tab_id, ConversationContext)
+        if conv_context is not None:
+            conv_context.attach_view(self)
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """Stop being the view of this tab's ConversationContext."""
+        conv_context = registry.get_model(self._tab_id, ConversationContext)
+        if conv_context is not None:
+            conv_context.detach_view(self)
 
     def set_active(self, widget: QWidget, active: bool) -> None:
         """
@@ -266,11 +265,7 @@ class ConversationTab(TabBase):
     def rebuild_from_migration_state(cls, state: dict, parent: QWidget) -> 'ConversationTab':
         """Create a replacement conversation tab carrying state from a column move."""
         metadata = state["metadata"]
-        ai_transcript_conversation = metadata.get('ai_conversation_ref')
-        tab = cls(
-            state["tab_id"], state["path"], parent,
-            ai_transcript_conversation=ai_transcript_conversation,
-        )
+        tab = cls(state["tab_id"], state["path"], metadata['ai_conversation_ref'], parent)
 
         try:
             tab._conversation_widget.restore_migration_state(metadata)

@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import os
+from typing import Any
 
 from ai import AIConversation, AIConversationSettings, AIReasoningCapability, AIManager
 from ai.ai_model import AIReasoningEffort
@@ -151,7 +152,7 @@ class ShellCommandConversation(ShellCommand):
             filename = os.path.join(self._mindspace.conversations_rel_path(), f"{title}.conv")
             full_path = self._mindspace.get_absolute_path(filename)
 
-            initial_model = None
+            parameters: dict[str, Any] = {}
             if effective_model and effective_provider:
                 settings = self._mindspace.settings()
                 conversation_settings = AIConversationSettings(
@@ -165,13 +166,13 @@ class ShellCommandConversation(ShellCommand):
                 )
                 ai_conversation = AIConversation()
                 ai_conversation.update_conversation_settings(conversation_settings)
-                initial_model = AITranscriptConversation(full_path, ai_conversation)
+                parameters["transcript"] = AITranscriptConversation(full_path, ai_conversation)
 
             context_id = self._mindspace.contexts().open(
                 context_type="conversation",
                 path=full_path,
                 title=title,
-                initial_model=initial_model,
+                parameters=parameters,
                 requester_id=requester_id,
             )
 

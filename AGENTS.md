@@ -221,7 +221,13 @@ gives the registry each context type's factory.  Every front-end calls this, as 
 AI tool implementation for conversation tab operations (read, search, navigate messages).
 
 ### `src/conversation_context/`
-Context model for open conversation tabs (`ConversationContext`).
+Context model for open conversation tabs (`ConversationContext`).  `create_conversation_context`
+is the conversation type's model factory: it adopts a conversation created before it was
+opened (a fork, a delegated child, or one given settings by the shell or system tool),
+passed as the `transcript` open parameter, and otherwise reads the transcript at the path,
+starting from the default settings.  On restore it applies the settings saved with the
+session.  `ConversationContextView` is what a frontend implements to be attached as a
+conversation's view.
 
 ### `src/conversation_dag/`
 Frontend-agnostic DAG model of the conversation files in a mindspace conversations

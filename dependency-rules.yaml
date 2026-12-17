@@ -50,7 +50,9 @@ modules:
 
   context_model_setup:
     internal_dependencies:
+      - ai
       - context
+      - conversation_context
       - diff_context
       - mindspace
       - preview_context
@@ -75,6 +77,7 @@ modules:
     internal_dependencies:
       - ai
       - ai_transcript_conversation
+      - context
     external_dependencies:
       - "standard_library"
 

@@ -20,7 +20,7 @@ def _make_widget(mindspace_sandbox) -> tuple[ConversationWidget, AIConversation]
     """Return a conversation widget backed by a fresh transcript, and its conversation."""
     transcript_path = os.path.join(mindspace_sandbox.conversations_dir, "approval.conv")
     transcript = AITranscriptConversation(transcript_path)
-    widget = ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    widget = ConversationWidget(transcript)
 
     return widget, widget._ai_conversation.inner_conversation()  # pylint: disable=protected-access
 
@@ -35,8 +35,7 @@ def _show_tool_call_message(widget: ConversationWidget, conversation: AIConversa
     )
     conversation.get_conversation_history().add_message(message)
     widget._load_message_history(  # pylint: disable=protected-access
-        conversation.get_conversation_history().get_messages(),
-        True
+        conversation.get_conversation_history().get_messages()
     )
     conversation._executing_tool_call_message = message  # pylint: disable=protected-access
     conversation._pending_tool_call_message = message  # pylint: disable=protected-access

@@ -33,7 +33,7 @@ def conversation(qapp, mindspace_sandbox):
     """A laid-out conversation widget holding an input box, and its mindspace root."""
     transcript_path = os.path.join(mindspace_sandbox.conversations_dir, "test.conv")
     transcript = AITranscriptConversation(transcript_path)
-    widget = ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    widget = ConversationWidget(transcript)
     widget.resize(1000, 700)
     widget.show()
     qapp.processEvents()

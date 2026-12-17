@@ -1,8 +1,22 @@
+import logging
 import re
-from typing import Any
+from typing import Any, Protocol
 
 from ai import AIConversationHistory, AIConversationSettings, AIMessage
 from ai_transcript_conversation import AITranscriptConversation
+from context.context_info import ContextInfo
+
+
+class ConversationContextView(Protocol):
+    """The operations on a conversation that only a frontend showing it can perform."""
+
+    def scroll_to_message(
+        self, message_id: str | None = None, message_index: int | None = None
+    ) -> dict[str, Any]:
+        """Scroll to a message, returning a result dictionary with a success key."""
+
+    def update_conversation_settings(self, new_settings: AIConversationSettings) -> None:
+        """Show settings that have just been applied to the conversation."""
 
 
 class ConversationContext:
@@ -13,8 +27,8 @@ class ConversationContext:
     querying conversation history.  Has no Qt dependency.
 
     The visualisation side-effect (scrolling the viewport to a message) is
-    emitted as a callback so the Qt ConversationWidget can react without the
-    context needing to know about widgets.
+    performed by whichever view a frontend has attached, so the context never
+    needs to know about widgets.  See ADR-0026.
     """
 
     context_type = "conversation"
@@ -23,8 +37,6 @@ class ConversationContext:
         self,
         context_id: str,
         ai_transcript_conversation: AITranscriptConversation,
-        on_scroll_to_message: Any = None,
-        on_settings_applied: Any = None,
     ) -> None:
         """
         Initialise the conversation context.
@@ -32,17 +44,10 @@ class ConversationContext:
         Args:
             context_id: Stable identifier issued by the ContextRegistry.
             ai_transcript_conversation: The backing conversation model.
-            on_scroll_to_message: Optional callable(message_id, message_index)
-                invoked when the AI requests a scroll.  The Qt widget supplies
-                this; a CLI would leave it None.
-            on_settings_applied: Optional callable(settings) invoked when
-                conversation settings are broadcast to this context.  The Qt
-                widget supplies this; a CLI would leave it None.
         """
         self._context_id = context_id
         self._transcript = ai_transcript_conversation
-        self._on_scroll_to_message = on_scroll_to_message
-        self._on_settings_applied = on_settings_applied
+        self._view: ConversationContextView | None = None
 
     def context_id(self) -> str:
         """Return the stable context identifier."""
@@ -73,15 +78,37 @@ class ConversationContext:
         """
         Update conversation settings on the backing transcript.
 
-        Broadcasts the new settings to the backing conversation and, if a
-        callback was supplied, notifies the UI so it can refresh its display.
+        Broadcasts the new settings to the backing conversation and, if a view
+        is attached, notifies it so it can refresh its display.
 
         Args:
             settings: New settings to apply.
         """
         self._transcript.update_conversation_settings(settings)
-        if self._on_settings_applied is not None:
-            self._on_settings_applied(settings)
+        if self._view is not None:
+            self._view.update_conversation_settings(settings)
+
+    def attach_view(self, view: ConversationContextView) -> None:
+        """
+        Make a frontend's view the one this conversation's view operations act on.
+
+        Args:
+            view: The view now showing this conversation.
+        """
+        self._view = view
+
+    def detach_view(self, view: ConversationContextView) -> None:
+        """
+        Stop acting on a view that is going away.
+
+        A view that is no longer the attached one is ignored, so a replacement
+        attached first is never detached by the view it replaced.
+
+        Args:
+            view: The view that is going away.
+        """
+        if self._view is view:
+            self._view = None
 
     def get_conversation_info(self) -> dict[str, Any]:
         """
@@ -342,12 +369,11 @@ class ConversationContext:
         message_index: int | None = None,
     ) -> dict[str, Any]:
         """
-        Request that the frontend scroll to a specific message.
+        Request that the attached view scroll to a specific message.
 
         Resolves the target message from history (so the result dict always
-        contains the actual index), then fires the on_scroll_to_message
-        callback if one was supplied.  A CLI frontend would supply None and
-        this becomes a no-op beyond the index resolution.
+        contains the actual index), then asks the attached view to scroll.
+        With no view attached the request fails, saying so.
 
         Args:
             message_id:    UUID of the message to scroll to.
@@ -382,10 +408,12 @@ class ConversationContext:
         actual_index = message_index
         actual_id = messages[actual_index].id if actual_index is not None else None
 
-        if self._on_scroll_to_message is not None:
-            result = self._on_scroll_to_message(message_id=actual_id, message_index=actual_index)
-            if isinstance(result, dict):
-                return result
+        if self._view is None:
+            return {"success": False, "error": "No view is showing this conversation"}
+
+        result = self._view.scroll_to_message(message_id=actual_id, message_index=actual_index)
+        if isinstance(result, dict):
+            return result
 
         return {
             "success": True,
@@ -405,3 +433,62 @@ class ConversationContext:
     def _get_history(self) -> AIConversationHistory:
         """Return the current conversation history."""
         return self._transcript.get_conversation_history()
+
+
+def create_conversation_context(
+    info: ContextInfo,
+    parameters: dict[str, Any],
+    default_settings: AIConversationSettings | None,
+) -> ConversationContext:
+    """
+    Build the model for a conversation context as it opens or is restored.
+
+    A conversation created before it was opened, such as a fork or a delegated
+    child, is adopted as it is.  Otherwise the transcript at the context's path
+    is read, starting from the default settings.  A restored
+    conversation then gets back the settings it had when the session was saved,
+    which may have been changed since its last message.
+
+    Args:
+        info: The context being opened.
+        parameters: The open parameters or restored content state: an optional
+            transcript to adopt and, when restoring, the saved settings.
+        default_settings: The settings a conversation read from its transcript
+            starts from, or None to keep the conversation's own.
+
+    Returns:
+        The conversation context.
+
+    Raises:
+        AIConversationTranscriptError: If the transcript cannot be read.
+    """
+    transcript = parameters.get("transcript")
+    if transcript is None:
+        transcript = AITranscriptConversation(info.path)
+        history = transcript.read()
+
+        # Establish a baseline for conversation settings.
+        if default_settings is not None:
+            transcript.update_conversation_settings(default_settings)
+
+        transcript.load_message_history(history.get_messages())
+        if history.attachments():
+            transcript.get_conversation_history().restore_attachments(history.attachments())
+
+        # Restore parent metadata from the transcript onto the ai_conversation history.
+        # load_message_history calls clear() which discards it, so we reapply it here.
+        transcript_parent = history.parent()
+        if transcript_parent is not None:
+            transcript.get_conversation_history().set_parent(transcript_parent)
+
+    saved_settings = parameters.get("settings")
+    if saved_settings is not None:
+        try:
+            transcript.update_conversation_settings(AIConversationSettings.from_dict(saved_settings))
+
+        except (KeyError, ValueError):
+            logging.getLogger("ConversationContext").warning(
+                "Ignoring unreadable saved settings for conversation %s", info.path
+            )
+
+    return ConversationContext(info.context_id, transcript)

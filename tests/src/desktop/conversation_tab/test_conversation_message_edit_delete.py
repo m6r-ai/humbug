@@ -20,7 +20,7 @@ def conv_env(mindspace_sandbox):
 def _make_widget(transcript_path: str) -> ConversationWidget:
     """Create a ConversationWidget backed by a fresh transcript."""
     transcript = AITranscriptConversation(transcript_path)
-    return ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    return ConversationWidget(transcript)
 
 
 def _populate(widget: ConversationWidget) -> None:
@@ -31,7 +31,7 @@ def _populate(widget: ConversationWidget) -> None:
     history.add_message(AIMessage.create(AIMessageSource.USER, "second prompt"))
     history.add_message(AIMessage.create(AIMessageSource.AI, "second response"))
     widget._load_message_history(  # pylint: disable=protected-access
-        history.get_messages(), True, attachments=history.attachments()
+        history.get_messages()
     )
 
 
@@ -44,7 +44,7 @@ def _populate_with_attachment(widget: ConversationWidget) -> None:
     history.add_message(AIMessage.create(AIMessageSource.USER, "plain prompt"))
     history.add_message(AIMessage.create(AIMessageSource.AI, "another response"))
     widget._load_message_history(  # pylint: disable=protected-access
-        history.get_messages(), True, attachments=history.attachments()
+        history.get_messages()
     )
 
 

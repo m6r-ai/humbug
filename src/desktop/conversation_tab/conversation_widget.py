@@ -122,18 +122,16 @@ class ConversationWidget(QWidget):
 
     def __init__(
         self,
-        path: str,
-        parent: QWidget | None = None,
-        ai_transcript_conversation: AITranscriptConversation | None = None
+        ai_transcript_conversation: AITranscriptConversation,
+        parent: QWidget | None = None
     ) -> None:
         """
         Initialize the conversation widget.
 
         Args:
-            path: Full path to transcript file
+            ai_transcript_conversation: The conversation this widget shows, already
+                loaded by its context model
             parent: Optional parent widget
-            ai_transcript_conversation: An existing AITranscriptConversation to adopt,
-                or None to create a new one
         """
         # Protect against resizeEvent being called before we're ready
         self._input_spacer: QWidget | None = None
@@ -149,11 +147,7 @@ class ConversationWidget(QWidget):
         self._style_manager = style_manager
         self._message_style = self._build_message_style()
 
-        if ai_transcript_conversation is not None:
-            self._ai_conversation = ai_transcript_conversation
-
-        else:
-            self._ai_conversation = AITranscriptConversation(path)
+        self._ai_conversation = ai_transcript_conversation
 
         # Register UI callbacks on the inner AIConversation
         self._register_ai_conversation_callbacks()
@@ -414,17 +408,8 @@ class ConversationWidget(QWidget):
         except Exception as e:
             raise ConversationError(f"Failed to read conversation transcript: {str(e)}") from e
 
-        self._load_message_history(
-            conversation_history.get_messages(), ai_transcript_conversation is not None,
-            attachments=conversation_history.attachments()
-        )
+        self._load_message_history(conversation_history.get_messages())
         self._deferred_minimap_update()
-
-        # Restore parent metadata from the transcript onto the ai_conversation history.
-        # load_message_history calls clear() which discards it, so we reapply it here.
-        transcript_parent = conversation_history.parent()
-        if transcript_parent is not None:
-            self._ai_conversation.get_conversation_history().set_parent(transcript_parent)
 
         self._is_delegated_conversation = os.path.basename(self._ai_conversation.path()).startswith("dAI-")
 
@@ -2910,22 +2895,20 @@ class ConversationWidget(QWidget):
         """
         try:
             self._ai_conversation.set_conversation_history(history)
-            self._load_message_history(history.get_messages(), True)
+            self._load_message_history(history.get_messages())
 
         except Exception as e:
             raise ConversationError(f"Failed to set conversation history: {str(e)}") from e
 
-    def _load_message_history(
-        self, messages: list[AIMessage], reuse_ai_conversation: bool,
-        attachments: dict[str, dict] | None = None
-    ) -> None:
+    def _load_message_history(self, messages: list[AIMessage]) -> None:
         """
-        Load existing message history from transcript.
+        Load existing message history from transcript into the view.
+
+        The conversation itself already holds these messages: its context model
+        loaded them.
 
         Args:
             messages: List of AIMessage objects to load
-            reuse_ai_conversation: True if we are reusing an existing AI conversation
-            attachments: Optional attachment store to restore alongside the messages
         """
         # Cancel any in-progress batch load before starting a new one.
         self._load_queue.clear()
@@ -2933,26 +2916,6 @@ class ConversationWidget(QWidget):
         self._reveal_complete_pending = False
         self._reveal_timer.stop()
         self._load_generation += 1
-
-        # Establish a baseline for conversation settings.
-        if not reuse_ai_conversation:
-            settings = self._mindspace_manager.settings()
-            if settings is None:
-                self._logger.error("Failed to load conversation settings.")
-                return
-
-            default_settings = AIConversationSettings(
-                model=settings.model,
-                provider=settings.provider,
-                temperature=settings.temperature,
-                reasoning=settings.reasoning,
-                reasoning_effort=settings.reasoning_effort,
-            )
-
-            self._ai_conversation.update_conversation_settings(default_settings)
-            self._ai_conversation.load_message_history(messages)
-            if attachments:
-                self._ai_conversation.get_conversation_history().restore_attachments(attachments)
 
         cs = self._ai_conversation.conversation_settings()
         self._input.set_model(AIConversationSettings.get_display_name(cs.model, cs.provider))
