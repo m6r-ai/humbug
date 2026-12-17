@@ -87,6 +87,7 @@ modules:
       - help_ai_tool
       - http_ai_tool
       - http_client
+      - json_store
       - markdown_
       - menai_ai_tool
       - mindspace
@@ -219,6 +220,11 @@ modules:
     external_dependencies:
       - "standard_library"
 
+  json_store:
+    internal_dependencies: []
+    external_dependencies:
+      - "standard_library"
+
   markdown_:
     internal_dependencies:
       - document_ir
@@ -307,6 +313,7 @@ modules:
       - ai
       - filesystem_ai_tool
       - http_ai_tool
+      - json_store
     external_dependencies:
       - "standard_library"
 

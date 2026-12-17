@@ -334,6 +334,13 @@ No external dependencies.  Provides `HttpClient` and `HttpResponse` with GET/HEA
 TLS, streaming, timeouts, redirect following, transparent gzip/deflate decompression,
 HTTP CONNECT/SOCKS5 proxy tunneling, and a structured exception hierarchy.
 
+### `src/json_store/`
+Atomic JSON file helpers shared by the settings, the instance registry and the
+mindspace's home config: reads that treat a missing or corrupt file as absent, writes
+through a temporary file and rename, read-modify-write under a file lock, and a
+non-blocking claim held for as long as a process keeps it (`acquire`, which is what marks
+a mindspace as open).  Standard library only.
+
 ### `src/markdown_/`
 Advanced markdown support, including converting to/from a markdown AST.
 Includes `doc_ir_to_markdown.py` for serialising a doc_ir tree to Markdown text.
@@ -489,10 +496,10 @@ Context model for open terminal tabs (`TerminalContext`).
 Front-end-agnostic user state: the store that loads and saves the global settings and
 keeps the AI backends in step with them (`UserSettingsStore`, which reports changes
 through a callback and reloads when another instance writes a newer revision, using
-whatever file watching function the front-end passes to `start_watching`), the global settings dataclass (`UserSettings`) and the values it
-holds (`ColorTheme`, `LanguageCode`, `OnboardingTourStatus`,
-`UserFileSortOrder`), the registry of running instances (`InstanceRegistry`), and the
-atomic JSON file helpers both use (`json_store`).  No Qt dependencies.
+whatever file watching function the front-end passes to `start_watching`), the global
+settings dataclass (`UserSettings`) and the values it holds (`ColorTheme`,
+`LanguageCode`, `OnboardingTourStatus`, `UserFileSortOrder`), and the registry of
+running instances (`InstanceRegistry`).  No Qt dependencies.
 
 ### `src/version/`
 The single source of truth for the Humbug version number (`CURRENT_VERSION`).  The

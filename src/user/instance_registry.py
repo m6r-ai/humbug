@@ -26,7 +26,7 @@ import os
 import sys
 import time
 
-from user import json_store
+from json_store import json_store
 
 
 @dataclass

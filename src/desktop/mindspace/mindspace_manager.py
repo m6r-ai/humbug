@@ -13,7 +13,7 @@ from mindspace.mindspace_log_level import MindspaceLogLevel
 from mindspace.mindspace_message import MindspaceMessage
 from mindspace.mindspace_interactions import MindspaceInteractions
 from mindspace.mindspace_settings import MindspaceSettings
-from user import json_store
+from json_store import json_store
 
 from desktop.mindspace.mindspace_directory_tracker import MindspaceDirectoryTracker
 

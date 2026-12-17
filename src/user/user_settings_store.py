@@ -6,7 +6,7 @@ from typing import cast
 
 from ai import AIBackendSettings, AIManager
 from ai.ai_conversation_settings import AIConversationSettings
-from user import json_store
+from json_store import json_store
 from user.user_settings import UserSettings
 
 

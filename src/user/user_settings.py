@@ -9,7 +9,7 @@ from ai import AIBackendSettings
 from filesystem_ai_tool.filesystem_access_settings import FilesystemAccessSettings
 from http_ai_tool.http_access_settings import HttpAccessSettings
 
-from user import json_store
+from json_store import json_store
 from user.language_code import LanguageCode
 from user.color_theme import ColorTheme
 from user.onboarding_tour_status import OnboardingTourStatus
