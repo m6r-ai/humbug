@@ -881,7 +881,7 @@ class JournalSidebar(SidebarBase):
             title=os.path.basename(entry.path) or entry.path,
             is_ephemeral=True,
             read_only=True,
-            initial_model=text,
+            parameters={"content": text},
         )
 
     def _preview_version(self, entry: JournalEntry) -> None:

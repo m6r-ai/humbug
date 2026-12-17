@@ -294,20 +294,28 @@ class TestEditorContextDocumentModified:
 
 
 class TestEditorContextDocumentFileOps:
-    """Test load_from_disk, save_to_disk, and get_diff."""
+    """Test load_from_disk and get_diff."""
 
-    def test_save_and_load(self, tmp_path):
-        """save_to_disk writes the file and load_from_disk reads it back."""
-        file_path = str(tmp_path / "test.txt")
-        doc = EditorContextDocument(path=file_path)
-        doc.set_text("line1\nline2\nline3")
-        doc.save_to_disk()
+    def test_load(self, tmp_path):
+        """load_from_disk reads the file, which then counts as the saved content."""
+        file_path = tmp_path / "test.txt"
+        file_path.write_text("line1\nline2\nline3", encoding="utf-8")
+
+        doc = EditorContextDocument(path=str(file_path))
+        doc.load_from_disk()
+
+        assert doc.to_plain_text() == "line1\nline2\nline3"
         assert not doc.is_modified()
 
-        doc2 = EditorContextDocument(path=file_path)
-        doc2.load_from_disk()
-        assert doc2.to_plain_text() == "line1\nline2\nline3"
-        assert not doc2.is_modified()
+    def test_load_replaces_undecodable_bytes(self, tmp_path):
+        """A file that is not valid UTF-8 still loads, with undecodable bytes replaced."""
+        file_path = tmp_path / "latin1.txt"
+        file_path.write_bytes(b"caf\xe9")
+
+        doc = EditorContextDocument(path=str(file_path))
+        doc.load_from_disk()
+
+        assert doc.to_plain_text() == "caf\ufffd"
 
     def test_get_diff_no_changes(self):
         """get_diff returns empty string when content matches saved state."""

@@ -67,6 +67,8 @@ Bug fixes:
 - A conversation's model, temperature or reasoning settings, changed since its last message, were
   saved with the session but not restored, so the conversation came back with the mindspace's
   defaults after Humbug was restarted.  They are now restored.
+- Clicking a change in the Journal panel and then double-clicking it opened the recorded version again
+  instead of keeping the tab already showing it.
 
 ## v59 (2026-11-07)
 

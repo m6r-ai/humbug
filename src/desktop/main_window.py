@@ -20,6 +20,7 @@ from context.context_registry import ContextRegistry
 from context_model_setup import register_model_factories
 from conversation_context.conversation_context import ConversationContext
 from diff_context.diff_context import DiffContext
+from editor_context.editor_context import EditorContext
 from mindspace.mindspace_error import (
     MindspaceAlreadyOpenError, MindspaceError, MindspaceExistsError
 )
@@ -98,16 +99,14 @@ def _create_conversation_tab(
 
 def _create_editor_tab(
     info: ContextInfo, registry: ContextRegistry, parent: QWidget
-) -> EditorTab:
+) -> EditorTab | None:
     """Context factory for EditorTab."""
-    historical_content = registry.get_model(info.context_id, str)
-    tab = EditorTab(
-        info.context_id, info.path, None, parent, read_only=info.read_only
-    )
-    if historical_content is not None:
-        tab.set_content(historical_content)
+    editor_context = registry.get_model(info.context_id, EditorContext)
+    if editor_context is None:
+        return None
 
-    goto = registry.get_model(info.context_id, tuple)
+    tab = EditorTab(info.context_id, editor_context, None, parent)
+    goto = editor_context.initial_position()
     if goto is not None:
         # Zero-delay timer deferring the jump until the tab is laid out. Parented to
         # the tab so it is destroyed with it and can never fire after teardown.

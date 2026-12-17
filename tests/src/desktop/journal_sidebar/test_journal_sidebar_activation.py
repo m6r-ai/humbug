@@ -4,6 +4,7 @@ import os
 
 from PySide6.QtWidgets import QTreeWidgetItem
 
+from editor_context.editor_context import EditorContext
 from mindspace.journal_entry import JournalActor
 
 from desktop.journal_sidebar.journal_sidebar import JournalSidebar
@@ -73,7 +74,9 @@ class TestClickingARow:
             contexts = _contexts(mindspace_sandbox)
             opened = [info.context_id for info in contexts.list_all()]
             assert len(opened) == 1
-            assert contexts.get_model(opened[0], str) == text
+            editor_context = contexts.get_model(opened[0], EditorContext)
+            assert editor_context is not None
+            assert editor_context.document().to_plain_text() == text
         finally:
             panel.deleteLater()
 

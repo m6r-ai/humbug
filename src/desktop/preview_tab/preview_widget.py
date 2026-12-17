@@ -730,7 +730,7 @@ class PreviewWidget(QWidget):
             context_type="editor",
             path=self._path,
             title=os.path.basename(self._path),
-            initial_model=target,
+            parameters={"line": target[0], "column": target[1]} if target is not None else {},
         )
 
     def _open_in_diff(self) -> None:

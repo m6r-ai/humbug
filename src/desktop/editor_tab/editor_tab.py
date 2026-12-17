@@ -36,27 +36,27 @@ class EditorTab(TabBase):
     def __init__(
         self,
         tab_id: str,
-        path: str,
+        editor_context: EditorContext,
         untitled_number: int | None = None,
         parent: QWidget | None = None,
-        read_only: bool = False,
     ) -> None:
         """
         Initialize editor tab.
 
         Args:
             tab_id: Unique identifier for this tab, or a UUID will be generated if not provided
-            path: File path to edit, or empty string for new file
+            editor_context: The context model this tab shows.  Its document gives the
+                file path (empty for a new file) and whether the tab shows content that
+                must not be written back, such as an earlier version of a file
             untitled_number: Untitled file number for pathless tabs; only passed when restoring from state
             parent: Optional parent widget
-            read_only: True when the tab shows content that must not be written back,
-                such as an earlier version of a file
         """
         super().__init__(tab_id, parent)
         self._logger = logging.getLogger("EditorTab")
-        self._path = path
+        self._editor_context = editor_context
+        self._path = editor_context.document().path()
         self._untitled_number = untitled_number
-        self._read_only = read_only
+        self._read_only = editor_context.document().read_only()
 
         self._language_manager = LanguageManager()
 
@@ -68,7 +68,7 @@ class EditorTab(TabBase):
         # Add find widget at top (initially hidden)
         self._find_widget = FindWidget(self)
         self._find_widget.hide()
-        if not read_only:
+        if not self._read_only:
             self._find_widget.enable_replace_row()
 
         self._find_widget.closed.connect(self._close_find)
@@ -80,7 +80,7 @@ class EditorTab(TabBase):
         layout.addWidget(self._find_widget)
 
         # Create editor widget
-        self._editor_widget = EditorWidget(path, untitled_number, self, read_only=read_only)
+        self._editor_widget = EditorWidget(editor_context, untitled_number, self)
         self._editor_widget.content_modified.connect(self._on_content_modified)
         self._editor_widget.text_changed.connect(self._on_text_changed)
         self._editor_widget.status_updated.connect(self.update_status)
@@ -95,18 +95,6 @@ class EditorTab(TabBase):
         editor_container_layout.addWidget(self._editor_widget)
         layout.addWidget(editor_container)
 
-        # Build the EditorContext backed by the widget's EditorContextDocument model
-        self._editor_context: EditorContext | None = EditorContext(
-            context_id=tab_id,
-            document=self._editor_widget.editor_document(),
-            get_cursor_info_cb=self._editor_widget.get_cursor_info,
-            get_selected_text_cb=self._editor_widget.get_selected_text,
-            get_editor_info_cb=self._editor_widget.get_editor_info,
-            save_cb=self.save_for_actor,
-            on_goto_line=self._editor_widget.goto_line,
-            on_apply_diff=self._editor_widget.apply_unified_diff,
-        )
-
         # Set up debounced search update timer
         self._search_update_timer = QTimer(self)
         self._search_update_timer.setSingleShot(True)
@@ -116,7 +104,7 @@ class EditorTab(TabBase):
         # Start file watching if we have a path.  A read-only tab shows content
         # that did not come from the file, so watching it would let the file on
         # disk overwrite the version being shown.
-        if self._path and not read_only:
+        if self._path and not self._read_only:
             self._start_file_watching(self._path)
 
         self.apply_style()
@@ -132,17 +120,6 @@ class EditorTab(TabBase):
 
     def on_modified_changed(self, modified: bool) -> None:
         """Update the tab bar label to show or hide the unsaved-changes marker."""
-        self._update_tab_label()
-
-    def set_content(self, content: str) -> None:
-        """
-        Show content that did not come from the file at the path.
-
-        Args:
-            content: The text to display, for a read-only view of an earlier
-                version of the file.
-        """
-        self._editor_widget.set_content(content)
         self._update_tab_label()
 
     def is_read_only(self) -> bool:
@@ -172,9 +149,12 @@ class EditorTab(TabBase):
         self.tab_label_changed.emit(self._tab_id, title)
 
     def register_context_models(self, registry: ContextRegistry) -> None:
-        """Register the EditorContext with the registry."""
-        if self._editor_context is not None:
-            registry.register_model(self._tab_id, self._editor_context)
+        """Attach this tab as the view of its EditorContext."""
+        self._editor_context.attach_view(self)
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """Stop being the view of this tab's EditorContext."""
+        self._editor_context.detach_view(self)
 
     def set_active(self, widget: QWidget, active: bool) -> None:
         """
@@ -287,33 +267,21 @@ class EditorTab(TabBase):
         return {
             "tab_id": self._tab_id,
             "path": path,
+            "editor_context": self._editor_context,
             "metadata": metadata,
         }
-
-    def get_editor_context(self) -> EditorContext | None:
-        """
-        Return the EditorContext for this tab.
-
-        Returns:
-            The EditorContext, or None if not yet initialised.
-        """
-        return self._editor_context
 
     @classmethod
     def rebuild_from_migration_state(cls, state: dict, parent: QWidget) -> 'EditorTab':
         """Create a replacement editor tab carrying state from a column move."""
         # Set filename and load content
         number: int | None = None
-        path = ""
 
         if state["path"].startswith("untitled-"):
             number = int(state["path"].split("-")[1])
 
-        else:
-            path = state["path"]
-
         # Create new tab instance
-        tab = cls(state["tab_id"], path, number, parent)
+        tab = cls(state["tab_id"], state["editor_context"], number, parent)
 
         metadata = state["metadata"]
         tab._editor_widget.restore_migration_state(metadata)
@@ -621,6 +589,18 @@ class EditorTab(TabBase):
             column: Target column number (1-indexed, default 1)
         """
         self._editor_widget.goto_line(line, column)
+
+    def apply_unified_diff(self, diff_text: str) -> dict[str, Any]:
+        """
+        Apply a unified diff through the editing surface.
+
+        Args:
+            diff_text: Unified diff format text.
+
+        Returns:
+            Dictionary with success, message, hunks_applied, and error_details keys.
+        """
+        return self._editor_widget.apply_unified_diff(diff_text)
 
     def goto_line_clamped(self, line: int) -> None:
         """

@@ -249,6 +249,13 @@ class TestColumnOperations:
         raise AssertionError("Expected ValueError")
 
 
+def _stub_registry() -> ContextRegistry:
+    """Return a registry whose "stub" contexts get a _StubModel holding their "value" parameter."""
+    registry = ContextRegistry()
+    registry.register_model_factory("stub", lambda info, parameters: _StubModel(parameters.get("value", "")))
+    return registry
+
+
 class _StubModel:
     """Minimal context model used to exercise save/restore."""
 
@@ -293,8 +300,8 @@ class TestSaveState:
 
     def test_save_state_captures_content_from_model(self) -> None:
         """Content state is taken from the model's save_content_state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        registry = _stub_registry()
+        cid = registry.open(context_type="stub", parameters={"value": "hello"})
 
         state = registry.save_state()
 
@@ -360,8 +367,8 @@ class TestRestoreState:
 
     def test_restore_state_retains_content_state(self) -> None:
         """Content state from the saved model is retained after restore."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        registry = _stub_registry()
+        cid = registry.open(context_type="stub", parameters={"value": "hello"})
         state = registry.save_state()
 
         restored = ContextRegistry()
@@ -464,8 +471,8 @@ class TestContentState:
 
     def test_content_state_removed_on_close(self) -> None:
         """Closing a restored context discards its retained content state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        registry = _stub_registry()
+        cid = registry.open(context_type="stub", parameters={"value": "hello"})
         state = registry.save_state()
 
         restored = ContextRegistry()
@@ -791,18 +798,6 @@ class TestModelFactories:
 
         assert registry.get_model(cid, _StubModel) is None
 
-    def test_an_initial_model_is_used_instead_of_the_factory(self) -> None:
-        """A model supplied by the opener is the context's model, and the factory is not run."""
-        registry = ContextRegistry()
-        calls: list[str] = []
-        registry.register_model_factory("stub", lambda info, parameters: calls.append("ran"))
-        supplied = _StubModel("supplied")
-
-        cid = registry.open(context_type="stub", initial_model=supplied)
-
-        assert registry.get_model(cid, _StubModel) is supplied
-        assert not calls
-
     def test_a_failing_factory_leaves_the_context_open_without_a_model(self) -> None:
         """A factory that raises does not stop the context opening."""
         registry = ContextRegistry()
@@ -819,8 +814,8 @@ class TestModelFactories:
 
     def test_restore_rebuilds_models_from_their_content_state(self) -> None:
         """Restoring a session passes each context's saved content state to its factory."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        registry = _stub_registry()
+        cid = registry.open(context_type="stub", parameters={"value": "hello"})
         state = registry.save_state()
 
         restored = ContextRegistry()

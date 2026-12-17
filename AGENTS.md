@@ -209,8 +209,8 @@ A context type with a model factory (`register_model_factory`) gets its model fr
 registry: the factory runs as the context opens, before `OPENED`, with the opener's
 `parameters`, and on restore with the saved content state, so the model exists with or
 without a frontend.  A frontend attaches its view to that model and detaches it when the
-view goes away.  The types without a factory still have their model built by the desktop
-tab, and are being moved over one at a time.  See ADR-0026.
+view goes away.  The terminal is the one type that still has its model built by its
+desktop tab.  See ADR-0026.
 
 ### `src/context_model_setup/`
 The one definition of how context models are built: `register_model_factories(registry)`
@@ -312,7 +312,13 @@ answers is the file change and the buffer is never a separate persistence step. 
 failed write is undone in the buffer.  See ADR-0025.
 
 ### `src/editor_context/`
-Context model for open editor tabs (`EditorContext`, `EditorDiffApplier`).
+Context model for open editor tabs (`EditorContext`, `EditorDiffApplier`).  The model owns
+the document a view edits: `create_editor_context` reads it from the file, or takes the
+`content` open parameter for text that is not on disk, such as an earlier version.
+`EditorContext.write_to_file` is the one place an editor's content reaches its file, and
+it records the write in the change journal, so a save made with no tab open is recorded
+like any other.  With a view attached, edits and saves go through the view, so they join
+its undo history and file watching; `EditorContextView` is what a frontend implements.
 
 ### `src/file_watcher/`
 Front-end-agnostic file and directory change detection (`FileChangeTracker`).  It polls

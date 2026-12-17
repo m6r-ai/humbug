@@ -4,6 +4,7 @@ from PySide6.QtGui import QTextCursor
 
 from desktop.editor_tab.editor_widget import EditorWidget
 from desktop.markdown.markdown_text_edit import MarkdownTextEdit
+from tests.src.desktop.conftest import make_editor_context
 
 
 def make_cursor(widget, start: int, end: int, reverse: bool) -> QTextCursor:
@@ -28,7 +29,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_soft_tab_indent_keeps_line_start_anchor(self, qapp) -> None:
         """Indenting whole lines leaves the start at the start of the first line."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 0, len("aaa\nbbb\n"), reverse=False)
 
@@ -40,7 +41,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_soft_tab_indent_tracks_midline_anchor(self, qapp) -> None:
         """Indenting a mid-line selection keeps the start on the same character."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 1, len("aaa\nbbb\n") + 1, reverse=False)
 
@@ -52,7 +53,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_soft_tab_indent_reverse_selection_keeps_line_start_anchor(self, qapp) -> None:
         """A reversed whole-line selection keeps the start at the first line start."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 0, len("aaa\nbbb\n"), reverse=True)
 
@@ -64,7 +65,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_soft_tab_indent_skips_empty_first_line(self, qapp) -> None:
         """An empty first line is not indented, so the start does not move."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("\nbbb\nccc\n")
         cursor = make_cursor(widget, 0, len("\nbbb\n") + 1, reverse=False)
 
@@ -76,7 +77,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_hard_tab_indent_keeps_line_start_anchor(self, qapp) -> None:
         """Hard-tab indenting whole lines leaves the start at the first line start."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 0, len("aaa\nbbb\n"), reverse=False)
 
@@ -88,7 +89,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_hard_tab_indent_tracks_midline_anchor(self, qapp) -> None:
         """Hard-tab indenting a mid-line selection keeps the start on the same character."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 1, len("aaa\nbbb\n") + 1, reverse=False)
 
@@ -100,7 +101,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_hard_tab_indent_includes_last_line_when_selection_ends_midline(self, qapp) -> None:
         """A selection ending mid-line includes that line in the indent."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 0, len("aaa\nbbb\n") + 1, reverse=False)
 
@@ -110,7 +111,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_hard_tab_indent_excludes_last_line_when_selection_ends_at_line_start(self, qapp) -> None:
         """A selection ending at a line start does not indent that line."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("aaa\nbbb\nccc\n")
         cursor = make_cursor(widget, 0, len("aaa\nbbb\n"), reverse=False)
 
@@ -120,7 +121,7 @@ class TestEditorWidgetBlockIndent:
 
     def test_soft_tab_outdent_keeps_line_start_anchor(self, qapp) -> None:
         """Outdenting whole lines leaves the start at the start of the first line."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("    aaa\n    bbb\n    ccc\n")
         cursor = make_cursor(widget, 0, len("    aaa\n    bbb\n"), reverse=False)
 

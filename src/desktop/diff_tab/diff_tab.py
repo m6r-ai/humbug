@@ -155,7 +155,7 @@ class DiffTab(TabBase):
                 context_type="editor",
                 path=self._path,
                 title=os.path.basename(self._path),
-                initial_model=(line, column),
+                parameters={"line": line, "column": column},
             )
 
     def _open_in_preview(self) -> None:

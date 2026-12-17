@@ -3,7 +3,6 @@ import json
 import os
 import platform
 import sys
-from datetime import datetime, timezone
 from typing import Any
 
 from ai import AIConversation, AIConversationSettings, AIManager, AIReasoningCapability
@@ -532,10 +531,7 @@ class SystemAITool(AITool):
             )
 
             # Generate conversation path
-            timestamp = datetime.now(timezone.utc)
-            conversation_title = timestamp.strftime("%Y-%m-%d-%H-%M-%S-%f")[:23]
-            filename = os.path.join(self._mindspace.conversations_rel_path(), f"{conversation_title}.conv")
-            full_path = self._mindspace.get_absolute_path(filename)
+            conversation_title, full_path = self._mindspace.new_conversation_path()
 
             # Build the AIConversation with settings applied, wrap in transcript
             ai_conversation = AIConversation()

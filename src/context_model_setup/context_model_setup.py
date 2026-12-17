@@ -4,6 +4,7 @@ from ai import AIConversationSettings
 from context.context_info import ContextInfo
 from conversation_context.conversation_context import ConversationContext, create_conversation_context
 from diff_context.diff_context import create_diff_context
+from editor_context.editor_context import EditorContext, create_editor_context
 from mindspace.mindspace import Mindspace
 from preview_context.preview_context import PreviewContext, create_preview_context
 
@@ -22,12 +23,16 @@ def register_model_factories(mindspace: Mindspace) -> None:
     def conversation_factory(info: ContextInfo, parameters: dict[str, Any]) -> ConversationContext:
         return create_conversation_context(info, parameters, _default_conversation_settings(mindspace))
 
+    def editor_factory(info: ContextInfo, parameters: dict[str, Any]) -> EditorContext:
+        return create_editor_context(info, parameters, mindspace)
+
     def preview_factory(info: ContextInfo, parameters: dict[str, Any]) -> PreviewContext:
         return create_preview_context(info, parameters, mindspace)
 
     registry = mindspace.contexts()
     registry.register_model_factory("conversation", conversation_factory)
     registry.register_model_factory("diff", create_diff_context)
+    registry.register_model_factory("editor", editor_factory)
     registry.register_model_factory("preview", preview_factory)
 
 

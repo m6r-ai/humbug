@@ -99,7 +99,6 @@ class ContextRegistry:
         title: str  = "",
         is_ephemeral: bool = False,
         context_id: str  = "",
-        initial_model: Any = None,
         requester_id: str = "",
         column: int = 0,
         position: int | None = None,
@@ -117,9 +116,6 @@ class ContextRegistry:
                            context is opened in the same column.
             context_id:    Stable ID to use (e.g. when restoring from session).
                            A new UUID is generated if not provided.
-            initial_model: Optional model object to register atomically with
-                           the context.  Stored before OPENED is emitted so
-                           subscribers can retrieve it immediately.
             requester_id:  Optional ID of the context that is requesting this
                            open.  An empty string means the open is
                            user-initiated; a non-empty value means it was
@@ -134,8 +130,7 @@ class ContextRegistry:
                            written back, such as an earlier version of a file.
             parameters:    What the context type's model factory needs to
                            build the model, such as a line to show first.
-                           Ignored when initial_model is given or the type
-                           has no factory.
+                           Ignored when the type has no factory.
 
         Returns:
             The context_id for the newly registered context.
@@ -158,11 +153,7 @@ class ContextRegistry:
             position=position,
         )
         self._contexts[context_id] = info
-        if initial_model is not None:
-            self._models[context_id] = initial_model
-
-        else:
-            self._create_model(info, parameters or {})
+        self._create_model(info, parameters or {})
 
         self._emit(ContextEvent.OPENED, info, is_ephemeral, requester_id)
         return context_id
