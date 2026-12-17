@@ -19,7 +19,6 @@ from terminal_context.terminal_context import TerminalContext
 
 from desktop.language.language_manager import LanguageManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
-from desktop.mindspace.mindspace_change_poller import MindspaceChangePoller
 from desktop.status_message import StatusMessage
 from desktop.style_manager import StyleManager
 from desktop.color_role import ColorRole
@@ -317,7 +316,7 @@ class TerminalTab(TabBase):
                             if complete_data:
                                 self._terminal_widget.put_data(complete_data)
                                 self.set_updated(True)
-                                MindspaceChangePoller().trigger()
+                                self._mindspace_manager.change_poller().trigger()
 
                     except EOFError:
                         # Terminal pipe closed/EOF reached
@@ -389,7 +388,7 @@ class TerminalTab(TabBase):
         try:
             if self._running:
                 asyncio.create_task(self._terminal_process.write_data(data))
-                MindspaceChangePoller().trigger()
+                self._mindspace_manager.change_poller().trigger()
 
         except Exception as e:
             self._logger.error("Failed to write to process: %s", str(e))

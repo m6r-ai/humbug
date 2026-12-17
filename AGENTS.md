@@ -403,6 +403,12 @@ Humbug was closed reportable at the next open, and it is written on the assumpti
 only one instance has a mindspace open.  A checkpoint never names a command, an actor
 or a process as the cause of a change.
 
+Checkpoints are taken by `MindspaceChangePoller`, on the asyncio event loop: on the
+watcher's interval, and whenever a front-end calls `trigger()` (the desktop does so on
+terminal input and output).  The walk runs on the executor and the journal write on the
+loop's thread, and two walks never run at once.  The desktop's `MindspaceManager` owns
+the one poller and exposes it as `change_poller()`.
+
 What the walk covers is a per-mindspace setting (`changes.prunedPaths`, edited on the
 Changes page of the settings dialog) rather than a constant.
 `mindspace_scan_pruned_paths.scan_pruned_paths()` normalises a mindspace's list and

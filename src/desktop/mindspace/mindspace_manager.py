@@ -5,6 +5,7 @@ from typing import Any, IO
 from PySide6.QtCore import QObject, Signal
 
 from mindspace.mindspace import Mindspace
+from mindspace.mindspace_change_poller import MindspaceChangePoller
 from mindspace.mindspace_error import (
     MindspaceAlreadyOpenError, MindspaceNotFoundError
 )
@@ -72,11 +73,16 @@ class MindspaceManager(QObject):
             self._directory_tracker = MindspaceDirectoryTracker()
             self._home_config = os.path.expanduser("~/.humbug/mindspace.json")
             self._claim: IO[str] | None = None
+            self._change_poller = MindspaceChangePoller(self._mindspace)
             self._initialized = True
 
     def mindspace(self) -> Mindspace:
         """Return the underlying Mindspace model for direct access."""
         return self._mindspace
+
+    def change_poller(self) -> MindspaceChangePoller:
+        """Return the poller that checkpoints the open mindspace's tree."""
+        return self._change_poller
 
     def mindspace_path(self) -> str:
         """Return the absolute path to the open mindspace, or empty string."""
