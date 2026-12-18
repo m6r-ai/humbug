@@ -190,7 +190,8 @@ registers every tool with `AIToolManager`, together with the path resolver the f
 and document converter tools use and the access lists built from the user's settings.  The
 filesystem denylist always gains the open mindspace's `.humbug/**`.  Every front-end calls
 this rather than registering tools itself, so a new tool, or a change to an access rule, is
-made once.  A new tool is added here, and to the README's capability list.
+made once.  A new tool is added here, and to the README's capability list.  The AI system
+prompt is defined here too (`set_ai_system_prompt`), for the same reason.
 
 ### `src/ai_transcript_conversation/`
 AI transcript and conversation support.
@@ -400,7 +401,8 @@ exclusive claim (a `json_store.acquire` lock under `.humbug/`) that refuses a mi
 another instance already has open, the last and recently opened mindspaces in
 `~/.humbug/mindspace.json` (merged on write so every instance's entries survive), and the
 change poller.  Every front-end must open mindspaces through it, or two front-ends could
-hold the same mindspace at once.
+hold the same mindspace at once.  A front-end that is quitting calls `shut_down` rather than
+`close_mindspace`, so the mindspace stays recorded as the last one opened.
 
 The interaction log (`MindspaceInteractions`) is an append-only store of segmented JSON Lines
 files under `.humbug/log/`, addressed by contiguous sequence numbers that start at 1.  It never
@@ -547,6 +549,16 @@ state, so a terminal runs whether or not a view shows it, and a column move only
 view.  `create_terminal_context` is the terminal type's model factory; the process is
 terminated when the context closes.  `TerminalContextView` is what a frontend implements
 to be told about new output.
+
+### `src/ui/`
+The backend server for the second frontend (ADR-0027), run with `python -m ui [mindspace]`.
+It opens a mindspace through `MindspaceSession`, registers the AI tools and model factories
+as the Qt desktop does, restores the saved contexts, and serves them to one client at a
+time over a WebSocket (`ui_server.py`, with the protocol's framing in `websocket.py`,
+written on the standard library).  It listens only on the loopback interface, and a
+connection must present the token printed in the URL on startup; the request line is never
+logged because it carries the token.  The client is sent the layout of the open contexts on
+connecting and whenever it changes.  No Qt dependencies.
 
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and

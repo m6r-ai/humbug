@@ -114,6 +114,18 @@ class MindspaceSession:
 
         self._release_claim()
 
+    def shut_down(self) -> None:
+        """
+        Close the current mindspace as the process ends, and give up the claim on it.
+
+        Unlike close_mindspace, this leaves the mindspace recorded as the last one
+        opened, so the next start opens it again.
+        """
+        if self._mindspace.has_mindspace():
+            self._mindspace.close_mindspace()
+
+        self._release_claim()
+
     def _release_claim(self) -> None:
         """Give up this process's claim on the current mindspace, if it holds one."""
         if self._claim is not None:
