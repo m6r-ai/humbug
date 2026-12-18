@@ -150,3 +150,31 @@ class TestPurgeAndEmptyTrash:
 
         assert not mindspace.list_trashed()
         assert os.listdir(mindspace.trash_dir()) == ["manifest.json"]
+
+
+class TestMoveToTrash:
+    """Mindspace.move_to_trash moves an item into the trash and records where it came from."""
+
+    def test_moves_and_records_the_item(self, tmp_path, monkeypatch):
+        """The item leaves its place, lands in the trash, and is listed with its original path."""
+        mindspace = _make_mindspace(tmp_path, monkeypatch)
+        original = os.path.join(mindspace.conversations_dir(), "chat.conv")
+        os.makedirs(os.path.dirname(original), exist_ok=True)
+        with open(original, 'w', encoding='utf-8') as f:
+            f.write("content")
+
+        trash_path = mindspace.move_to_trash(original)
+
+        assert not os.path.exists(original)
+        assert os.path.dirname(trash_path) == mindspace.trash_dir()
+        assert [entry.original_path for entry in mindspace.list_trashed()] == [
+            os.path.join(".humbug", "conversations", "chat.conv")
+        ]
+
+    def test_a_missing_item_is_not_recorded(self, tmp_path, monkeypatch):
+        """An item that cannot be moved raises, and nothing is recorded."""
+        mindspace = _make_mindspace(tmp_path, monkeypatch)
+        with pytest.raises(OSError):
+            mindspace.move_to_trash(os.path.join(mindspace.conversations_dir(), "missing.conv"))
+
+        assert mindspace.list_trashed() == []

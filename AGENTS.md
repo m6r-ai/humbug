@@ -449,7 +449,9 @@ only one for a conversation: a transcript lives under `.humbug/`, which the jour
 covers.  `Mindspace.remove_path()` is the single entry point a removal takes, for the AI's
 filesystem tool and for the desktop panels alike, and it decides between the two with
 `Mindspace.journal_target()`.  Do not add a second removal path, or a second place for
-removed content to survive; see ADR-0021.
+removed content to survive; see ADR-0021.  A conversation, or an empty conversations folder,
+is moved to the trash with `Mindspace.move_to_trash()`, which every front-end's Conversations
+panel uses.
 
 `Mindspace.journalled_path()` is the same scope test without the journal itself, and it is what
 an AI tool calls to classify a request as a change the journal will record.  That classification
@@ -632,10 +634,43 @@ saves as that column's current tab.  The Files panel asks for the folders it has
 (`list_folders`), and the server sends each one's entries (`folder_listing.py`), again whenever
 they change; nothing outside the mindspace, and never `.humbug`, is listed.
 
+The server runs with or without a mindspace open, and the window can switch between them: the
+layout names the open mindspace (`""` for none) and the colours the user's theme asks for
+(`window_theme.py`: light, dark, or the system's; the window has the default palettes only).
+The backend is reached through the `UIHost` protocol, which `UIBackend` implements.  The window
+lists the recent mindspaces and browses folders to find one (`folder_browser.py`, which lists
+only folders, anywhere on the machine, since a mindspace may be anywhere); a folder that is not
+a mindspace is made one only after the window asks the user (`not_a_mindspace`).  Nothing is
+closed while an editor has unsaved changes or a conversation is responding; if the new
+mindspace cannot be opened, the previous one is opened again.  A change to the user's settings,
+including one another instance makes, resends the layout, the folders and the conversations.
+
+The window names the sidebar panel it shows (`panel`), and the server keeps only that one
+current: the Conversations panel (`conversation_panel.py`, from `ConversationDag`, with
+delegated conversations beneath their parents), the Version Control panel (`vcs_panel.py`, from
+the shared `GitStatusPoller`), and the Journal panel (`journal_panel.py`, the newest 500 entries,
+read incrementally with `entries_from`, and the view, compare, revert and
+restore actions, which confirm with the window first).  Search (`search_results.py`) runs the
+shared `MindspaceSearchEngine` on the executor; a result opens its file or conversation, and the
+server moves the tab to the match once the window shows it, since a model with no view cannot
+move; in an editor, the match is found again in the line as it is then (`match_span`) and selected
+(`editor_select`).  The Conversations panel's pinning, renaming, duplicating, deleting and new
+folders are carried out by `conversation_actions.py`, on paths inside the conversations folder
+only; deleting moves to the trash, taking the conversations delegated from the deleted one, and
+the window confirms first with their names.  Drag-and-drop and undo are not offered.
+
+The window's settings screen offers the user settings it honours (`user_settings_form.py`): the
+theme, the file order, file and network access with their lists, and each AI backend.  An API key
+is never sent to the window, only whether one is set; a key the window sends replaces it, an
+empty one clears it, and none keeps it.  Settings are changed field by field
+(`UserSettingsStore.update_settings_fields`), so a setting another instance changed meanwhile is
+kept.
+
 `python -m ui` opens the window app built from `client/` (`ui_window.py`), passing it the
 server's address in the `HUMBUG_UI_URL` environment variable rather than on its command line,
 and shuts the backend down when the window closes.  It refuses to start if the window has not
-been built.
+been built.  With no mindspace to open, or one that cannot be opened, it starts with none, and
+the window shows the mindspace picker.
 
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and
@@ -666,10 +701,12 @@ the page the server's address.
   type-checks and builds the page.
 - Message decoding (`src/protocol.ts`, which checks every message from the server before
   it is used), layout, diff, address, editing, highlighting, settings-choice and terminal-frame
-  logic, the Files panel's folder tree (`src/files.ts`) and where a tab can move (`src/tab-moves.ts`)
+  logic, the Files panel's folder tree (`src/files.ts`), where a tab can move (`src/tab-moves.ts`),
+  the theme (`src/theme.ts`) and the sidebar panels' grouping and labels (`src/panels.ts`)
   live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
   `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`, `src/files-panel.ts`,
-  `src/menu.ts`, `src/confirm.ts`) draw.  The page builds its DOM with `textContent`,
+  `src/conversations-panel.ts`, `src/vcs-panel.ts`, `src/journal-panel.ts`, `src/search-panel.ts`,
+  `src/picker.ts`, `src/menu.ts`, `src/confirm.ts`) draw.  The page builds its DOM with `textContent`,
   never from HTML strings.
 
 ## `tools/` Directory

@@ -325,18 +325,6 @@ class ConversationSidebar(SidebarBase):
                 strings.move_error_failed.format(str(e))
             )
 
-    def _trash_path_for(self, original_path: str) -> str:
-        """
-        Return a unique trash location for original_path, creating the trash directory if needed.
-
-        Args:
-            original_path: Absolute path of the item about to be trashed.
-
-        Returns:
-            Absolute path within the mindspace's trash directory to move it to.
-        """
-        return self._mindspace_manager.mindspace().new_trash_path(original_path)
-
     def _build_delete_operation(self, trashed: list[tuple[str, str]]) -> ReversibleOperation:
         """
         Build an undo/redo entry that restores or re-trashes a set of deleted items.
@@ -1332,13 +1320,10 @@ class ConversationSidebar(SidebarBase):
             # trying to delete a parent before its children are gone
             for file_path in sorted(included, key=len, reverse=True):
                 try:
-                    trash_path = self._trash_path_for(file_path)
-
                     # Conversation transcripts live under .humbug/, which the change
                     # journal never covers, so trashing one records nothing there.
                     self.file_deleted.emit(file_path)
-                    shutil.move(file_path, trash_path)
-                    self._mindspace_manager.mindspace().record_trashed(file_path, trash_path)
+                    trash_path = self._mindspace_manager.mindspace().move_to_trash(file_path)
                     trashed.append((file_path, trash_path))
                     self._mindspace_manager.add_interaction(
                         MindspaceLogLevel.INFO,
@@ -1407,9 +1392,7 @@ class ConversationSidebar(SidebarBase):
         if result == MessageBoxButton.YES:
             try:
                 # Move the empty folder to trash rather than removing it outright
-                trash_path = self._trash_path_for(path)
-                shutil.move(path, trash_path)
-                self._mindspace_manager.mindspace().record_trashed(path, trash_path)
+                trash_path = self._mindspace_manager.mindspace().move_to_trash(path)
                 self._operation_stack.push(self._build_delete_operation([(path, trash_path)]))
                 self._mindspace_manager.add_interaction(
                     MindspaceLogLevel.INFO,

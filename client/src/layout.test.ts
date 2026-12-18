@@ -19,7 +19,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("arrangeColumns", () => {

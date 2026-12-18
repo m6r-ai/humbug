@@ -696,6 +696,27 @@ class Mindspace:
         )
         manifest.save(self._trash_manifest_path())
 
+    def move_to_trash(self, original_path: str) -> str:
+        """
+        Move a conversation, or an empty conversations folder, to the trash, recording where it came from.
+
+        This is how Humbug's own state is removed, where the change journal does
+        not reach, so that the Trash panel can restore it.
+
+        Args:
+            original_path: Absolute path of the item to trash.
+
+        Returns:
+            Absolute path within trash_dir() the item now lives at.
+
+        Raises:
+            OSError: The item could not be moved.
+        """
+        trash_path = self.new_trash_path(original_path)
+        shutil.move(original_path, trash_path)
+        self.record_trashed(original_path, trash_path)
+        return trash_path
+
     def remove_path(self, absolute_path: str, actor: JournalActor, conversation: str = "") -> None:
         """
         Remove a file or an empty directory, recording what it held first.

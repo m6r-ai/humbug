@@ -142,6 +142,17 @@ export class EditorPane {
     this.onCursorMoved();
   }
 
+  /**
+   * Select characters on a line, as a search match is shown, and put the cursor in the editor.
+   */
+  select(line: number, column: number, length: number): void {
+    const text = this.scroller.value;
+    this.scroller.focus();
+    this.scroller.setSelectionRange(offsetAt(text, line, column), offsetAt(text, line, column + length));
+    this.drawStatus();
+    this.onCursorMoved();
+  }
+
   private onInput(): void {
     this.drawLineNumbers();
     this.drawStatus();

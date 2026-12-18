@@ -1,17 +1,24 @@
 import { lastAtOrBefore } from "./address.ts";
-import { confirmClose } from "./confirm.ts";
+import { ask, confirmClose } from "./confirm.ts";
 import { ConversationPane } from "./conversation.ts";
 import { EditorPane } from "./editor.ts";
 import { TerminalPane } from "./terminal.ts";
 import { firstChangeRow, rowForLine } from "./diff.ts";
 import { button } from "./dom.ts";
+import { ConversationsPanel } from "./conversations-panel.ts";
 import { FilesPanel } from "./files-panel.ts";
+import { JournalPanel } from "./journal-panel.ts";
+import { SearchPanel } from "./search-panel.ts";
+import { VCSPanel } from "./vcs-panel.ts";
 import { showMenu } from "./menu.ts";
 import type { MenuItem } from "./menu.ts";
 import { tabMoves } from "./tab-moves.ts";
 import { arrangeColumns, contextsToShow } from "./layout.ts";
 import type { Column } from "./layout.ts";
+import { MindspacePicker, folderName } from "./picker.ts";
 import { normalizeAnchor, renderPreview } from "./preview.ts";
+import { resolveTheme } from "./theme.ts";
+import { UserSettingsScreen } from "./user-settings-screen.ts";
 import { parseServerMessage } from "./protocol.ts";
 import type {
   ContextSummary,
@@ -21,6 +28,7 @@ import type {
   EditorMessage,
   LayoutMessage,
   PreviewMessage,
+  WindowTheme,
   TerminalMessage,
 } from "./protocol.ts";
 
@@ -65,6 +73,111 @@ const filesPanel = new FilesPanel({
   listFolders: (paths) => send({ type: "list_folders", paths }),
   open: (path, contextType, ephemeral) => send({ type: "open_path", path, context_type: contextType, ephemeral }),
 });
+const conversationsPanel = new ConversationsPanel({
+  open: (path, ephemeral) => send({ type: "open_conversation", path, ephemeral }),
+  act: (action, path, fields = {}) => send({ type: "conversation_file_action", action, path, ...fields }),
+});
+const vcsPanel = new VCSPanel({
+  openDiff: (path, ephemeral) => send({ type: "open_diff", path, ephemeral }),
+  openFile: (path, contextType) => send({ type: "open_path", path, context_type: contextType, ephemeral: false }),
+});
+const journalPanel = new JournalPanel({
+  act: (action, sequence) => send({ type: "journal_action", action, sequence }),
+});
+const searchPanel = new SearchPanel({
+  search: (requestId, query, options) => send({ type: "search", request_id: requestId, query, ...options }),
+  open: (group, match, ephemeral, query, options) =>
+    send({
+      type: "open_search_result",
+      kind: group.kind,
+      path: group.path,
+      line: match.line,
+      message_id: match.message_id,
+      ephemeral,
+      query,
+      ...options,
+    }),
+});
+
+/**
+ * The sidebar's panels: each one's name, what it shows, and the name Humbug keeps it current by, if it does.
+ */
+const PANELS = [
+  { label: "Files", element: filesPanel.element, server: null },
+  { label: "Conversations", element: conversationsPanel.element, server: "conversations" },
+  { label: "Version Control", element: vcsPanel.element, server: "vcs" },
+  { label: "Journal", element: journalPanel.element, server: "journal" },
+  { label: "Search", element: searchPanel.element, server: null },
+] as const;
+let panelIndex = 0;
+const panelHost = document.createElement("div");
+panelHost.className = "panel-host";
+const panelTabs = document.createElement("div");
+panelTabs.className = "panel-tabs";
+panelTabs.setAttribute("role", "tablist");
+
+/**
+ * Show one of the sidebar's panels, and tell Humbug which one to keep current.
+ */
+function showPanel(index: number): void {
+  panelIndex = index;
+  const panel = PANELS[index];
+  panelHost.replaceChildren(panel.element);
+  panelTabs.replaceChildren(
+    ...PANELS.map((each, eachIndex) => {
+      const tab = button(each.label, eachIndex === index ? "panel-tab active" : "panel-tab", () => showPanel(eachIndex));
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(eachIndex === index));
+      return tab;
+    }),
+  );
+  send({ type: "panel", name: panel.server });
+  if (panel.element === searchPanel.element) {
+    searchPanel.focus();
+  }
+}
+
+let savingSettings = false;
+const settingsScreen = new UserSettingsScreen({
+  save: (settings) => {
+    savingSettings = true;
+    send({ type: "set_user_settings", settings });
+  },
+  close: () => {
+    if (layout !== null && layout.mindspace !== "") {
+      showWorkspace(layout.mindspace);
+      render();
+    } else {
+      showPicker();
+    }
+  },
+});
+
+/**
+ * Show the settings screen in place of the open mindspace, asking Humbug for the settings.
+ */
+function showSettings(): void {
+  app.replaceChildren(settingsScreen.element, notice);
+  savingSettings = false;
+  send({ type: "get_user_settings" });
+}
+
+const picker = new MindspacePicker(
+  {
+    listMindspaces: () => send({ type: "list_mindspaces" }),
+    browse: (path) => send({ type: "browse_folders", path }),
+    open: (path) => send({ type: "open_mindspace", path }),
+    settings: () => showSettings(),
+  },
+  () => {
+    if (layout !== null && layout.mindspace !== "") {
+      showWorkspace(layout.mindspace);
+      render();
+    }
+  },
+);
+const systemLight = window.matchMedia("(prefers-color-scheme: light)");
+let theme: WindowTheme = "system";
 const workspace = document.createElement("div");
 workspace.className = "workspace";
 const notice = document.createElement("div");
@@ -85,25 +198,64 @@ function showStatus(text: string): void {
   app.replaceChildren(element("div", "status", text));
 }
 
+function applyTheme(): void {
+  document.documentElement.dataset.theme = resolveTheme(theme, systemLight.matches);
+}
+
+systemLight.addEventListener("change", applyTheme);
+applyTheme();
+
 /**
- * Show the window's parts: the sidebar, with its actions and the Files panel, beside the columns of tabs.
+ * Show the mindspace picker, in place of the open mindspace if there is one.
  */
-function showWorkspace(): void {
+function showPicker(): void {
+  app.replaceChildren(picker.element, notice);
+  picker.start(layout !== null && layout.mindspace !== "");
+}
+
+/**
+ * Forget everything shown of the mindspace that was open.
+ */
+function forgetMindspace(): void {
+  layout = null;
+  picked.clear();
+  views.clear();
+  conversations.clear();
+  editors.clear();
+  terminals.clear();
+  shownIds = "";
+}
+
+/**
+ * Show the window's parts: the sidebar, with the mindspace, its actions and the Files panel, beside the columns of tabs.
+ */
+function showWorkspace(mindspace: string): void {
   const sidebar = element("div", "sidebar");
+  const header = element("div", "sidebar-mindspace");
+  const name = element("span", "sidebar-mindspace-name", folderName(mindspace));
+  name.title = mindspace;
+  header.append(
+    name,
+    button("Switch…", "", showPicker),
+    button("Settings", "", showSettings),
+    button("Close", "", () => send({ type: "close_mindspace" })),
+  );
   const actions = element("div", "sidebar-actions");
   actions.append(
     button("New Conversation", "", () => send({ type: "new_tab", context_type: "conversation" })),
     button("New Terminal", "", () => send({ type: "new_tab", context_type: "terminal" })),
   );
-  sidebar.append(actions, filesPanel.element);
+  sidebar.append(header, actions, panelTabs, panelHost);
   app.replaceChildren(sidebar, workspace, notice);
+  showPanel(panelIndex);
 }
 
 /**
  * Tell the user something Humbug could not do, for a few seconds.
  */
-function showError(text: string): void {
+function showError(text: string, error = true): void {
   notice.textContent = text;
+  notice.classList.toggle("error", error);
   notice.classList.add("shown");
   window.clearTimeout(errorTimer);
   errorTimer = window.setTimeout(() => notice.classList.remove("shown"), 6000);
@@ -467,17 +619,118 @@ function connect(url: string): void {
 
     switch (message.type) {
       case "error":
+        savingSettings = false;
         console.warn(`Humbug reported an error: ${message.message}`);
         showError(message.message);
         return;
 
       case "layout":
-        if (layout === null) {
-          showWorkspace();
+        theme = message.theme;
+        applyTheme();
+        if (message.mindspace === "") {
+          forgetMindspace();
+          layout = message;
+          showPicker();
+          return;
+        }
+
+        if (layout === null || layout.mindspace !== message.mindspace) {
+          forgetMindspace();
+          conversationsPanel.reset();
+          vcsPanel.reset();
+          journalPanel.reset();
+          searchPanel.reset();
+          showWorkspace(message.mindspace);
+          filesPanel.start();
         }
 
         onLayout(message);
         return;
+
+      case "mindspaces":
+        picker.showRecent(message);
+        return;
+
+      case "user_settings":
+        settingsScreen.show(message.settings);
+        if (savingSettings) {
+          savingSettings = false;
+          showError("Settings saved.", false);
+        }
+
+        return;
+
+      case "conversations":
+        conversationsPanel.receive(message);
+        return;
+
+      case "conversation_confirm": {
+        const { path, also, kept } = message;
+        const lines = [`Delete ${path}? It goes to the trash, from which the Qt desktop's Trash panel can restore it.`];
+        if (also.length > 0) {
+          lines.push(`These conversations delegated from it go too: ${also.join(", ")}.`);
+        }
+
+        if (kept.length > 0) {
+          lines.push(`These stay, as they were also delegated from another: ${kept.join(", ")}.`);
+        }
+
+        ask(lines.join("\n\n"), [["Delete", "delete", true], ["Cancel", null, false]], (choice) => {
+          if (choice !== null) {
+            send({ type: "conversation_file_action", action: "delete", path, confirmed: true });
+          }
+        });
+        return;
+      }
+
+      case "vcs":
+        vcsPanel.receive(message);
+        return;
+
+      case "journal":
+        journalPanel.receive(message);
+        return;
+
+      case "journal_confirm": {
+        const { action, sequence, path, count } = message;
+        const changes = count === 1 ? "1 change" : `${count} changes`;
+        const question =
+          action === "revert"
+            ? `Revert ${path}? This undoes ${changes} made together.`
+            : `Restore every file to how it was just after this change to ${path}? This undoes the ${changes} made since.`;
+        ask(question, [[action === "revert" ? "Revert" : "Restore", action, true], ["Cancel", null, false]], (choice) => {
+          if (choice !== null) {
+            send({ type: "journal_action", action, sequence, confirmed: true });
+          }
+        });
+        return;
+      }
+
+      case "journal_result":
+        showError(message.message, false);
+        return;
+
+      case "search_results":
+        searchPanel.receive(message);
+        return;
+
+      case "folders_browsed":
+        picker.showFolders(message);
+        return;
+
+      case "not_a_mindspace": {
+        const path = message.path;
+        ask(
+          `${path} is not a mindspace yet. Make it one? Humbug will add a .humbug folder to it.`,
+          [["Make It a Mindspace", "create", true], ["Cancel", null, false]],
+          (choice) => {
+            if (choice !== null) {
+              send({ type: "open_mindspace", path, create: true });
+            }
+          },
+        );
+        return;
+      }
 
       case "folder":
         filesPanel.receive(message);
@@ -533,6 +786,17 @@ function connect(url: string): void {
         editors.get(message.context_id)?.replaceText(message.text, message.version);
         return;
 
+      case "editor_select": {
+        const view = views.get(message.context_id);
+        const pane = editors.get(message.context_id);
+        if (view !== undefined && pane !== undefined) {
+          const { line, column, length } = message;
+          scrollWhenShown(view, () => pane.select(line, column, length));
+        }
+
+        return;
+      }
+
       case "editor_highlight":
         editors.get(message.context_id)?.highlight(message);
         return;
@@ -580,7 +844,6 @@ function connect(url: string): void {
         return;
     }
   });
-  socket.addEventListener("open", () => filesPanel.start());
   socket.addEventListener("close", () => {
     layout = null;
     socket = null;

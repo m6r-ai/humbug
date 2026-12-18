@@ -11,6 +11,7 @@ from editor_context.editor_context import EditorContext
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_error import MindspaceAlreadyOpenError, MindspaceNotFoundError
 from ui.ui_backend import UIBackend
+from user.color_theme import ColorTheme
 
 
 @pytest.fixture(autouse=True)
@@ -158,3 +159,57 @@ class TestShutDown:
         backend = _backend(tmp_path)
         backend.shut_down({})
         assert not backend.mindspace().has_mindspace()
+
+
+class TestSwitching:
+    """Closing, creating and listing mindspaces, as the window's mindspace picker does."""
+
+    def test_closing_saves_the_contexts_and_forgets_the_mindspace_as_last_opened(self, tmp_path, mindspace_path):
+        """A closed mindspace keeps its contexts for next time, but is no longer the one a start opens."""
+        backend = _backend(tmp_path)
+        notes = os.path.join(mindspace_path, "notes.txt")
+
+        def open_and_close() -> None:
+            backend.open_mindspace(mindspace_path)
+            context_id = backend.mindspace().contexts().open("editor", path=notes, title="notes.txt")
+            backend.close_mindspace({0: context_id})
+
+        _in_loop(open_and_close)
+        with open(_session_file(mindspace_path), encoding="utf-8") as f:
+            saved = json.load(f)
+
+        assert len(saved["contexts"]) == 1
+        assert not backend.mindspace().has_mindspace()
+        assert backend.last_mindspace() is None
+        assert backend.recent_mindspaces() == [mindspace_path]
+
+    def test_a_folder_can_be_made_a_mindspace(self, tmp_path):
+        """A plain folder becomes a mindspace."""
+        backend = _backend(tmp_path)
+        folder = tmp_path / "plain"
+        folder.mkdir()
+        assert backend.is_mindspace(str(folder)) is False
+
+        backend.create_mindspace(str(folder))
+        assert backend.is_mindspace(str(folder)) is True
+
+    def test_settings_changes_are_reported(self, tmp_path):
+        """The listener is told when the settings change, and the settings file is watched for other instances."""
+        backend = _backend(tmp_path)
+        watched: list[str] = []
+        changes: list[bool] = []
+        backend.watch_settings(lambda path, _callback: watched.append(path), lambda: changes.append(True))
+        backend._settings_store.update_settings_fields(theme=backend.user_settings().theme)  # pylint: disable=protected-access
+
+        assert watched and watched[0].endswith("settings.json")
+        assert changes
+
+
+def test_settings_changes_are_saved_leaving_other_fields(tmp_path):
+    """Changing some settings saves them, and the others keep their values."""
+    backend = _backend(tmp_path)
+    order = backend.user_settings().file_sort_order
+    backend.update_user_settings(theme=ColorTheme.DARK)
+
+    assert backend.user_settings().theme == ColorTheme.DARK
+    assert backend.user_settings().file_sort_order == order

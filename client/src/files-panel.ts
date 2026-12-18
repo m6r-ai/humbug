@@ -22,27 +22,26 @@ export interface FilesPanelActions {
 export class FilesPanel {
   readonly element: HTMLElement;
   private readonly list: HTMLElement;
-  private readonly tree = new FolderTree();
+  private tree = new FolderTree();
   private readonly actions: FilesPanelActions;
   private asked = "";
 
   constructor(actions: FilesPanelActions) {
     this.actions = actions;
     this.element = document.createElement("aside");
-    this.element.className = "files";
-    const heading = document.createElement("div");
-    heading.className = "files-heading";
-    heading.textContent = "Files";
+    this.element.className = "panel";
     this.list = document.createElement("div");
-    this.list.className = "files-list";
+    this.list.className = "panel-list";
     this.list.setAttribute("role", "tree");
-    this.element.append(heading, this.list);
+    this.element.append(this.list);
   }
 
   /**
-   * Ask Humbug for the folders the panel shows, as when the window has just connected.
+   * Show a mindspace's files from the top, asking Humbug for its folders.
    */
   start(): void {
+    this.tree = new FolderTree();
+    this.list.replaceChildren();
     this.asked = "";
     this.askForFolders();
   }

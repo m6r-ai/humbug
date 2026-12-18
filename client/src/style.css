@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --background: #1e1f22;
   --surface: #2b2d31;
   --border: #3c3f45;
@@ -36,42 +36,42 @@
   font-size: 13px;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --background: #f4f5f7;
-    --surface: #ffffff;
-    --border: #d5d8dd;
-    --text: #1f2328;
-    --text-muted: #5f6670;
-    --accent: #2f6fe4;
-    --diff-added: rgba(46, 160, 67, 0.18);
-    --diff-removed: rgba(248, 81, 73, 0.18);
-    --terminal-background: #ffffff;
-    --terminal-text: #1f2328;
-    --syntax-0: #ff0000;
-    --syntax-1: #007070;
-    --syntax-2: #202020;
-    --syntax-3: #40a040;
-    --syntax-4: #c000a0;
-    --syntax-5: #606060;
-    --syntax-6: #0080a0;
-    --syntax-7: #a0a000;
-    --syntax-8: #5040c0;
-    --syntax-9: #0080a0;
-    --syntax-10: #a000a0;
-    --syntax-11: #0040c0;
-    --syntax-12: #c03030;
-    --syntax-13: #c080a0;
-    --syntax-14: #a09040;
-    --syntax-15: #2090a0;
-    --syntax-16: #508020;
-    --syntax-17: #404040;
-    --syntax-18: #609060;
-    --syntax-19: #a04020;
-    --syntax-20: #b03828;
-    --syntax-21: #24906c;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f4f5f7;
+  --surface: #ffffff;
+  --border: #d5d8dd;
+  --text: #1f2328;
+  --text-muted: #5f6670;
+  --accent: #2f6fe4;
+  --diff-added: rgba(46, 160, 67, 0.18);
+  --diff-removed: rgba(248, 81, 73, 0.18);
+  --terminal-background: #ffffff;
+  --terminal-text: #1f2328;
+  --syntax-0: #ff0000;
+  --syntax-1: #007070;
+  --syntax-2: #202020;
+  --syntax-3: #40a040;
+  --syntax-4: #c000a0;
+  --syntax-5: #606060;
+  --syntax-6: #0080a0;
+  --syntax-7: #a0a000;
+  --syntax-8: #5040c0;
+  --syntax-9: #0080a0;
+  --syntax-10: #a000a0;
+  --syntax-11: #0040c0;
+  --syntax-12: #c03030;
+  --syntax-13: #c080a0;
+  --syntax-14: #a09040;
+  --syntax-15: #2090a0;
+  --syntax-16: #508020;
+  --syntax-17: #404040;
+  --syntax-18: #609060;
+  --syntax-19: #a04020;
+  --syntax-20: #b03828;
+  --syntax-21: #24906c
 }
+
 
 * {
   box-sizing: border-box;
@@ -132,26 +132,113 @@ body {
   color: #ffffff;
 }
 
-.files {
+.panel-host,
+.panel {
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
 }
 
-.files-heading {
-  padding: 8px 10px 4px;
+.panel-list {
+  overflow: auto;
+  flex: 1;
+  padding: 4px 0 8px;
+}
+
+.panel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-tab {
+  padding: 4px 6px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.panel-tab.active {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.panel-heading {
+  overflow: hidden;
+  padding: 8px 8px 2px;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.files-list {
-  overflow: auto;
-  flex: 1;
-  padding-bottom: 8px;
+.panel-empty {
+  padding: 8px 10px;
+  color: var(--text-muted);
+}
+
+.vcs-badge {
+  width: 14px;
+  flex: none;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-weight: 600;
+}
+
+.vcs-added .vcs-badge,
+.vcs-untracked .vcs-badge {
+  color: #3fb950;
+}
+
+.vcs-deleted .vcs-badge {
+  color: #f85149;
+}
+
+.vcs-renamed .vcs-badge,
+.vcs-copied .vcs-badge {
+  color: #a371f7;
+}
+
+.vcs-modified .vcs-badge {
+  color: #d29922;
+}
+
+.journal-detail {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.search input[type="search"] {
+  margin: 8px 8px 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+}
+
+.search-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.search-status {
+  padding: 6px 8px 0;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .file-row {
@@ -234,12 +321,17 @@ body {
   bottom: 16px;
   max-width: 420px;
   padding: 10px 14px;
-  border: 1px solid var(--diff-removed);
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
+  white-space: pre-line;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s;
+}
+
+.notice.error {
+  border-color: var(--diff-removed);
 }
 
 .notice.shown {
@@ -1004,4 +1096,250 @@ body {
   border: 0;
   opacity: 0;
   resize: none;
+}
+
+.sidebar-mindspace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-mindspace-name {
+  overflow: hidden;
+  flex: 1;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-mindspace button,
+.picker button {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.picker button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.picker button:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.picker {
+  display: flex;
+  overflow: auto;
+  flex: 1;
+  justify-content: center;
+  padding: 40px 24px;
+}
+
+.picker-panel {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.picker h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.picker h2 {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.picker-intro {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.picker-path {
+  display: flex;
+  gap: 8px;
+}
+
+.picker-path input {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.picker-folders {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.picker .picker-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.picker .picker-row:last-child {
+  border-bottom: none;
+}
+
+.picker .picker-row:hover {
+  background: var(--background);
+}
+
+.picker-name {
+  font-weight: 500;
+}
+
+.picker-path-text {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-badge {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.picker-empty {
+  padding: 8px 10px;
+  color: var(--text-muted);
+}
+
+.picker-browse-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.picker-location {
+  overflow: hidden;
+  flex: 1;
+  color: var(--text-muted);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-footer {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.user-settings-section {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.user-settings-section h2 {
+  margin-top: 0;
+}
+
+.user-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.user-settings-field small {
+  color: var(--text-muted);
+}
+
+.user-settings input[type="text"],
+.user-settings input[type="password"],
+.user-settings select,
+.user-settings textarea {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+}
+
+.user-settings textarea {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  resize: vertical;
+}
+
+.user-settings-backend {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.user-settings-backend:last-child {
+  border-bottom: none;
+}
+
+.user-settings-backend-name {
+  font-weight: 600;
+}
+
+.user-settings-clear {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+}
+
+.conversation-pin {
+  margin-left: auto;
+  font-size: 10px;
+}
+
+.confirm p {
+  white-space: pre-line;
+}
+
+.confirm-input {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+}
+
+.user-settings-clear[hidden] {
+  display: none;
 }

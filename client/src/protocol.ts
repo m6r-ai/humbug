@@ -18,10 +18,229 @@ export interface ContextSummary {
  */
 export interface LayoutMessage {
   type: "layout";
+  /** The open mindspace's folder, or "" when none is open. */
+  mindspace: string;
+  /** The colours to draw in, from the user's theme. */
+  theme: WindowTheme;
   contexts: ContextSummary[];
   focused_id: string | null;
   num_columns: number;
   current_by_column: Record<string, string>;
+}
+
+export type WindowTheme = "light" | "dark" | "system";
+
+/**
+ * An AI backend's settings, as the window may show them: never its key, only whether it has one.
+ */
+export interface BackendSettings {
+  id: string;
+  enabled: boolean;
+  has_key: boolean;
+  url: string;
+  default_url: string;
+}
+
+/**
+ * The user settings the window offers.
+ */
+export interface UserSettingsValues {
+  theme: string;
+  themes: string[];
+  file_sort_order: string;
+  allow_external_file_access: boolean;
+  allow_external_http_access: boolean;
+  external_file_allowlist: string[];
+  external_file_denylist: string[];
+  external_http_allowlist: string[];
+  external_http_denylist: string[];
+  backends: BackendSettings[];
+}
+
+/**
+ * The user's settings, sent when asked for and after they are changed.
+ */
+export interface UserSettingsMessage {
+  type: "user_settings";
+  settings: UserSettingsValues;
+}
+
+/**
+ * A conversation, or a folder of them, with what is beneath it: a folder's contents, or the conversations delegated from a conversation.
+ */
+export interface ConversationNode {
+  name: string;
+  /** The path relative to the conversations folder, with "/" between names. */
+  path: string;
+  is_dir: boolean;
+  children: ConversationNode[];
+  /** Whether it is pinned, itself or by a folder it is in. */
+  pinned: boolean;
+  /** Whether it can be pinned: a folder, or a conversation not delegated from another. */
+  can_pin: boolean;
+}
+
+/**
+ * The mindspace's conversations, sent while the Conversations panel is shown and whenever they change.
+ */
+export interface ConversationsMessage {
+  type: "conversations";
+  /** The pinned conversations and folders, for the Pinned section. */
+  pinned: ConversationNode[];
+  tree: ConversationNode[];
+}
+
+/**
+ * A request to confirm deleting a conversation or folder, naming the conversations that go with it and those that stay.
+ */
+export interface ConversationConfirmMessage {
+  type: "conversation_confirm";
+  path: string;
+  /** Conversations delegated from it, which are deleted with it. */
+  also: string[];
+  /** Conversations delegated from it that stay, because they were also delegated from another. */
+  kept: string[];
+}
+
+/**
+ * A file with uncommitted changes.
+ */
+export interface VCSFile {
+  /** M, A, D, R, C, ? (untracked) or ! (unknown). */
+  status: string;
+  /** Relative to the mindspace, with "/" between names. */
+  path: string;
+  /** For a rename or copy, where it came from. */
+  original_path: string | null;
+}
+
+/**
+ * The mindspace's uncommitted changes, sent while the Version Control panel is shown and whenever they change.
+ */
+export interface VCSMessage {
+  type: "vcs";
+  /** False when the mindspace is not in a git repository. */
+  available: boolean;
+  files: VCSFile[];
+}
+
+/**
+ * A change the change journal recorded.
+ */
+export interface JournalRow {
+  sequence: number;
+  path: string;
+  operation: string;
+  /** "human", "ai" or "unattributed". */
+  actor: string;
+  /** An ISO 8601 time. */
+  timestamp: string;
+  conversation: string;
+  revertable: boolean;
+  is_directory: boolean;
+}
+
+/**
+ * The newest recorded changes, newest first, sent while the Journal panel is shown and whenever they change.
+ */
+export interface JournalMessage {
+  type: "journal";
+  entries: JournalRow[];
+  /** How many older changes are not sent. */
+  older: number;
+}
+
+/**
+ * A request to confirm a revert or restore, with how many changes it would undo.
+ */
+export interface JournalConfirmMessage {
+  type: "journal_confirm";
+  action: "revert" | "restore";
+  sequence: number;
+  path: string;
+  count: number;
+}
+
+/**
+ * What a revert or restore did.
+ */
+export interface JournalResultMessage {
+  type: "journal_result";
+  message: string;
+}
+
+/**
+ * A match a search found in a file.
+ */
+export interface SearchMatch {
+  /** The line, for a match in a file's text. */
+  line: number | null;
+  text: string;
+  /** True when the file's name matched rather than its text. */
+  is_path_match: boolean;
+  /** The message, for a match in a conversation. */
+  message_id: string | null;
+}
+
+/**
+ * A file or conversation a search found matches in.
+ */
+export interface SearchGroup {
+  kind: "file" | "conversation";
+  /** A file's path relative to the mindspace, or a conversation's relative to the conversations folder. */
+  path: string;
+  /** The path to show. */
+  label: string;
+  matches: SearchMatch[];
+}
+
+/**
+ * What a search found.
+ */
+export interface SearchResultsMessage {
+  type: "search_results";
+  request_id: number;
+  results: SearchGroup[];
+  /** True when the search stopped at its limit. */
+  truncated: boolean;
+  /** Why the query could not be searched for, or null. */
+  problem: string | null;
+}
+
+/**
+ * The mindspaces opened recently, most recent first.
+ */
+export interface MindspacesMessage {
+  type: "mindspaces";
+  recent: string[];
+}
+
+/**
+ * A folder inside a folder, while the user looks for a mindspace.
+ */
+export interface BrowsedFolder {
+  name: string;
+  is_mindspace: boolean;
+}
+
+/**
+ * The folders inside a folder, while the user looks for a mindspace.
+ */
+export interface FoldersBrowsedMessage {
+  type: "folders_browsed";
+  path: string;
+  /** The folder above, or null at the top of the file system. */
+  parent: string | null;
+  is_mindspace: boolean;
+  entries: BrowsedFolder[];
+}
+
+/**
+ * A folder the user chose to open that is not a mindspace, to ask whether to make it one.
+ */
+export interface NotAMindspaceMessage {
+  type: "not_a_mindspace";
+  path: string;
 }
 
 /**
@@ -302,6 +521,19 @@ export interface EditorGotoMessage {
 }
 
 /**
+ * A search match to select in an editor, after moving to it.
+ */
+export interface EditorSelectMessage {
+  type: "editor_select";
+  context_id: string;
+  line: number;
+  /** Counted from 1, in characters. */
+  column: number;
+  /** In characters. */
+  length: number;
+}
+
+/**
  * A run of characters in one colour: how many characters, and the style they are drawn in.
  */
 export type CodeSpan = [number, number];
@@ -354,6 +586,7 @@ export type ServerMessage =
   | EditorMessage
   | EditorTextMessage
   | EditorGotoMessage
+  | EditorSelectMessage
   | EditorHighlightMessage
   | ConversationMessage
   | ConversationUpdateMessage
@@ -363,6 +596,17 @@ export type ServerMessage =
   | ErrorMessage
   | FolderMessage
   | ConfirmCloseMessage
+  | MindspacesMessage
+  | ConversationsMessage
+  | ConversationConfirmMessage
+  | UserSettingsMessage
+  | VCSMessage
+  | JournalMessage
+  | JournalConfirmMessage
+  | JournalResultMessage
+  | SearchResultsMessage
+  | FoldersBrowsedMessage
+  | NotAMindspaceMessage
   | DiffMessage
   | DiffScrollMessage
   | PreviewMessage
@@ -601,6 +845,120 @@ function isFolderEntry(value: unknown): value is FolderEntry {
   return isRecord(value) && typeof value.name === "string" && value.name !== "" && typeof value.is_dir === "boolean";
 }
 
+function isCount(value: unknown, least: number): boolean {
+  return Number.isInteger(value) && (value as number) >= least;
+}
+
+function isBackendSettings(value: unknown): value is BackendSettings {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.enabled === "boolean" &&
+    typeof value.has_key === "boolean" &&
+    typeof value.url === "string" &&
+    typeof value.default_url === "string"
+  );
+}
+
+function isUserSettings(value: unknown): value is UserSettingsValues {
+  return (
+    isRecord(value) &&
+    typeof value.theme === "string" &&
+    isStringList(value.themes) &&
+    typeof value.file_sort_order === "string" &&
+    typeof value.allow_external_file_access === "boolean" &&
+    typeof value.allow_external_http_access === "boolean" &&
+    isStringList(value.external_file_allowlist) &&
+    isStringList(value.external_file_denylist) &&
+    isStringList(value.external_http_allowlist) &&
+    isStringList(value.external_http_denylist) &&
+    Array.isArray(value.backends) &&
+    value.backends.every(isBackendSettings)
+  );
+}
+
+function isConversationNode(value: unknown): value is ConversationNode {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.path === "string" &&
+    typeof value.is_dir === "boolean" &&
+    typeof value.pinned === "boolean" &&
+    typeof value.can_pin === "boolean" &&
+    Array.isArray(value.children) &&
+    value.children.every(isConversationNode)
+  );
+}
+
+function isVCSFile(value: unknown): value is VCSFile {
+  return (
+    isRecord(value) &&
+    typeof value.status === "string" &&
+    typeof value.path === "string" &&
+    (value.original_path === null || typeof value.original_path === "string")
+  );
+}
+
+function isJournalRow(value: unknown): value is JournalRow {
+  return (
+    isRecord(value) &&
+    Number.isInteger(value.sequence) &&
+    typeof value.path === "string" &&
+    typeof value.operation === "string" &&
+    typeof value.actor === "string" &&
+    typeof value.timestamp === "string" &&
+    typeof value.conversation === "string" &&
+    typeof value.revertable === "boolean" &&
+    typeof value.is_directory === "boolean"
+  );
+}
+
+function isSearchMatch(value: unknown): value is SearchMatch {
+  return (
+    isRecord(value) &&
+    (value.line === null || Number.isInteger(value.line)) &&
+    typeof value.text === "string" &&
+    typeof value.is_path_match === "boolean" &&
+    (value.message_id === null || typeof value.message_id === "string")
+  );
+}
+
+function isSearchGroup(value: unknown): value is SearchGroup {
+  return (
+    isRecord(value) &&
+    (value.kind === "file" || value.kind === "conversation") &&
+    typeof value.path === "string" &&
+    typeof value.label === "string" &&
+    Array.isArray(value.matches) &&
+    value.matches.every(isSearchMatch)
+  );
+}
+
+function isBrowsedFolder(value: unknown): value is BrowsedFolder {
+  return isRecord(value) && typeof value.name === "string" && typeof value.is_mindspace === "boolean";
+}
+
+function parseFoldersBrowsed(value: Record<string, unknown>): FoldersBrowsedMessage | null {
+  const { path, parent, is_mindspace, entries } = value;
+  if (
+    typeof path !== "string" ||
+    !(parent === null || typeof parent === "string") ||
+    typeof is_mindspace !== "boolean" ||
+    !Array.isArray(entries) ||
+    !entries.every(isBrowsedFolder)
+  ) {
+    return null;
+  }
+
+  return {
+    type: "folders_browsed",
+    path,
+    parent,
+    is_mindspace,
+    entries: entries.map(({ name, is_mindspace: mindspace }) => ({ name, is_mindspace: mindspace })),
+  };
+}
+
 function parseFolder(value: Record<string, unknown>): FolderMessage | null {
   const { path, entries, missing } = value;
   if (typeof path !== "string" || typeof missing !== "boolean" || !Array.isArray(entries) || !entries.every(isFolderEntry)) {
@@ -833,6 +1191,73 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return parseFolder(value);
   }
 
+  if (value.type === "mindspaces") {
+    return isStringList(value.recent) ? { type: "mindspaces", recent: value.recent } : null;
+  }
+
+  if (value.type === "folders_browsed") {
+    return parseFoldersBrowsed(value);
+  }
+
+  if (value.type === "conversations") {
+    const { pinned, tree } = value;
+    return Array.isArray(pinned) && pinned.every(isConversationNode) && Array.isArray(tree) && tree.every(isConversationNode)
+      ? { type: "conversations", pinned, tree }
+      : null;
+  }
+
+  if (value.type === "user_settings") {
+    return isUserSettings(value.settings) ? { type: "user_settings", settings: value.settings } : null;
+  }
+
+  if (value.type === "conversation_confirm") {
+    const { path, also, kept } = value;
+    return typeof path === "string" && isStringList(also) && isStringList(kept)
+      ? { type: "conversation_confirm", path, also, kept }
+      : null;
+  }
+
+  if (value.type === "vcs") {
+    return typeof value.available === "boolean" && Array.isArray(value.files) && value.files.every(isVCSFile)
+      ? { type: "vcs", available: value.available, files: value.files }
+      : null;
+  }
+
+  if (value.type === "journal") {
+    return Array.isArray(value.entries) && value.entries.every(isJournalRow) && Number.isInteger(value.older)
+      ? { type: "journal", entries: value.entries, older: value.older as number }
+      : null;
+  }
+
+  if (value.type === "journal_confirm") {
+    const { action, sequence, path, count } = value;
+    return (action === "revert" || action === "restore") &&
+      Number.isInteger(sequence) &&
+      typeof path === "string" &&
+      Number.isInteger(count)
+      ? { type: "journal_confirm", action, sequence: sequence as number, path, count: count as number }
+      : null;
+  }
+
+  if (value.type === "journal_result") {
+    return typeof value.message === "string" ? { type: "journal_result", message: value.message } : null;
+  }
+
+  if (value.type === "search_results") {
+    const { request_id, results, truncated, problem } = value;
+    return Number.isInteger(request_id) &&
+      Array.isArray(results) &&
+      results.every(isSearchGroup) &&
+      typeof truncated === "boolean" &&
+      (problem === null || typeof problem === "string")
+      ? { type: "search_results", request_id: request_id as number, results, truncated, problem }
+      : null;
+  }
+
+  if (value.type === "not_a_mindspace") {
+    return typeof value.path === "string" ? { type: "not_a_mindspace", path: value.path } : null;
+  }
+
   if (value.type === "confirm_close") {
     const { context_id, reason, title } = value;
     if (typeof context_id !== "string" || (reason !== "unsaved" && reason !== "busy") || typeof title !== "string") {
@@ -874,6 +1299,13 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return parseEditorGoto(value);
   }
 
+  if (value.type === "editor_select") {
+    const { context_id, line, column, length } = value;
+    return typeof context_id === "string" && isCount(line, 1) && isCount(column, 1) && isCount(length, 1)
+      ? { type: "editor_select", context_id, line: line as number, column: column as number, length: length as number }
+      : null;
+  }
+
   if (value.type === "conversation") {
     return parseConversation(value);
   }
@@ -906,8 +1338,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return null;
   }
 
-  const { contexts, focused_id, num_columns, current_by_column } = value;
+  const { mindspace, theme, contexts, focused_id, num_columns, current_by_column } = value;
   if (
+    typeof mindspace !== "string" ||
+    (theme !== "light" && theme !== "dark" && theme !== "system") ||
     !Array.isArray(contexts) ||
     !contexts.every(isContextSummary) ||
     !(focused_id === null || typeof focused_id === "string") ||
@@ -920,6 +1354,8 @@ export function parseServerMessage(text: string): ServerMessage | null {
 
   return {
     type: "layout",
+    mindspace,
+    theme,
     contexts,
     focused_id,
     num_columns: num_columns as number,

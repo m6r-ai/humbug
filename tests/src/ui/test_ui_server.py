@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import dataclasses
 import json
 import os
 import struct
@@ -15,11 +16,13 @@ from diff_context.diff_loader import DiffLoad
 from diff_context.diff_row import DiffRow, DiffRowType
 from mindspace.journal_entry import JournalActor
 from mindspace.mindspace import Mindspace
+from mindspace.mindspace_error import MindspaceError
 from ai import AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource, AIReasoningCapability
 from conversation_context.conversation_context import ConversationContext, create_conversation_context
 from editor_context.editor_context import EditorContext, create_editor_context
 from preview_context.preview_context import create_preview_context
 from terminal.terminal_state import TerminalState
+from user.color_theme import ColorTheme
 from user.user_settings import UserSettings
 from terminal_context.terminal_context import TerminalContext
 from ui import remote_diff_view as remote_diff_view_module
@@ -121,10 +124,46 @@ def _mindspace() -> Mindspace:
     return Mindspace(on_settings_changed=lambda: None, on_interactions_updated=lambda: None)
 
 
-def _run(test, mindspace: Mindspace | None = None):
-    """Start a server for mindspace, run test(server, port), and stop the server afterwards."""
+class _Host:
+    """A backend for the server that opens and closes mindspaces in one mindspace model."""
+
+    def __init__(self, mindspace: Mindspace, settings: UserSettings | None = None) -> None:
+        self._mindspace = mindspace
+        self.settings = settings if settings is not None else UserSettings()
+        self.recent: list[str] = []
+        self.closed_with: dict[int, str] | None = None
+
+    def mindspace(self) -> Mindspace:
+        return self._mindspace
+
+    def user_settings(self) -> UserSettings:
+        return self.settings
+
+    def recent_mindspaces(self) -> list[str]:
+        return self.recent
+
+    def is_mindspace(self, path: str) -> bool:
+        return self._mindspace.check_mindspace(path)
+
+    def update_user_settings(self, **fields: object) -> None:
+        self.settings = dataclasses.replace(self.settings, **fields)
+
+    def create_mindspace(self, path: str) -> None:
+        self._mindspace.create_mindspace(path, [])
+
+    def open_mindspace(self, path: str) -> None:
+        self._mindspace.open_mindspace(path)
+
+    def close_mindspace(self, current_by_column: dict[int, str]) -> None:
+        self.closed_with = current_by_column
+        self._mindspace.close_mindspace()
+
+
+def _run(test, mindspace: Mindspace | None = None, host: _Host | None = None):
+    """Start a server for a mindspace, or a backend, run test(server, port), and stop the server afterwards."""
     async def run():
-        server = UIServer(mindspace if mindspace is not None else _mindspace(), TOKEN, UIFileWatcher(), UserSettings)
+        server_host = host if host is not None else _Host(mindspace if mindspace is not None else _mindspace())
+        server = UIServer(server_host, TOKEN, UIFileWatcher())
         port = await server.start()
         try:
             return await asyncio.wait_for(test(server, port), 5)
@@ -1270,3 +1309,269 @@ class TestFolders:
 
         assert "outside mindspace" in replies[0]["message"]
         assert (replies[1]["path"], replies[1]["missing"]) == ("gone", True)
+
+
+class TestMindspaces:
+    """Choosing, opening and closing mindspaces from the window."""
+
+    def _folder(self, tmp_path, name: str, mindspace: bool) -> str:
+        path = os.path.realpath(str(tmp_path / name))
+        os.makedirs(path)
+        if mindspace:
+            _mindspace().create_mindspace(path, [])
+
+        return path
+
+    def test_the_layout_names_the_open_mindspace_and_the_theme_follows_it(self, open_mindspace):
+        """The window is told which mindspace is open, and the colours the user's theme asks for."""
+        async def test(_server, port):
+            client = await _connect(port)
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        layout = _run(test, host=_Host(open_mindspace, UserSettings(theme=ColorTheme.OCEAN_LIGHT)))
+        assert (layout["mindspace"], layout["theme"]) == (open_mindspace.mindspace_path(), "light")
+
+    def test_with_no_mindspace_open_the_layout_names_none(self):
+        """With no mindspace open, the layout's mindspace is empty."""
+        async def test(_server, port):
+            client = await _connect(port)
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        assert _run(test)["mindspace"] == ""
+
+    def test_a_settings_change_resends_the_theme(self, open_mindspace):
+        """When the user's settings change, the window is sent its colours again."""
+        host = _Host(open_mindspace)
+
+        async def test(server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            host.settings = UserSettings(theme=ColorTheme.DARK)
+            server.settings_changed()
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        assert _run(test, host=host)["theme"] == "dark"
+
+    def test_switching_saves_the_shown_tabs_and_opens_the_other_mindspace(self, open_mindspace, tmp_path):
+        """Opening another mindspace closes this one with the tabs shown, and sends the new layout."""
+        other = self._folder(tmp_path, "other", mindspace=True)
+        shown = open_mindspace.contexts().open("preview", title="p", path=open_mindspace.mindspace_path())
+        host = _Host(open_mindspace)
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "show", "context_ids": [shown]}))
+            await _receive_type(client, "preview")
+            await client.send(json.dumps({"type": "open_mindspace", "path": other}))
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        layout = _run(test, host=host)
+        assert host.closed_with == {0: shown}
+        assert (layout["mindspace"], layout["contexts"]) == (other, [])
+
+    def test_a_folder_that_is_not_a_mindspace_is_made_one_only_when_asked(self, open_mindspace, tmp_path):
+        """A plain folder is offered back to the window to ask about, and made a mindspace when it says so."""
+        plain = self._folder(tmp_path, "plain", mindspace=False)
+        asked, layout = _session(open_mindspace, [
+            {"type": "open_mindspace", "path": plain},
+            {"type": "open_mindspace", "path": plain, "create": True},
+        ], ["not_a_mindspace", "layout"])
+
+        assert asked == {"type": "not_a_mindspace", "path": plain}
+        assert layout["mindspace"] == plain
+        assert os.path.isdir(os.path.join(plain, Mindspace.MINDSPACE_DIR))
+
+    def test_unsaved_work_stops_a_switch(self, open_mindspace, tmp_path):
+        """A mindspace is not closed while an editor has unsaved changes."""
+        other = self._folder(tmp_path, "other", mindspace=True)
+        TestClosingTabs()._modified_editor(open_mindspace)  # pylint: disable=protected-access
+        reply = _session(open_mindspace, [{"type": "open_mindspace", "path": other}], ["error"])[0]
+
+        assert reply["message"] == "Save or close these tabs first: a.txt"
+        assert open_mindspace.mindspace_path() != other
+
+    def test_a_mindspace_that_cannot_be_opened_leaves_the_previous_one_open(self, open_mindspace, tmp_path):
+        """If the new mindspace fails to open, the one that was open is opened again."""
+        previous = open_mindspace.mindspace_path()
+        other = self._folder(tmp_path, "other", mindspace=True)
+        host = _Host(open_mindspace)
+
+        def refuse(path: str) -> None:
+            if path == other:
+                raise MindspaceError("already open elsewhere")
+
+            open_mindspace.open_mindspace(path)
+
+        host.open_mindspace = refuse  # type: ignore[method-assign]
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "open_mindspace", "path": other}))
+            error = await _receive_type(client, "error")
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return error, layout
+
+        error, layout = _run(test, host=host)
+        assert "already open elsewhere" in error["message"]
+        assert layout["mindspace"] == previous
+
+    def test_closing_leaves_no_mindspace_open(self, open_mindspace):
+        """Closing the mindspace sends a layout with none open."""
+        layout = _session(open_mindspace, [{"type": "close_mindspace"}], ["layout"])[0]
+
+        assert (layout["mindspace"], open_mindspace.has_mindspace()) == ("", False)
+
+    def test_recent_mindspaces_and_folders_can_be_listed(self, open_mindspace, tmp_path):
+        """The window can ask for the recent mindspaces, and for the folders in a folder."""
+        self._folder(tmp_path, "inner", mindspace=True)
+        host = _Host(open_mindspace)
+        host.recent = ["/somewhere"]
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.send(json.dumps({"type": "list_mindspaces"}))
+            recent = await _receive_type(client, "mindspaces")
+            await client.send(json.dumps({"type": "browse_folders", "path": str(tmp_path)}))
+            browsed = await _receive_type(client, "folders_browsed")
+            await client.send(json.dumps({"type": "browse_folders", "path": "relative"}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return recent, browsed, error
+
+        recent, browsed, error = _run(test, host=host)
+        assert recent["recent"] == ["/somewhere"]
+        assert {"name": "inner", "is_mindspace": True} in browsed["entries"]
+        assert "relative is not a full path" in error["message"]
+
+
+class TestPanels:
+    """The sidebar panels the window shows."""
+
+    def test_the_shown_panel_is_sent_and_an_unknown_one_refused(self, open_mindspace):
+        """Showing the Conversations panel sends its tree; a panel that does not exist is refused."""
+        tree, error = _session(open_mindspace, [
+            {"type": "panel", "name": "conversations"},
+            {"type": "panel", "name": "gossip"},
+        ], ["conversations", "error"])
+
+        assert tree["tree"] == []
+        assert error["message"] == "There is no 'gossip' panel"
+
+    def test_a_journal_action_on_no_entry_is_refused(self, open_mindspace):
+        """Acting on a journal entry that does not exist is answered with an error."""
+        reply = _session(
+            open_mindspace, [{"type": "journal_action", "action": "compare", "sequence": 5}], ["error"]
+        )[0]
+
+        assert reply["message"] == "That change is no longer in the journal"
+
+    def test_a_search_sends_its_results_with_its_request_id(self, open_mindspace):
+        """A search is answered with what it found, tagged with the window's number for it."""
+        _write_file(open_mindspace, "notes.md", b"find the needle\n")
+        reply = _session(
+            open_mindspace, [{"type": "search", "request_id": 7, "query": "needle"}], ["search_results"]
+        )[0]
+
+        assert reply["request_id"] == 7
+        assert reply["problem"] is None
+        assert [group["path"] for group in reply["results"]] == ["notes.md"]
+
+    def test_a_bad_regular_expression_is_explained_instead_of_searched(self, open_mindspace):
+        """A search for a regular expression that cannot be compiled is answered with the problem."""
+        reply = _session(
+            open_mindspace, [{"type": "search", "request_id": 1, "query": "(", "regexp": True}], ["search_results"]
+        )[0]
+
+        assert "not a regular expression" in reply["problem"]
+
+    def test_a_search_result_opens_at_its_line_once_shown(self, open_mindspace):
+        """Opening a file's search result moves its editor to the line once the window shows the tab."""
+        open_mindspace.contexts().register_model_factory(
+            "editor", lambda info, parameters: create_editor_context(info, parameters, open_mindspace)
+        )
+        _write_file(open_mindspace, "notes.md", b"one\ntwo\nthe three\n")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({
+                "type": "open_search_result", "kind": "file", "path": "notes.md", "line": 3,
+                "message_id": None, "ephemeral": True, "query": "THREE",
+            }))
+            layout = await _receive_type(client, "layout")
+            context_id = layout["contexts"][0]["context_id"]
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            goto = await _receive_type(client, "editor_goto")
+            select = await _receive_type(client, "editor_select")
+            await client.close()
+            return goto, select
+
+        goto, select = _run(test, open_mindspace)
+        assert (goto["line"], goto["column"]) == (3, 5)
+        assert (select["line"], select["column"], select["length"]) == (3, 5, 5)
+
+
+class TestConversationFileActions:
+    """Acting on conversations from the Conversations panel."""
+
+    def test_an_action_sends_the_conversations_again(self, open_mindspace):
+        """After a folder is made, the shown Conversations panel is sent again with it."""
+        os.makedirs(open_mindspace.conversations_dir(), exist_ok=True)
+        first, after = _session(open_mindspace, [
+            {"type": "panel", "name": "conversations"},
+            {"type": "conversation_file_action", "action": "new_folder", "path": "", "name": "Work"},
+        ], ["conversations", "conversations"])
+
+        assert first["tree"] == []
+        assert [node["name"] for node in after["tree"]] == ["Work"]
+
+    @pytest.mark.parametrize("message, expected", [
+        ({"type": "conversation_file_action", "action": "rename"}, "needs an action and a path"),
+        ({"type": "conversation_file_action", "action": "delete", "path": "missing.conv"}, "There is no conversation"),
+    ])
+    def test_an_action_that_cannot_be_done_is_refused(self, open_mindspace, message, expected):
+        """A malformed action, or one on a conversation that does not exist, is answered with an error."""
+        assert expected in _session(open_mindspace, [message], ["error"])[0]["message"]
+
+
+class TestUserSettings:
+    """Reading and changing the user's settings from the window."""
+
+    def test_settings_are_sent_and_changed(self, open_mindspace):
+        """The settings are sent on request, and a change is saved and sent back, with the theme in the layout."""
+        host = _Host(open_mindspace)
+
+        async def test(server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "get_user_settings"}))
+            offered = (await _receive_type(client, "user_settings"))["settings"]
+            offered["theme"] = "LIGHT"
+            offered["backends"] = []
+            await client.send(json.dumps({"type": "set_user_settings", "settings": offered}))
+            saved = (await _receive_type(client, "user_settings"))["settings"]
+            server.settings_changed()
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return saved, layout
+
+        saved, layout = _run(test, host=host)
+        assert saved["theme"] == "LIGHT"
+        assert host.settings.theme == ColorTheme.LIGHT
+        assert layout["theme"] == "light"
+
+    def test_settings_that_cannot_be_offered_are_refused(self, open_mindspace):
+        """Settings the window could not have chosen are not saved."""
+        reply = _session(open_mindspace, [{"type": "set_user_settings", "settings": {"theme": "NEON"}}], ["error"])[0]
+
+        assert reply["message"].startswith("The settings were not saved: Unknown theme")

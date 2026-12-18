@@ -28,6 +28,9 @@ async def run(mindspace_path: str | None) -> int:
     Open a mindspace and show it in the window until the window closes or the
     process is asked to stop.
 
+    With no mindspace to open, or one that cannot be opened, the window starts
+    without one, and the user chooses one there.
+
     Args:
         mindspace_path: The mindspace to open, or None for the last one opened.
 
@@ -42,19 +45,17 @@ async def run(mindspace_path: str | None) -> int:
 
     backend = UIBackend(HOME_CONFIG_PATH)
     path = mindspace_path or backend.last_mindspace()
-    if path is None:
-        print("No mindspace given, and none was opened before.", file=sys.stderr)
-        return 1
+    if path is not None:
+        try:
+            backend.open_mindspace(path)
 
-    try:
-        backend.open_mindspace(path)
-
-    except MindspaceError as e:
-        print(f"Cannot open the mindspace at {path}: {e}", file=sys.stderr)
-        return 1
+        except MindspaceError as e:
+            print(f"Cannot open the mindspace at {path}: {e}", file=sys.stderr)
 
     token = secrets.token_urlsafe(32)
-    server = UIServer(backend.mindspace(), token, UIFileWatcher(), backend.user_settings)
+    file_watcher = UIFileWatcher()
+    server = UIServer(backend, token, file_watcher)
+    backend.watch_settings(file_watcher.watch_file, server.settings_changed)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signal_number in (signal.SIGINT, signal.SIGTERM):

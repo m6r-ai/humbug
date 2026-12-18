@@ -5,6 +5,7 @@ import os
 
 import pytest
 
+from editor_context.editor_context import create_editor_context
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_error import MindspaceError
 from ui.ui_tabs import UITabs
@@ -191,3 +192,70 @@ class TestPlacement:
         _with_tabs(mindspace, act)
 
         assert _columns(mindspace) == [["0"], ["2"]]
+
+
+class TestOpeningFromPanels:
+    """Opening conversations, diffs and recorded versions."""
+
+    def test_a_conversation_opens_by_its_path_in_the_conversations_folder(self, mindspace):
+        """A conversation named relative to the conversations folder opens in a conversation tab."""
+        os.makedirs(os.path.join(mindspace.conversations_dir(), "work"))
+        path = os.path.join(mindspace.conversations_dir(), "work", "c.conv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{}")
+
+        context_id = _with_tabs(mindspace, lambda tabs: tabs.open_conversation("work/c.conv", False))
+        info = mindspace.contexts().get(context_id)
+
+        assert (info.context_type, info.title, info.path) == ("conversation", "c.conv", os.path.realpath(path))
+
+    @pytest.mark.parametrize("path", ["../../a.py", "missing.conv", "notes.txt"])
+    def test_only_conversations_in_the_conversations_folder_open(self, mindspace, path):
+        """A path outside the conversations folder, missing, or not a conversation is refused."""
+        os.makedirs(mindspace.conversations_dir(), exist_ok=True)
+        with open(os.path.join(mindspace.conversations_dir(), "notes.txt"), "w", encoding="utf-8") as f:
+            f.write("x")
+
+        with pytest.raises(ValueError):
+            _with_tabs(mindspace, lambda tabs: tabs.open_conversation(path, False))
+
+    def test_a_diff_opens_even_for_a_deleted_file_and_is_logged(self, mindspace):
+        """A diff opens for a file that no longer exists, and opening it is logged."""
+        context_id = _with_tabs(mindspace, lambda tabs: tabs.open_diff("gone.py", True))
+
+        assert mindspace.contexts().get(context_id).context_type == "diff"
+        assert "User opened diff" in mindspace.interactions().newest(1)[0].content
+
+    def test_a_recorded_version_opens_read_only_and_is_reused(self, mindspace):
+        """A recorded version opens in a read-only editor, and the same version again brings it forward."""
+        mindspace.contexts().register_model_factory(
+            "editor", lambda info, parameters: create_editor_context(info, parameters, mindspace)
+        )
+        first, second = _with_tabs(mindspace, lambda tabs: (
+            tabs.open_text_version("a.py", "old\n", True), tabs.open_text_version("a.py", "old\n", True),
+        ))
+        info = mindspace.contexts().get(first)
+
+        assert first == second
+        assert (info.context_type, info.read_only) == ("editor", True)
+
+
+class TestFollowingFiles:
+    """Tabs following files that are renamed or deleted."""
+
+    def test_tabs_follow_a_renamed_folder(self, mindspace):
+        """Tabs of files inside a renamed folder take their new paths."""
+        root = mindspace.mindspace_path()
+        context_id = mindspace.contexts().open("editor", path=os.path.join(root, "docs", "c.md"), title="c.md")
+        _with_tabs(mindspace, lambda tabs: tabs.follow_rename(os.path.join(root, "docs"), os.path.join(root, "notes")))
+
+        assert mindspace.contexts().get(context_id).path == os.path.join(root, "notes", "c.md")
+
+    def test_tabs_of_a_deleted_file_close(self, mindspace):
+        """Every tab showing a deleted file closes, and the closing is logged."""
+        path = os.path.join(mindspace.mindspace_path(), "a.py")
+        mindspace.contexts().open("editor", path=path, title="a.py")
+        _with_tabs(mindspace, lambda tabs: tabs.close_for_path(path))
+
+        assert len(mindspace.contexts()) == 0
+        assert "closed editor tab" in mindspace.interactions().newest(1)[0].content

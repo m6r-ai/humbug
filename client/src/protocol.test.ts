@@ -19,7 +19,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("parseServerMessage", () => {
@@ -37,18 +37,18 @@ describe("parseServerMessage", () => {
     ["not an object", "[1]"],
     ["an unknown type", '{"type": "other"}'],
     ["an error without text", '{"type": "error"}'],
-    ["a layout without contexts", '{"type": "layout", "focused_id": null, "num_columns": 1, "current_by_column": {}}'],
+    ["a layout without contexts", '{"type": "layout", "mindspace": "/ms", "theme": "system", "focused_id": null, "num_columns": 1, "current_by_column": {}}'],
     [
       "a layout with a malformed context",
-      '{"type": "layout", "contexts": [{"context_id": 1}], "focused_id": null, "num_columns": 1, "current_by_column": {}}',
+      '{"type": "layout", "mindspace": "/ms", "theme": "system", "contexts": [{"context_id": 1}], "focused_id": null, "num_columns": 1, "current_by_column": {}}',
     ],
     [
       "a layout with a fractional column count",
-      '{"type": "layout", "contexts": [], "focused_id": null, "num_columns": 1.5, "current_by_column": {}}',
+      '{"type": "layout", "mindspace": "/ms", "theme": "system", "contexts": [], "focused_id": null, "num_columns": 1.5, "current_by_column": {}}',
     ],
     [
       "a layout with a malformed current tab",
-      '{"type": "layout", "contexts": [], "focused_id": null, "num_columns": 1, "current_by_column": {"0": 3}}',
+      '{"type": "layout", "mindspace": "/ms", "theme": "system", "contexts": [], "focused_id": null, "num_columns": 1, "current_by_column": {"0": 3}}',
     ],
   ]) {
     test(`${name} is not understood`, () => {
@@ -365,4 +365,104 @@ describe("parseServerMessage for folders and closing", () => {
       assert.equal(parseServerMessage(JSON.stringify(message)), null);
     });
   }
+});
+
+describe("parseServerMessage for choosing a mindspace", () => {
+  test("recent mindspaces, browsed folders and a folder that is not a mindspace are decoded", () => {
+    for (const message of [
+      { type: "mindspaces", recent: ["/a", "/b"] },
+      { type: "folders_browsed", path: "/home", parent: "/", is_mindspace: false, entries: [{ name: "ms", is_mindspace: true }] },
+      { type: "folders_browsed", path: "/", parent: null, is_mindspace: false, entries: [] },
+      { type: "not_a_mindspace", path: "/plain" },
+    ]) {
+      assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    }
+  });
+
+  for (const [name, message] of [
+    ["a layout with an unknown theme", { type: "layout", mindspace: "", theme: "sepia", contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without a mindspace", { type: "layout", theme: "dark", contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a browsed folder without a parent", { type: "folders_browsed", path: "/", is_mindspace: false, entries: [] }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for the sidebar panels", () => {
+  test("each panel's messages are decoded", () => {
+    for (const message of [
+      {
+        type: "conversations",
+        pinned: [],
+        tree: [
+          {
+            name: "a", path: "a.conv", is_dir: false, pinned: false, can_pin: true,
+            children: [{ name: "b", path: "b.conv", is_dir: false, pinned: false, can_pin: false, children: [] }],
+          },
+        ],
+      },
+      { type: "conversation_confirm", path: "a.conv", also: ["b"], kept: [] },
+      { type: "vcs", available: true, files: [{ status: "R", path: "b.py", original_path: "a.py" }] },
+      {
+        type: "journal",
+        entries: [
+          {
+            sequence: 3, path: "a.py", operation: "write", actor: "ai", timestamp: "2026-01-02T03:04:05+00:00",
+            conversation: "", revertable: true, is_directory: false,
+          },
+        ],
+        older: 0,
+      },
+      { type: "journal_confirm", action: "restore", sequence: 3, path: "a.py", count: 4 },
+      { type: "journal_result", message: "Reverted 1 of 1 files." },
+      {
+        type: "search_results", request_id: 2, truncated: false, problem: null,
+        results: [{ kind: "file", path: "a.py", label: "a.py", matches: [{ line: 4, text: "x", is_path_match: false, message_id: null }] }],
+      },
+    ]) {
+      assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    }
+  });
+
+  for (const [name, message] of [
+    ["a conversation without children", { type: "conversations", pinned: [], tree: [{ name: "a", path: "a", is_dir: false, pinned: false, can_pin: true }] }],
+    ["conversations without a Pinned section", { type: "conversations", tree: [] }],
+    ["a journal row without a sequence", { type: "journal", entries: [{ path: "a" }], older: 0 }],
+    ["a confirmation of an unknown action", { type: "journal_confirm", action: "explode", sequence: 1, path: "a", count: 1 }],
+    ["a search result of an unknown kind", { type: "search_results", request_id: 1, truncated: false, problem: null, results: [{ kind: "x", path: "", label: "", matches: [] }] }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for the user's settings", () => {
+  const settings = {
+    theme: "SYSTEM", themes: ["SYSTEM", "DARK"], file_sort_order: "directories_first",
+    allow_external_file_access: true, allow_external_http_access: false,
+    external_file_allowlist: [], external_file_denylist: ["~/.ssh/**"],
+    external_http_allowlist: [], external_http_denylist: [],
+    backends: [{ id: "anthropic", enabled: true, has_key: true, url: "", default_url: "https://api" }],
+  };
+
+  test("the settings are decoded", () => {
+    const message = { type: "user_settings", settings };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("settings with a backend's key in place of whether it has one are not understood", () => {
+    const backends = [{ id: "anthropic", enabled: true, api_key: "secret", url: "", default_url: "" }];
+    assert.equal(parseServerMessage(JSON.stringify({ type: "user_settings", settings: { ...settings, backends } })), null);
+  });
+});
+
+describe("parseServerMessage for a search match in an editor", () => {
+  test("a selection is decoded, and one of no length is not", () => {
+    const message = { type: "editor_select", context_id: "e", line: 3, column: 5, length: 6 };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    assert.equal(parseServerMessage(JSON.stringify({ ...message, length: 0 })), null);
+  });
 });

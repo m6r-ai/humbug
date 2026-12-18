@@ -24,8 +24,12 @@ from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewIOError
 from terminal_context.terminal_context import TerminalContext
 from user.user_settings import UserSettings
+from user.user_settings_store import UserError
 
 from ui.conversation_settings import settings_from_window, settings_options
+from ui.conversation_actions import ConversationActions
+from ui.conversation_panel import ConversationPanel
+from ui.folder_browser import browse_folders
 from ui.folder_listing import list_folder
 from ui.remote_conversation_view import RemoteConversationView
 from ui.remote_diff_view import RemoteDiffView
@@ -33,7 +37,12 @@ from ui.remote_editor_view import RemoteEditorView
 from ui.remote_preview_view import RemotePreviewView
 from ui.remote_terminal_view import RemoteTerminalView
 from ui.ui_file_watcher import UIFileWatcher
+from ui.journal_panel import JournalPanel
+from ui.search_results import match_span, pattern_problem, search_mindspace
 from ui.ui_tabs import UITabs
+from ui.user_settings_form import changes_from_window, settings_for_window
+from ui.vcs_panel import VCSPanel
+from ui.window_theme import window_theme
 from ui.websocket import WebSocket, WebSocketClosed, accept_key
 
 
@@ -43,7 +52,12 @@ IMAGE_PATH = "/image"
 MAX_IMAGE_SIZE = 50 * 1024 * 1024
 MAX_REQUEST_SIZE = 8192
 REQUEST_TIMEOUT = 10.0
-TAB_MESSAGES = ("open_path", "new_tab", "focus_tab", "keep_tab", "move_tab", "close_tab")
+TAB_MESSAGES = (
+    "open_path", "open_conversation", "open_diff", "open_search_result",
+    "new_tab", "focus_tab", "keep_tab", "move_tab", "close_tab",
+)
+SEARCH_OPTIONS = ("case_sensitive", "whole_word", "regexp", "include_hidden")
+MINDSPACE_MESSAGES = ("list_mindspaces", "browse_folders", "open_mindspace", "close_mindspace")
 MAX_TERMINAL_SIZE = 1000
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
@@ -79,6 +93,44 @@ class RemoteView(Protocol):
         """Detach from the model and stop whatever keeps the window up to date."""
 
 
+class Panel(Protocol):
+    """A sidebar panel the server keeps the window's copy of current while the window shows it."""
+
+    def start(self) -> None:
+        """Send the window the panel's content, and again whenever it changes."""
+
+    def stop(self) -> None:
+        """Stop following what the panel shows."""
+
+
+class UIHost(Protocol):
+    """What the server needs of the backend: its mindspace, the user's settings, and opening and closing mindspaces."""
+
+    def mindspace(self) -> Mindspace:
+        """Return the mindspace model, which is the same object whichever mindspace is open."""
+
+    def user_settings(self) -> UserSettings:
+        """Return the user's settings."""
+
+    def update_user_settings(self, **fields: object) -> None:
+        """Change some of the user's settings, raising UserError if they cannot be saved."""
+
+    def recent_mindspaces(self) -> list[str]:
+        """Return the mindspaces opened recently, most recent first, leaving out the open one."""
+
+    def is_mindspace(self, path: str) -> bool:
+        """Return True if a folder is a mindspace."""
+
+    def create_mindspace(self, path: str) -> None:
+        """Make a folder a mindspace."""
+
+    def open_mindspace(self, path: str) -> None:
+        """Open a mindspace and restore the contexts it had open."""
+
+    def close_mindspace(self, current_by_column: dict[int, str]) -> None:
+        """Save the open contexts and close the mindspace."""
+
+
 class UIServer:
     """
     Serves the open mindspace's contexts to one client at a time over a WebSocket.
@@ -91,29 +143,33 @@ class UIServer:
     that context.  See ADR-0027.
     """
 
-    def __init__(
-        self,
-        mindspace: Mindspace,
-        token: str,
-        file_watcher: UIFileWatcher,
-        user_settings: Callable[[], UserSettings],
-    ) -> None:
+    def __init__(self, host: UIHost, token: str, file_watcher: UIFileWatcher) -> None:
         """
         Prepare a server for a mindspace's contexts.
 
         Args:
-            mindspace: The open mindspace.
+            host: The backend, with the mindspace that is open, if one is.
             token: The secret a client must present to connect.
             file_watcher: Watches the files the shown contexts depend on.
-            user_settings: Returns the user's settings, which say how files are sorted.
         """
+        self._host = host
+        mindspace = host.mindspace()
         self._mindspace = mindspace
         self._registry = mindspace.contexts()
         self._token = token
         self._file_watcher = file_watcher
         self._views: dict[str, RemoteView] = {}
-        self._user_settings = user_settings
         self._tabs = UITabs(mindspace)
+        self._conversation_panel = ConversationPanel(mindspace, file_watcher, host.user_settings, self._queue)
+        self._conversation_actions = ConversationActions(mindspace, self._tabs, self._queue)
+        self._journal_panel = JournalPanel(mindspace, file_watcher, self._tabs, self._queue)
+        self._panels: dict[str, Panel] = {
+            "conversations": self._conversation_panel,
+            "vcs": VCSPanel(mindspace, file_watcher, self._queue),
+            "journal": self._journal_panel,
+        }
+        self._panel: str | None = None
+        self._arrivals: dict[str, Callable[[], object]] = {}
         self._shown_ids: list[str] = []
         self._folders: dict[str, tuple[str, Callable[[str], None]]] = {}
         self._actions: set[asyncio.Task] = set()
@@ -148,6 +204,16 @@ class UIServer:
             self._server = None
 
         self._tabs.stop()
+
+    def settings_changed(self) -> None:
+        """Send the window what the user's settings decide: its colours, in the layout, and the order of files."""
+        if self._client is None:
+            return
+
+        self._queue_layout()
+        self._conversation_panel.resend()
+        for path in self._folders:
+            self._send_folder(path)
 
     def current_by_column(self) -> dict[int, str]:
         """
@@ -326,6 +392,7 @@ class UIServer:
             self._registry.unregister_callback(ContextEvent.CLOSED, self._on_context_closed)
             self._show([])
             self._watch_folders([])
+            self._show_panel(None)
             sender.cancel()
             self._client = None
             self._logger.info("Client disconnected")
@@ -360,6 +427,35 @@ class UIServer:
 
         if message_type in TAB_MESSAGES:
             self._tab_message(message_type, data)
+            return
+
+        if message_type in MINDSPACE_MESSAGES:
+            self._mindspace_message(message_type, data)
+            return
+
+        if message_type == "panel":
+            name = data.get("name")
+            if name is not None and name not in self._panels:
+                self._queue({"type": "error", "message": f"There is no {name!r} panel"})
+                return
+
+            self._show_panel(name)
+            return
+
+        if message_type == "journal_action":
+            self._journal_action(data)
+            return
+
+        if message_type in ("get_user_settings", "set_user_settings"):
+            self._user_settings_message(message_type, data)
+            return
+
+        if message_type == "conversation_file_action":
+            self._conversation_file_action(data)
+            return
+
+        if message_type == "search":
+            self._search(data)
             return
 
         if message_type == "list_folders":
@@ -664,6 +760,272 @@ class UIServer:
 
         return body, mimetypes.guess_type(path)[0] or "application/octet-stream"
 
+    def _mindspace_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """
+        List, browse for, open or close mindspaces, as the user asked.
+
+        Args:
+            message_type: What the user asked for.
+            data: The message.
+        """
+        if message_type == "list_mindspaces":
+            self._queue({"type": "mindspaces", "recent": self._host.recent_mindspaces()})
+            return
+
+        if message_type == "close_mindspace":
+            self._switch_mindspace(None, False)
+            return
+
+        path = data.get("path")
+        if not isinstance(path, str):
+            self._queue({"type": "error", "message": f"A {message_type} message needs a path"})
+            return
+
+        if message_type == "browse_folders":
+            try:
+                self._queue({"type": "folders_browsed", **browse_folders(path, self._host.is_mindspace)})
+
+            except (OSError, ValueError) as e:
+                self._queue({"type": "error", "message": f"Cannot show the folders in {path}: {e}"})
+
+            return
+
+        create = data.get("create")
+        self._switch_mindspace(path, create is True)
+
+    def _switch_mindspace(self, path: str | None, create: bool) -> None:
+        """
+        Close the open mindspace, if one is, and open another, if one is named.
+
+        Nothing is closed while a tab would lose unsaved changes or stop a
+        responding conversation.  A folder that is not a mindspace is made one only
+        when the window says so: otherwise the window is sent `not_a_mindspace`,
+        to ask the user.  If the new mindspace cannot be opened, the one that was
+        open is opened again.
+
+        Args:
+            path: The mindspace to open, or None to close the open one.
+            create: Whether to make the folder a mindspace if it is not one.
+        """
+        previous = self._mindspace.mindspace_path() if self._mindspace.has_mindspace() else None
+        target = None if path is None else os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+        if target is not None:
+            if previous is not None and os.path.realpath(target) == os.path.realpath(previous):
+                return
+
+            if not os.path.isdir(target):
+                self._queue({"type": "error", "message": f"There is no folder at {target}"})
+                return
+
+            if not self._host.is_mindspace(target) and not create:
+                self._queue({"type": "not_a_mindspace", "path": target})
+                return
+
+        blocking = self._tabs.blocking_titles()
+        if blocking:
+            self._queue({
+                "type": "error",
+                "message": "Save or close these tabs first: " + ", ".join(blocking),
+            })
+            return
+
+        panel = self._panel
+        if previous is not None:
+            current = self.current_by_column()
+            self._show([])
+            self._shown_ids = []
+            self._watch_folders([])
+            self._show_panel(None)
+            self._arrivals = {}
+            self._host.close_mindspace(current)
+
+        if target is not None:
+            try:
+                if not self._host.is_mindspace(target):
+                    self._host.create_mindspace(target)
+
+                self._host.open_mindspace(target)
+
+            except MindspaceError as e:
+                self._queue({"type": "error", "message": f"Cannot open the mindspace at {target}: {e}"})
+                if previous is not None:
+                    self._reopen(previous)
+
+        if self._mindspace.has_mindspace():
+            self._show_panel(panel)
+
+        self._queue_layout()
+
+    def _reopen(self, path: str) -> None:
+        """Open again the mindspace that was open before a switch that failed."""
+        try:
+            self._host.open_mindspace(path)
+
+        except MindspaceError as e:
+            self._logger.error("Could not reopen the mindspace at %s: %s", path, str(e))
+
+    def _show_panel(self, name: str | None) -> None:
+        """
+        Make the panel the window shows the one the server keeps current.
+
+        With no mindspace open, no panel is kept current, but the window's
+        choice is remembered for when one opens.
+        """
+        if self._panel is not None and self._mindspace.has_mindspace():
+            self._panels[self._panel].stop()
+
+        self._panel = name
+        if name is not None and self._mindspace.has_mindspace():
+            self._panels[name].start()
+
+    def _user_settings_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """Send the user's settings, or change them as the window asks and send them again."""
+        if message_type == "set_user_settings":
+            try:
+                self._host.update_user_settings(**changes_from_window(self._host.user_settings(), data.get("settings")))
+
+            except (ValueError, UserError) as e:
+                self._queue({"type": "error", "message": f"The settings were not saved: {e}"})
+                return
+
+        self._queue({"type": "user_settings", "settings": settings_for_window(self._host.user_settings())})
+
+    def _conversation_file_action(self, data: dict[str, Any]) -> None:
+        """Pin, rename, duplicate, delete or add to conversations, as the user asked from the Conversations panel."""
+        action, path = data.get("action"), data.get("path")
+        if not isinstance(action, str) or not isinstance(path, str):
+            self._queue({"type": "error", "message": "A conversation_file_action message needs an action and a path"})
+            return
+
+        if not self._mindspace.has_mindspace():
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        try:
+            self._conversation_actions.act(action, path, data)
+
+        except (MindspaceError, ValueError) as e:
+            self._queue({"type": "error", "message": str(e)})
+            return
+
+        self._conversation_panel.resend()
+
+    def _journal_action(self, data: dict[str, Any]) -> None:
+        """Act on a journal entry, as the user asked from the Journal panel."""
+        action, sequence = data.get("action"), data.get("sequence")
+        if not isinstance(action, str) or not isinstance(sequence, int) or isinstance(sequence, bool):
+            self._queue({"type": "error", "message": "A journal_action message needs an action and a sequence"})
+            return
+
+        try:
+            self._journal_panel.act(action, sequence, data.get("confirmed") is True)
+
+        except (MindspaceError, ValueError) as e:
+            self._queue({"type": "error", "message": str(e)})
+
+    def _search(self, data: dict[str, Any]) -> None:
+        """
+        Search the mindspace, off the event loop's thread, and send what was found.
+
+        Each search carries the window's number for it, so the window can ignore
+        the results of a search it has since replaced.
+        """
+        request_id, query = data.get("request_id"), data.get("query")
+        options = {name: data.get(name) is True for name in SEARCH_OPTIONS}
+        if not isinstance(request_id, int) or not isinstance(query, str):
+            self._queue({"type": "error", "message": "A search message needs a request ID and a query"})
+            return
+
+        if not self._mindspace.has_mindspace():
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        problem = pattern_problem(query, options["regexp"])
+        if problem is not None:
+            self._queue({"type": "search_results", "request_id": request_id, "results": [], "truncated": False,
+                         "problem": problem})
+            return
+
+        mindspace_path = self._mindspace.mindspace_path()
+        conversations_dir = self._mindspace.conversations_dir()
+        self._run(self._send_search(request_id, mindspace_path, conversations_dir, query, options))
+
+    async def _send_search(
+        self,
+        request_id: int,
+        mindspace_path: str,
+        conversations_dir: str,
+        query: str,
+        options: dict[str, bool],
+    ) -> None:
+        """Run a search on the executor and send what it found."""
+        found = await asyncio.to_thread(search_mindspace, mindspace_path, conversations_dir, query, options)
+        self._queue({"type": "search_results", "request_id": request_id, **found, "problem": None})
+
+    def _open_search_result(self, data: dict[str, Any]) -> bool:
+        """
+        Open a search result's file or conversation, and move to the match once the window shows it.
+
+        Returns:
+            False if the message is missing what it needs.
+        """
+        kind, path, ephemeral = data.get("kind"), data.get("path"), data.get("ephemeral")
+        line, message_id = data.get("line"), data.get("message_id")
+        if not isinstance(path, str) or not isinstance(ephemeral, bool):
+            return False
+
+        if kind == "conversation":
+            context_id = self._tabs.open_conversation(path, ephemeral)
+            conversation = self._registry.get_model(context_id, ConversationContext)
+            if isinstance(message_id, str) and conversation is not None:
+                self._when_shown(context_id, lambda: conversation.scroll_to_message(message_id=message_id))
+
+            return True
+
+        if kind != "file":
+            return False
+
+        context_id = self._tabs.open_path(path, None, ephemeral)
+        editor = self._registry.get_model(context_id, EditorContext)
+        query = data.get("query")
+        options = {name: data.get(name) is True for name in SEARCH_OPTIONS}
+        if isinstance(line, int) and not isinstance(line, bool) and editor is not None:
+            self._when_shown(
+                context_id,
+                lambda: self._show_match(context_id, editor, line, query if isinstance(query, str) else "", options),
+            )
+
+        return True
+
+    def _show_match(self, context_id: str, editor: EditorContext, line: int, query: str, options: dict[str, bool]) -> None:
+        """
+        Move an editor to a search match's line and select the match, unless the file no longer has it.
+
+        The match is looked for again in the line as it is now, since the file
+        may have changed since it was searched.
+        """
+        try:
+            text = editor.document().get_line(line)
+            span = match_span(text, query, options)
+            editor.goto_line(line, 1 if span is None else span[0])
+
+        except ValueError:
+            # The file has changed since it was searched, and is shorter now.
+            return
+
+        if span is not None:
+            self._queue({
+                "type": "editor_select", "context_id": context_id, "line": line, "column": span[0], "length": span[1],
+            })
+
+    def _when_shown(self, context_id: str, arrive: Callable[[], object]) -> None:
+        """Move within a tab now if the window shows it, or as soon as it does."""
+        if context_id in self._views:
+            arrive()
+            return
+
+        self._arrivals[context_id] = arrive
+
     def _tab_message(self, message_type: str, data: dict[str, Any]) -> None:
         """
         Open, focus, keep, move or close a tab, as the user asked.
@@ -677,6 +1039,21 @@ class UIServer:
                 path, kind, ephemeral = data.get("path"), data.get("context_type"), data.get("ephemeral")
                 if isinstance(path, str) and kind in ("editor", "preview", None) and isinstance(ephemeral, bool):
                     self._tabs.open_path(path, kind, ephemeral)
+                    return
+
+            elif message_type in ("open_conversation", "open_diff"):
+                path, ephemeral = data.get("path"), data.get("ephemeral")
+                if isinstance(path, str) and isinstance(ephemeral, bool):
+                    if message_type == "open_conversation":
+                        self._tabs.open_conversation(path, ephemeral)
+
+                    else:
+                        self._tabs.open_diff(path, ephemeral)
+
+                    return
+
+            elif message_type == "open_search_result":
+                if self._open_search_result(data):
                     return
 
             elif message_type == "new_tab":
@@ -814,7 +1191,7 @@ class UIServer:
     def _send_folder(self, path: str) -> None:
         """Send a folder's entries, or that it is gone."""
         try:
-            listing = list_folder(self._mindspace, path, self._user_settings().file_sort_order)
+            listing = list_folder(self._mindspace, path, self._host.user_settings().file_sort_order)
 
         except (MindspaceError, OSError):
             self._queue({"type": "folder", "path": path, "entries": [], "missing": True})
@@ -844,6 +1221,9 @@ class UIServer:
             if view is not None:
                 self._views[context_id] = view
                 view.show()
+                arrive = self._arrivals.pop(context_id, None)
+                if arrive is not None:
+                    arrive()
 
     def _create_view(self, context_id: str) -> RemoteView | None:
         """Return a view of a context, or None if the window cannot show it."""
@@ -876,7 +1256,8 @@ class UIServer:
         return None
 
     def _on_context_closed(self, context_id: str) -> None:
-        """Drop the view of a context that has closed."""
+        """Drop the view of a context that has closed, and any move waiting for it to be shown."""
+        self._arrivals.pop(context_id, None)
         view = self._views.pop(context_id, None)
         if view is not None:
             view.hide()
@@ -944,6 +1325,8 @@ class UIServer:
                 }
                 for info in contexts
             ],
+            "mindspace": self._mindspace.mindspace_path() if self._mindspace.has_mindspace() else "",
+            "theme": window_theme(self._host.user_settings().theme),
             "focused_id": self._registry.current_context_id(),
             "num_columns": self._registry.num_columns(),
             "current_by_column": {

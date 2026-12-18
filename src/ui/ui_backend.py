@@ -1,5 +1,6 @@
 import logging
 import os
+from collections.abc import Callable
 
 from ai_tool_setup import register_ai_tools
 from context_model_setup import register_model_factories
@@ -27,7 +28,8 @@ class UIBackend:
             home_config_path: The file holding the last and recently opened
                 mindspaces, shared with the Qt desktop.
         """
-        self._settings_store = UserSettingsStore(on_settings_changed=lambda: None)
+        self._settings_listener: Callable[[], None] = lambda: None
+        self._settings_store = UserSettingsStore(on_settings_changed=self._on_settings_changed)
         self._session = MindspaceSession(
             home_config_path=home_config_path,
             on_settings_changed=lambda: None,
@@ -46,6 +48,48 @@ class UIBackend:
     def user_settings(self) -> UserSettings:
         """Return the user's settings."""
         return self._settings_store.settings()
+
+    def watch_settings(self, watch_file: Callable[[str, Callable[[str], None]], None], listener: Callable[[], None]) -> None:
+        """
+        Be told whenever the user's settings change, including when another instance changes them.
+
+        Args:
+            watch_file: The front-end's file watching function.
+            listener: Called after the settings change.
+        """
+        self._settings_listener = listener
+        self._settings_store.start_watching(watch_file)
+
+    def update_user_settings(self, **fields: object) -> None:
+        """
+        Change some of the user's settings, leaving the rest as they are, even if another instance changed them.
+
+        Raises:
+            UserError: If the settings cannot be saved.
+        """
+        self._settings_store.update_settings_fields(**fields)
+
+    def _on_settings_changed(self) -> None:
+        """Tell the listener the settings changed."""
+        self._settings_listener()
+
+    def recent_mindspaces(self) -> list[str]:
+        """Return the mindspaces opened recently, most recent first, leaving out the open one."""
+        return self._session.recent_mindspaces()
+
+    def is_mindspace(self, path: str) -> bool:
+        """Return True if a folder is a mindspace."""
+        return self._session.mindspace().check_mindspace(path)
+
+    def create_mindspace(self, path: str) -> None:
+        """
+        Make a folder a mindspace, as the Qt desktop does when it adopts a folder that is not one.
+
+        Raises:
+            MindspaceExistsError: The folder is already a mindspace.
+            MindspaceError: The mindspace could not be created.
+        """
+        self._session.mindspace().create_mindspace(path, [])
 
     def last_mindspace(self) -> str | None:
         """Return the path of the last mindspace opened by any frontend, or None."""
@@ -78,6 +122,19 @@ class UIBackend:
         if state:
             mindspace.contexts().restore_state(state)
 
+    def close_mindspace(self, current_by_column: dict[int, str]) -> None:
+        """
+        Save the open contexts, then close the mindspace, as the user does to switch to another.
+
+        Unlike shut_down, the mindspace is no longer recorded as the last one opened.
+
+        Args:
+            current_by_column: The tab the window last showed in each column.
+        """
+        if self._save_state(current_by_column):
+            self._session.change_poller().stop()
+            self._session.close_mindspace()
+
     def shut_down(self, current_by_column: dict[int, str]) -> None:
         """
         Save the open contexts, then close the mindspace, which releases their models.
@@ -88,9 +145,20 @@ class UIBackend:
         Args:
             current_by_column: The tab the window last showed in each column.
         """
+        if self._save_state(current_by_column):
+            self._session.change_poller().stop()
+            self._session.shut_down()
+
+    def _save_state(self, current_by_column: dict[int, str]) -> bool:
+        """
+        Save the open contexts, if a mindspace is open.
+
+        Returns:
+            True if a mindspace is open, whether or not its state could be saved.
+        """
         mindspace = self._session.mindspace()
         if not mindspace.has_mindspace():
-            return
+            return False
 
         contexts = mindspace.contexts()
         try:
@@ -99,5 +167,4 @@ class UIBackend:
         except MindspaceError as e:
             self._logger.error("Failed to save mindspace state: %s", str(e))
 
-        self._session.change_poller().stop()
-        self._session.shut_down()
+        return True

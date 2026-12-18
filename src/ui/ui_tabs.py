@@ -5,6 +5,8 @@ from typing import Any
 
 from context.context_info import ContextInfo
 from context.context_registry import ContextEvent, ContextRegistry
+from conversation_context.conversation_context import ConversationContext
+from editor_context.editor_context import EditorContext
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_log_level import MindspaceLogLevel
 from preview_context.preview_content import IMAGE_EXTENSIONS
@@ -87,26 +89,111 @@ class UITabs:
             raise ValueError(f"{path} cannot be opened in an {context_type}")
 
         existing = self._registry.get_by_path_and_type(absolute, context_type)
-        if existing is not None:
-            if not ephemeral:
-                self._registry.make_permanent(existing.context_id)
-
-            self._registry.focus(existing.context_id)
-            return existing.context_id
-
-        context_id = self._open(
-            context_type, path=absolute, title=os.path.basename(os.path.normpath(absolute)), is_ephemeral=ephemeral
-        )
-        if context_type == "preview":
+        context_id = self._open_or_focus(context_type, absolute, os.path.basename(os.path.normpath(absolute)), ephemeral)
+        if context_type == "preview" and existing is None:
             self._mindspace.add_interaction(
                 MindspaceLogLevel.INFO, f"User opened preview: '{absolute}'\ntab ID: {context_id}"
             )
 
         return context_id
 
-    def new_conversation(self) -> str:
+    def open_conversation(self, path: str, ephemeral: bool) -> str:
+        """
+        Open a conversation from the Conversations panel, or bring forward the tab that already shows it.
+
+        Args:
+            path: The conversation file, relative to the conversations folder, with "/" between names.
+            ephemeral: Whether the tab closes when another opens in its column.
+
+        Returns:
+            The context showing the conversation.
+
+        Raises:
+            ValueError: If the path is not a conversation in the conversations folder.
+        """
+        root = os.path.realpath(self._mindspace.conversations_dir())
+        absolute = os.path.realpath(os.path.join(root, *path.split("/")))
+        if (
+            os.path.commonpath([absolute, root]) != root
+            or not absolute.endswith(".conv")
+            or not os.path.isfile(absolute)
+        ):
+            raise ValueError(f"There is no conversation at {path}")
+
+        return self._open_or_focus("conversation", absolute, os.path.basename(absolute), ephemeral)
+
+    def open_diff(self, path: str, ephemeral: bool, journal_sequence: int | None = None) -> str:
+        """
+        Open a diff of a file, or bring forward the tab that already shows it.
+
+        Without a journal sequence the diff is of the file's uncommitted changes,
+        and the file need not exist, since a deleted file has a diff too.  With
+        one, it is of the file now against what that journal entry recorded.
+
+        Args:
+            path: The file, relative to the mindspace or absolute.
+            ephemeral: Whether the tab closes when another opens in its column.
+            journal_sequence: The journal entry to compare against, or None.
+
+        Returns:
+            The context showing the diff.
+
+        Raises:
+            MindspaceError: If the path is outside the mindspace or inside .humbug.
+        """
+        absolute, _relative = self._mindspace.resolve_tool_path(os.path.join(self._mindspace.mindspace_path(), path))
+        title = os.path.basename(absolute)
+        if journal_sequence is not None:
+            context_id = self._open(
+                "diff", path=absolute, title=title, is_ephemeral=ephemeral,
+                parameters={"journal_sequence": journal_sequence},
+            )
+
+        else:
+            context_id = self._open_or_focus("diff", absolute, title, ephemeral)
+
+        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User opened diff: '{absolute}'\ntab ID: {context_id}")
+        return context_id
+
+    def open_text_version(self, path: str, text: str, ephemeral: bool) -> str:
+        """
+        Open text a file once held, such as a version the change journal recorded, in a read-only editor.
+
+        A read-only editor already showing the same text of the same file is brought forward instead.
+
+        Args:
+            path: The file, relative to the mindspace.
+            text: The text to show.
+            ephemeral: Whether the tab closes when another opens in its column.
+
+        Returns:
+            The context showing the text.
+
+        Raises:
+            MindspaceError: If the path is outside the mindspace or inside .humbug.
+        """
+        absolute, _relative = self._mindspace.resolve_tool_path(os.path.join(self._mindspace.mindspace_path(), path))
+        for info in self._registry.list_all():
+            editor = self._registry.get_model(info.context_id, EditorContext)
+            if (
+                info.read_only and info.path == absolute and editor is not None
+                and editor.document().to_plain_text() == text
+            ):
+                self._registry.focus(info.context_id)
+                return info.context_id
+
+        return self._open(
+            "editor", path=absolute, title=os.path.basename(absolute), is_ephemeral=ephemeral,
+            read_only=True, parameters={"content": text},
+        )
+
+    def new_conversation(self, folder: str | None = None) -> str:
         """
         Start a conversation with the mindspace's default settings, in a new tab.
+
+        Args:
+            folder: The absolute folder, within the conversations folder, to start it
+                in, or None for the conversations folder itself.
 
         Returns:
             The new conversation's context.
@@ -115,9 +202,13 @@ class UITabs:
             MindspaceError: If the conversations folder cannot be created.
         """
         self._mindspace.ensure_mindspace_dir(self._mindspace.conversations_rel_path())
-        title, path = self._mindspace.new_conversation_path()
+        relative_folder = None if folder is None else os.path.relpath(folder, self._mindspace.mindspace_path())
+        title, path = self._mindspace.new_conversation_path(relative_folder)
         context_id = self._open("conversation", path=path, title=title)
-        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User created new conversation\ntab ID: {context_id}")
+        where = "" if folder is None else f" in folder '{folder}'"
+        self._mindspace.add_interaction(
+            MindspaceLogLevel.INFO, f"User created new conversation{where}\ntab ID: {context_id}"
+        )
         return context_id
 
     def new_terminal(self) -> str:
@@ -128,6 +219,46 @@ class UITabs:
             The new terminal's context.
         """
         return self._open("terminal", title="Terminal")
+
+    def blocking_titles(self) -> list[str]:
+        """
+        Return the titles of the tabs that closing every tab would lose work in.
+
+        These are editors with unsaved changes and conversations that are responding.
+        """
+        titles = []
+        for info in self._registry.list_all():
+            editor = self._registry.get_model(info.context_id, EditorContext)
+            conversation = self._registry.get_model(info.context_id, ConversationContext)
+            if (editor is not None and info.is_modified) or (conversation is not None and conversation.is_busy()):
+                titles.append(info.title)
+
+        return titles
+
+    def follow_rename(self, old_path: str, new_path: str) -> None:
+        """Give the tabs showing a renamed file, or anything in a renamed folder, its new path and title."""
+        prefix = old_path + os.sep
+        for info in self._registry.list_all():
+            if info.path == old_path:
+                self._registry.update(info.context_id, path=new_path, title=os.path.basename(new_path))
+
+            elif info.path.startswith(prefix):
+                self._registry.update(info.context_id, path=os.path.join(new_path, info.path[len(prefix):]))
+
+    def close_for_path(self, path: str) -> None:
+        """Close the tabs showing a file that is being deleted, stopping a conversation that is responding."""
+        for info in self._registry.list_all():
+            if info.path != path:
+                continue
+
+            conversation = self._registry.get_model(info.context_id, ConversationContext)
+            if conversation is not None and conversation.is_busy():
+                conversation.cancel()
+
+            self._registry.close(info.context_id)
+            self._mindspace.add_interaction(
+                MindspaceLogLevel.INFO, f"Deleted '{path}' - closed {info.context_type} tab\ntab ID: {info.context_id}"
+            )
 
     def focus(self, context_id: str) -> None:
         """Make a tab the one the user is working in."""
@@ -152,6 +283,18 @@ class UITabs:
         self._registry.move(context_id, column)
         self._registry.make_permanent(context_id)
         self._registry.focus(context_id)
+
+    def _open_or_focus(self, context_type: str, path: str, title: str, ephemeral: bool) -> str:
+        """Bring forward the tab of a type showing a path, kept if asked to be, or open one."""
+        existing = self._registry.get_by_path_and_type(path, context_type)
+        if existing is None:
+            return self._open(context_type, path=path, title=title, is_ephemeral=ephemeral)
+
+        if not ephemeral:
+            self._registry.make_permanent(existing.context_id)
+
+        self._registry.focus(existing.context_id)
+        return existing.context_id
 
     def _open(self, context_type: str, **kwargs: Any) -> str:
         """Open a tab the user asked for, in the column of the focused tab, and focus it."""
