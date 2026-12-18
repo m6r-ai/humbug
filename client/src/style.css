@@ -8,6 +8,30 @@
   --accent: #4f8cff;
   --diff-added: rgba(46, 160, 67, 0.25);
   --diff-removed: rgba(248, 81, 73, 0.25);
+  --terminal-background: #1e1f22;
+  --terminal-text: #e3e5e8;
+  --syntax-0: #ff0000;
+  --syntax-1: #80e0d0;
+  --syntax-2: #f0f0f0;
+  --syntax-3: #68c068;
+  --syntax-4: #ffa0eb;
+  --syntax-5: #808080;
+  --syntax-6: #90e0e8;
+  --syntax-7: #e0e080;
+  --syntax-8: #b090f0;
+  --syntax-9: #90e0e8;
+  --syntax-10: #d070d0;
+  --syntax-11: #80a0f0;
+  --syntax-12: #f08080;
+  --syntax-13: #ffc0eb;
+  --syntax-14: #f0e060;
+  --syntax-15: #70e0e8;
+  --syntax-16: #88d048;
+  --syntax-17: #c0c0c0;
+  --syntax-18: #80b080;
+  --syntax-19: #c87050;
+  --syntax-20: #c05040;
+  --syntax-21: #30c090;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
 }
@@ -22,6 +46,30 @@
     --accent: #2f6fe4;
     --diff-added: rgba(46, 160, 67, 0.18);
     --diff-removed: rgba(248, 81, 73, 0.18);
+    --terminal-background: #ffffff;
+    --terminal-text: #1f2328;
+    --syntax-0: #ff0000;
+    --syntax-1: #007070;
+    --syntax-2: #202020;
+    --syntax-3: #40a040;
+    --syntax-4: #c000a0;
+    --syntax-5: #606060;
+    --syntax-6: #0080a0;
+    --syntax-7: #a0a000;
+    --syntax-8: #5040c0;
+    --syntax-9: #0080a0;
+    --syntax-10: #a000a0;
+    --syntax-11: #0040c0;
+    --syntax-12: #c03030;
+    --syntax-13: #c080a0;
+    --syntax-14: #a09040;
+    --syntax-15: #2090a0;
+    --syntax-16: #508020;
+    --syntax-17: #404040;
+    --syntax-18: #609060;
+    --syntax-19: #a04020;
+    --syntax-20: #b03828;
+    --syntax-21: #24906c;
   }
 }
 
@@ -226,10 +274,6 @@ body {
   text-decoration: underline;
 }
 
-.markdown a.external {
-  cursor: default;
-}
-
 .markdown code,
 .preview-file,
 .markdown pre {
@@ -364,15 +408,72 @@ body {
   margin-bottom: 0;
 }
 
-.conversation-footer {
+.conversation-footer,
+.conversation-settings,
+.conversation-model {
   max-width: 960px;
   width: 100%;
   margin: 0 auto;
   padding: 0 16px;
 }
 
+.conversation-model {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.settings-heading {
+  font-weight: 600;
+}
+
+.settings-field {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-field select,
+.settings-field input {
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+}
+
+.settings-limits,
+.settings-all {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .conversation-working,
-.conversation-wait {
+.conversation-wait,
+.conversation-retry {
   padding: 6px 0;
   color: var(--text-muted);
 }
@@ -465,4 +566,254 @@ body {
   border-color: var(--accent);
   background: var(--accent);
   color: #fff;
+}
+
+.editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.editor-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor-gutter,
+.editor-text {
+  margin: 0;
+  padding: 8px 0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.editor-gutter {
+  overflow: hidden;
+  min-width: 48px;
+  padding-right: 10px;
+  padding-left: 8px;
+  border-right: 1px solid var(--border);
+  color: var(--text-muted);
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+
+.editor-code {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  background: var(--background);
+}
+
+/*
+ * The coloured text is drawn under the textarea, whose own text is transparent, so the
+ * browser still does all the editing, selecting and caret drawing.  Both must lay text
+ * out identically: same font, size, line height, tab size and padding.
+ */
+.editor-text,
+.editor-colours {
+  padding-left: 10px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 18px;
+  tab-size: 4;
+}
+
+.editor-text {
+  position: relative;
+  flex: 1;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+}
+
+.editor-code.coloured .editor-text {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.editor-code.coloured .editor-text::selection {
+  background: var(--selection, rgba(100, 150, 255, 0.35));
+  color: transparent;
+}
+
+.editor-colours {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre;
+}
+
+.editor-colours > div {
+  position: absolute;
+  left: 10px;
+  min-height: 18px;
+}
+
+.syntax-0 {
+  color: var(--syntax-0);
+}
+
+.syntax-1 {
+  color: var(--syntax-1);
+}
+
+.syntax-2 {
+  color: var(--syntax-2);
+}
+
+.syntax-3 {
+  color: var(--syntax-3);
+}
+
+.syntax-4 {
+  color: var(--syntax-4);
+}
+
+.syntax-5 {
+  color: var(--syntax-5);
+}
+
+.syntax-6 {
+  color: var(--syntax-6);
+}
+
+.syntax-7 {
+  color: var(--syntax-7);
+}
+
+.syntax-8 {
+  color: var(--syntax-8);
+}
+
+.syntax-9 {
+  color: var(--syntax-9);
+}
+
+.syntax-10 {
+  color: var(--syntax-10);
+}
+
+.syntax-11 {
+  color: var(--syntax-11);
+}
+
+.syntax-12 {
+  color: var(--syntax-12);
+}
+
+.syntax-13 {
+  color: var(--syntax-13);
+}
+
+.syntax-14 {
+  color: var(--syntax-14);
+}
+
+.syntax-15 {
+  color: var(--syntax-15);
+}
+
+.syntax-16 {
+  color: var(--syntax-16);
+}
+
+.syntax-17 {
+  color: var(--syntax-17);
+}
+
+.syntax-18 {
+  color: var(--syntax-18);
+}
+
+.syntax-19 {
+  color: var(--syntax-19);
+}
+
+.syntax-20 {
+  color: var(--syntax-20);
+}
+
+.syntax-21 {
+  color: var(--syntax-21);
+}
+
+.editor-status {
+  padding: 3px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.terminal {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: var(--terminal-background);
+  color: var(--terminal-text);
+}
+
+.terminal-scroller {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 6px;
+}
+
+.terminal-line {
+  height: 17px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 17px;
+  white-space: pre;
+}
+
+.terminal-line.reverse {
+  background: var(--terminal-text);
+  color: var(--terminal-background);
+}
+
+.terminal-line .bold {
+  font-weight: 700;
+}
+
+.terminal-line .italic {
+  font-style: italic;
+}
+
+.terminal-line .underline {
+  text-decoration: underline;
+}
+
+.terminal-line .strike {
+  text-decoration: line-through;
+}
+
+.terminal-line .dim {
+  opacity: 0.6;
+}
+
+.terminal-line .terminal-cursor {
+  outline: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--terminal-background);
+}
+
+.terminal-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
 }

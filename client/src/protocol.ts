@@ -156,6 +156,48 @@ export interface ConversationState {
   busy: boolean;
   approval: ToolApproval | null;
   wait: number | null;
+  /** Whether the turn failed and can be tried again. */
+  can_retry: boolean;
+  /** The name of the model the conversation uses. */
+  model: string;
+}
+
+/**
+ * A conversation's settings, as the window sends them back when the user changes them.
+ */
+export interface ConversationSettings {
+  model: string;
+  provider: string;
+  temperature: number;
+  reasoning: string;
+  reasoning_effort: string | null;
+}
+
+/**
+ * A model the user can choose for a conversation, and what it supports.
+ */
+export interface ModelChoice {
+  model: string;
+  provider: string;
+  name: string;
+  /** The reasoning it offers, in order: NO_REASONING, HIDDEN_REASONING, VISIBLE_REASONING. */
+  reasoning: string[];
+  /** Its reasoning effort levels, lowest first, or none. */
+  efforts: string[];
+  /** The efforts at which it takes a temperature; null stands for a model with no effort levels. */
+  temperature: (string | null)[];
+  context_window: number;
+  max_output_tokens: number;
+}
+
+/**
+ * A conversation's settings and the models that can be chosen, sent when the user opens its settings.
+ */
+export interface ConversationSettingsMessage {
+  type: "conversation_settings";
+  context_id: string;
+  settings: ConversationSettings;
+  models: ModelChoice[];
 }
 
 /**
@@ -193,12 +235,100 @@ export interface ConversationScrollMessage {
   message_id: string;
 }
 
+/**
+ * An editor's text, sent when the window starts showing it.
+ */
+export interface EditorMessage {
+  type: "editor";
+  context_id: string;
+  text: string;
+  version: number;
+  read_only: boolean;
+  language: string;
+  indent: string;
+  line: number | null;
+  column: number | null;
+}
+
+/**
+ * An editor's text, changed on the server, as a new version.
+ */
+export interface EditorTextMessage {
+  type: "editor_text";
+  context_id: string;
+  text: string;
+  version: number;
+}
+
+/**
+ * A request to move an editor's cursor and bring it into view.
+ */
+export interface EditorGotoMessage {
+  type: "editor_goto";
+  context_id: string;
+  line: number;
+  column: number;
+}
+
+/**
+ * A run of characters in one colour: how many characters, and the style they are drawn in.
+ */
+export type CodeSpan = [number, number];
+
+/**
+ * The colours of the lines of an editor that changed.
+ *
+ * The window drops removed lines of the colours it holds, starting at start,
+ * and puts lines in their place: one list of runs per line.  A reset first
+ * drops every colour the window holds.
+ */
+export interface EditorHighlightMessage {
+  type: "editor_highlight";
+  context_id: string;
+  reset: boolean;
+  start: number;
+  removed: number;
+  lines: CodeSpan[][];
+}
+
+/**
+ * A run of terminal characters that look the same: text, attribute bits, and
+ * foreground and background colours as RGB numbers, or null for the default.
+ */
+export type TerminalSpan = [string, number, number | null, number | null];
+
+/**
+ * A frame of a terminal: the lines that have changed, and where the cursor is.
+ *
+ * Unless reset, the window first drops trim lines from the front of what it
+ * holds, then makes its lines total long, then replaces the lines given.
+ */
+export interface TerminalMessage {
+  type: "terminal";
+  context_id: string;
+  reset: boolean;
+  trim: number;
+  total: number;
+  rows: number;
+  cols: number;
+  cursor: [number, number, boolean];
+  reverse: boolean;
+  title: string;
+  lines: [number, TerminalSpan[]][];
+}
+
 export type ServerMessage =
   | LayoutMessage
+  | TerminalMessage
+  | EditorMessage
+  | EditorTextMessage
+  | EditorGotoMessage
+  | EditorHighlightMessage
   | ConversationMessage
   | ConversationUpdateMessage
   | ConversationStateMessage
   | ConversationScrollMessage
+  | ConversationSettingsMessage
   | ErrorMessage
   | DiffMessage
   | DiffScrollMessage
@@ -391,16 +521,18 @@ function isToolApproval(value: unknown): value is ToolApproval {
 }
 
 function parseState(value: Record<string, unknown>): ConversationState | null {
-  const { busy, approval, wait } = value;
+  const { busy, approval, wait, can_retry, model } = value;
   if (
     typeof busy !== "boolean" ||
+    typeof can_retry !== "boolean" ||
+    typeof model !== "string" ||
     !(approval === null || isToolApproval(approval)) ||
     !(wait === null || (typeof wait === "number" && Number.isFinite(wait) && wait >= 0))
   ) {
     return null;
   }
 
-  return { busy, approval, wait };
+  return { busy, approval, wait, can_retry, model };
 }
 
 function parseConversation(value: Record<string, unknown>): ConversationMessage | null {
@@ -432,6 +564,59 @@ function parseConversationState(value: Record<string, unknown>): ConversationSta
   return { type: "conversation_state", context_id, ...state };
 }
 
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isModelChoice(value: unknown): value is ModelChoice {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const { model, provider, name, reasoning, efforts, temperature, context_window, max_output_tokens } = value;
+  return (
+    typeof model === "string" &&
+    typeof provider === "string" &&
+    typeof name === "string" &&
+    isStringList(reasoning) &&
+    reasoning.length > 0 &&
+    isStringList(efforts) &&
+    Array.isArray(temperature) &&
+    temperature.every((effort) => effort === null || typeof effort === "string") &&
+    isVersion(context_window) &&
+    isVersion(max_output_tokens)
+  );
+}
+
+function isConversationSettings(value: unknown): value is ConversationSettings {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const { model, provider, temperature, reasoning, reasoning_effort } = value;
+  return (
+    typeof model === "string" &&
+    typeof provider === "string" &&
+    typeof temperature === "number" &&
+    typeof reasoning === "string" &&
+    (reasoning_effort === null || typeof reasoning_effort === "string")
+  );
+}
+
+function parseConversationSettings(value: Record<string, unknown>): ConversationSettingsMessage | null {
+  const { context_id, settings, models } = value;
+  if (
+    typeof context_id !== "string" ||
+    !isConversationSettings(settings) ||
+    !Array.isArray(models) ||
+    !models.every(isModelChoice)
+  ) {
+    return null;
+  }
+
+  return { type: "conversation_settings", context_id, settings, models };
+}
+
 function parseConversationScroll(value: Record<string, unknown>): ConversationScrollMessage | null {
   const { context_id, message_id } = value;
   if (typeof context_id !== "string" || typeof message_id !== "string") {
@@ -439,6 +624,144 @@ function parseConversationScroll(value: Record<string, unknown>): ConversationSc
   }
 
   return { type: "conversation_scroll", context_id, message_id };
+}
+
+/**
+ * The highest style a run of code can be drawn in; style.css has a colour for each up to it.
+ */
+const MAX_SYNTAX_STYLE = 21;
+
+function isVersion(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0;
+}
+
+function isPosition(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 1;
+}
+
+function parseEditor(value: Record<string, unknown>): EditorMessage | null {
+  const { context_id, text, version, read_only, language, indent, line, column } = value;
+  if (
+    typeof context_id !== "string" ||
+    typeof text !== "string" ||
+    !isVersion(version) ||
+    typeof read_only !== "boolean" ||
+    typeof language !== "string" ||
+    typeof indent !== "string" ||
+    !(line === null || isPosition(line)) ||
+    !(column === null || isPosition(column))
+  ) {
+    return null;
+  }
+
+  return { type: "editor", context_id, text, version, read_only, language, indent, line, column };
+}
+
+function parseEditorText(value: Record<string, unknown>): EditorTextMessage | null {
+  const { context_id, text, version } = value;
+  if (typeof context_id !== "string" || typeof text !== "string" || !isVersion(version)) {
+    return null;
+  }
+
+  return { type: "editor_text", context_id, text, version };
+}
+
+function isCodeSpan(value: unknown): value is CodeSpan {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    isPosition(value[0]) &&
+    Number.isInteger(value[1]) &&
+    value[1] >= 0 &&
+    value[1] <= MAX_SYNTAX_STYLE
+  );
+}
+
+function parseEditorHighlight(value: Record<string, unknown>): EditorHighlightMessage | null {
+  const { context_id, reset, start, removed, lines } = value;
+  if (
+    typeof context_id !== "string" ||
+    typeof reset !== "boolean" ||
+    !isVersion(start) ||
+    !isVersion(removed) ||
+    !Array.isArray(lines) ||
+    !lines.every((line) => Array.isArray(line) && line.every(isCodeSpan))
+  ) {
+    return null;
+  }
+
+  return { type: "editor_highlight", context_id, reset, start, removed, lines };
+}
+
+function parseEditorGoto(value: Record<string, unknown>): EditorGotoMessage | null {
+  const { context_id, line, column } = value;
+  if (typeof context_id !== "string" || !isPosition(line) || !isPosition(column)) {
+    return null;
+  }
+
+  return { type: "editor_goto", context_id, line, column };
+}
+
+function isColour(value: unknown): value is number | null {
+  return value === null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 0xffffff);
+}
+
+function isTerminalSpan(value: unknown): value is TerminalSpan {
+  return (
+    Array.isArray(value) &&
+    value.length === 4 &&
+    typeof value[0] === "string" &&
+    Number.isInteger(value[1]) &&
+    isColour(value[2]) &&
+    isColour(value[3])
+  );
+}
+
+function isTerminalLine(value: unknown): value is [number, TerminalSpan[]] {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    isVersion(value[0]) &&
+    Array.isArray(value[1]) &&
+    value[1].every(isTerminalSpan)
+  );
+}
+
+function parseTerminal(value: Record<string, unknown>): TerminalMessage | null {
+  const { context_id, reset, trim, total, rows, cols, cursor, reverse, title, lines } = value;
+  if (
+    typeof context_id !== "string" ||
+    typeof reset !== "boolean" ||
+    !isVersion(trim) ||
+    !isVersion(total) ||
+    !isPosition(rows) ||
+    !isPosition(cols) ||
+    !Array.isArray(cursor) ||
+    cursor.length !== 3 ||
+    !isVersion(cursor[0]) ||
+    !isVersion(cursor[1]) ||
+    typeof cursor[2] !== "boolean" ||
+    typeof reverse !== "boolean" ||
+    typeof title !== "string" ||
+    !Array.isArray(lines) ||
+    !lines.every((line) => isTerminalLine(line) && line[0] < total)
+  ) {
+    return null;
+  }
+
+  return {
+    type: "terminal",
+    context_id,
+    reset,
+    trim,
+    total,
+    rows,
+    cols,
+    cursor: [cursor[0], cursor[1], cursor[2]],
+    reverse,
+    title,
+    lines,
+  };
 }
 
 /**
@@ -472,6 +795,26 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return parsePreview(value);
   }
 
+  if (value.type === "terminal") {
+    return parseTerminal(value);
+  }
+
+  if (value.type === "editor") {
+    return parseEditor(value);
+  }
+
+  if (value.type === "editor_text") {
+    return parseEditorText(value);
+  }
+
+  if (value.type === "editor_highlight") {
+    return parseEditorHighlight(value);
+  }
+
+  if (value.type === "editor_goto") {
+    return parseEditorGoto(value);
+  }
+
   if (value.type === "conversation") {
     return parseConversation(value);
   }
@@ -482,6 +825,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
 
   if (value.type === "conversation_state") {
     return parseConversationState(value);
+  }
+
+  if (value.type === "conversation_settings") {
+    return parseConversationSettings(value);
   }
 
   if (value.type === "conversation_scroll") {

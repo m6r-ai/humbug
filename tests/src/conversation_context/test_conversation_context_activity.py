@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from ai import AIConversationEvent, AIMessage, AIMessageSource
+from ai import AIConversationEvent, AIConversationHistory, AIMessage, AIMessageSource
 from ai_tool import AIToolApprovalKind, AIToolCall, AIToolResult
 from conversation_context.conversation_context import (
     LOG_PREVIEW_CHARS, ConversationContext, PendingToolApproval, sanitize_prompt
@@ -22,6 +22,14 @@ class _FakeTranscript:
         self.callbacks: dict[AIConversationEvent, list[Callable]] = {}
         self.calls: list[tuple[Any, ...]] = []
         self.inner = object()
+        self.history = AIConversationHistory()
+
+    def get_conversation_history(self) -> AIConversationHistory:
+        return self.history
+
+    async def retry_last_request(self) -> list[str]:
+        self.calls.append(("retry",))
+        return [self.history.get_messages()[-1].id]
 
     def register_callback(self, event: AIConversationEvent, callback: Callable) -> None:
         self.callbacks.setdefault(event, []).append(callback)
@@ -313,3 +321,44 @@ class TestBusy:
         shown.transcript.emit(AIConversationEvent.AI_CONNECTED, None)
         shown.context.cancel()
         assert shown.context.is_busy() is False
+
+
+class TestRetry:
+    """Trying a failed turn again."""
+
+    def _fail(self, shown: _Shown) -> None:
+        shown.transcript.history.add_message(AIMessage.create(AIMessageSource.USER, "Hello"))
+        shown.transcript.history.add_message(AIMessage.create(AIMessageSource.SYSTEM, "Failed", error={"code": "x"}))
+
+    def test_a_turn_that_ended_in_an_error_can_be_retried(self, shown):
+        """A conversation whose last message is an error, with nothing in progress, can be retried."""
+        self._fail(shown)
+
+        assert shown.context.can_retry() is True
+
+    def test_a_turn_that_did_not_fail_cannot_be_retried(self, shown):
+        """A conversation that is empty, ended normally, or is busy cannot be retried."""
+        assert shown.context.can_retry() is False
+
+        shown.transcript.history.add_message(AIMessage.create(AIMessageSource.SYSTEM, "Just a note"))
+        assert shown.context.can_retry() is False
+
+        self._fail(shown)
+        shown.transcript.emit(AIConversationEvent.AI_CONNECTED, None)
+        assert shown.context.can_retry() is False
+
+    def test_retrying_asks_the_conversation_to_retry_and_records_it(self, shown):
+        """A retry is recorded, starts a turn, and reports the messages removed."""
+        self._fail(shown)
+        error_id = shown.transcript.history.get_messages()[-1].id
+
+        assert asyncio.run(shown.context.retry()) == [error_id]
+        assert shown.transcript.calls == [("retry",)]
+        assert shown.texts() == ["Human retried the failed request"]
+        assert shown.context.is_busy() is True
+
+    def test_retrying_when_nothing_failed_does_nothing(self, shown):
+        """A retry with nothing to retry asks nothing of the conversation and records nothing."""
+        assert asyncio.run(shown.context.retry()) == []
+        assert not shown.transcript.calls
+        assert not shown.entries

@@ -235,10 +235,10 @@ session.  `ConversationContextView` is what a frontend implements to be attached
 conversation's view.
 
 `ConversationContext` is also what every frontend acts through when the user sends a prompt,
-answers a tool approval, interrupts a tool's wait or cancels a turn, and it records the
+answers a tool approval, interrupts a tool's wait, retries a failed turn or cancels a turn, and it records the
 conversation's activity in the interaction log (prompts, responses, tool approvals, failures)
 for as long as the context is open, whether or not a view shows it.  A frontend must not call
-the transcript's `submit_message`, `approve_pending_tool_calls` and the like directly, or
+the transcript's `submit_message`, `approve_pending_tool_calls`, `retry_last_request` and the like directly, or
 those actions would go unrecorded.  The log is written through a function the factory is given
 (`context_model_setup.conversation_interaction_log`), because `mindspace` depends on this
 module.  `is_displayable` is the one rule for which messages a conversation view shows.
@@ -539,7 +539,8 @@ preview: it opens, or focuses, a preview of the path the link names, and leaves 
 external link to the frontend.
 
 ### `src/syntax/`
-Language-specific syntax highlighting system.
+Language-specific syntax highlighting system.  `TOKEN_STYLES` is the one table of which style
+each kind of token is coloured in; each front-end turns a style number into its theme's colour.
 
 **Language subdirectories:**
 - `bash/`, `batch/`, `c/`, `cpp/`, `csharp/`, `css/`, `diff/`, `go/`, `html/`, `java/`
@@ -562,7 +563,8 @@ process and emulator state and runs the loop that reads the process's output int
 state, so a terminal runs whether or not a view shows it, and a column move only moves the
 view.  `create_terminal_context` is the terminal type's model factory; the process is
 terminated when the context closes.  `TerminalContextView` is what a frontend implements
-to be told about new output.
+to be told about new output.  Input is written to the process in the order `write_input`
+was given it, by one task at a time, so keys that arrive together never overtake each other.
 
 ### `src/ui/`
 The backend server for the second frontend (ADR-0027), run with `python -m ui [mindspace]`.
@@ -582,9 +584,26 @@ by sending the window messages, and sends what the window needs to draw the cont
 far diffs (`remote_diff_view.py`), previews (`remote_preview_view.py`), each resent when
 a file it was built from changes, and conversations (`remote_conversation_view.py`), sent
 whole when shown and then message by message as they are added, streamed or completed,
-with the turn's state (in progress, a tool call awaiting approval, a tool's wait).  The
-window acts on a conversation with a `conversation_action` message, which the server
-carries out through the `ConversationContext`.  Markdown is parsed on the server with Humbug's own
+with the turn's state (in progress, a tool call awaiting approval, a tool's wait, whether a
+failed turn can be retried, the model in use).  The window acts on a conversation with a
+`conversation_action` message, which the server carries out through the `ConversationContext`;
+after a retry the whole conversation is sent again, without the failed attempt.  A
+conversation's settings are offered as `conversation_settings.py` works them out: the models
+whose backend is configured, each with what it supports, so the window decides nothing about
+models; settings the window sends back are refused unless they are among those offered.  Editors (`remote_editor_view.py`) keep the
+model's document as the text: the window sends each edit as a range and its replacement,
+counted in characters, against a version number; a change that starts on the server (an
+AI's diff, the file changing on disk) is sent as the whole text with a new version, and an
+edit made to an older version is dropped.  Saving goes through `EditorContext.write_to_file`,
+so the change journal records it.  An editor's text is coloured on the server with Humbug's
+own parsers (`code_highlighter.py`), which colour again after a change only from the first
+changed line until a line starts from the parser state it started from before; the window
+is sent the changed lines' colours as a splice (`editor_highlight`).  Terminals (`remote_terminal_view.py`) keep the emulator on
+the server and send the window the lines that changed, at most once a frame, as runs of
+characters that look the same; a line in the history never changes, so it is sent once, and
+a history trimmed from the front is sent as a count of lines to drop.  The window sends keys
+as the browser names them, and `terminal_keys.py` turns them into the bytes the Qt terminal
+sends, following the program's cursor-key mode.  Markdown is parsed on the server with Humbug's own
 parser and sent as a tree of nodes (`markdown_tree.py`), so the window adds no Markdown
 library and draws the same structure the Qt desktop does.  `UIFileWatcher` gives the
 shared `FileChangeTracker` a clock on the event loop.
@@ -593,6 +612,11 @@ The server also answers `GET /image?token=…&path=…` with an image file for a
 serves only files with an image extension, and resolves the path with
 `Mindspace.resolve_tool_path`, so nothing outside the mindspace or under `.humbug/` is ever
 served.  The window never fetches web images itself.
+
+A web link the user follows in a preview or a conversation is opened in the system's browser
+by the server, which is on the window's machine while it listens only on loopback.  Only
+`http` and `https` links are opened; any other scheme could start whatever program the system
+has registered for it.
 
 `python -m ui` opens the window app built from `client/` (`ui_window.py`), passing it the
 server's address in the `HUMBUG_UI_URL` environment variable rather than on its command line,
@@ -627,8 +651,9 @@ the page the server's address.
 - `npm test` runs the page's tests with Node's built-in test runner; `npm run build`
   type-checks and builds the page.
 - Message decoding (`src/protocol.ts`, which checks every message from the server before
-  it is used), layout, diff and address logic live in modules with no DOM access, so they
-  can be tested; `src/main.ts` and `src/preview.ts` draw.  The page builds its DOM with `textContent`,
+  it is used), layout, diff, address, editing, highlighting, settings-choice and terminal-frame
+  logic live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
+  `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`) draw.  The page builds its DOM with `textContent`,
   never from HTML strings.
 
 ## `tools/` Directory

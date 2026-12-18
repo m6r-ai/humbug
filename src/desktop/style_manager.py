@@ -18,7 +18,7 @@ from PySide6.QtGui import QPainter, QRegion
 from PySide6.QtWidgets import QMenu, QWidget
 from PySide6.QtSvg import QSvgRenderer
 
-from syntax import TokenType
+from syntax import TOKEN_STYLES, TokenType
 from user.color_theme import ColorTheme
 
 from desktop.color_role import ColorRole
@@ -114,87 +114,8 @@ class StyleManager(QObject):
         self._highlights_version += 1
         # Mapping from token type to colour
         colour_mapping = {
-            TokenType.ADDRESS: ColorRole.SYNTAX_01,
-            TokenType.ANNOTATION: ColorRole.SYNTAX_08,
-            TokenType.ARGUMENT: ColorRole.SYNTAX_11,
-            TokenType.ATTRIBUTE: ColorRole.SYNTAX_08,
-            TokenType.BACKTICK: ColorRole.SYNTAX_12,
-            TokenType.BOOLEAN: ColorRole.SYNTAX_16,
-            TokenType.BOLD: ColorRole.SYNTAX_21,
-            TokenType.BOLD_END: ColorRole.SYNTAX_07,
-            TokenType.BOLD_START: ColorRole.SYNTAX_07,
-            TokenType.BLOCKQUOTE: ColorRole.SYNTAX_13,
-            TokenType.CHARACTER: ColorRole.SYNTAX_20,
-            TokenType.CODE: ColorRole. SYNTAX_02,
-            TokenType.COMMAND: ColorRole.SYNTAX_07,
-            TokenType.COMMENT: ColorRole.SYNTAX_03,
-            TokenType.CSS_AT_RULE: ColorRole.SYNTAX_04,
-            TokenType.DIMENSION: ColorRole.SYNTAX_16,
-            TokenType.DOC_COMMENT: ColorRole.SYNTAX_03,
-            TokenType.DIFF_ADDED: ColorRole.SYNTAX_16,
-            TokenType.DIFF_CHANGED: ColorRole.SYNTAX_14,
-            TokenType.DIFF_HEADING: ColorRole.SYNTAX_07,
-            TokenType.DIFF_METADATA: ColorRole.SYNTAX_11,
-            TokenType.DIFF_REMOVED: ColorRole.SYNTAX_12,
-            TokenType.DOCTYPE: ColorRole.SYNTAX_05,
-            TokenType.DOT: ColorRole.SYNTAX_13,
-            TokenType.DIRECTIVE: ColorRole.SYNTAX_18,
-            TokenType.ELEMENT: ColorRole.SYNTAX_06,
-            TokenType.ERROR: ColorRole.SYNTAX_ERROR,
-            TokenType.FENCE: ColorRole.SYNTAX_14,
-            TokenType.FENCE_END: ColorRole.SYNTAX_14,
-            TokenType.FENCE_START: ColorRole.SYNTAX_14,
-            TokenType.FUNCTION_OR_METHOD: ColorRole.SYNTAX_07,
-            TokenType.GENERIC_END: ColorRole.SYNTAX_17,
-            TokenType.GENERIC_START: ColorRole.SYNTAX_17,
-            TokenType.GENERIC_TYPE: ColorRole.SYNTAX_21,
-            TokenType.HASH: ColorRole.SYNTAX_11,
-            TokenType.HEADING: ColorRole.SYNTAX_08,
-            TokenType.HEX: ColorRole.SYNTAX_16,
-            TokenType.HORIZONTAL_RULE: ColorRole.SYNTAX_21,
-            TokenType.HTML_ATTRIBUTE: ColorRole.SYNTAX_09,
-            TokenType.HTML_TAG: ColorRole.SYNTAX_10,
-            TokenType.IDENTIFIER: ColorRole.SYNTAX_11,
-            TokenType.IMAGE_ALT_END: ColorRole.SYNTAX_07,
-            TokenType.IMAGE_ALT_TEXT: ColorRole.SYNTAX_16,
-            TokenType.IMAGE_END: ColorRole.SYNTAX_07,
-            TokenType.IMAGE_START: ColorRole.SYNTAX_07,
-            TokenType.IMAGE_URL: ColorRole.SYNTAX_20,
-            TokenType.INLINE_CODE: ColorRole.SYNTAX_12,
-            TokenType.INLINE_CODE_END: ColorRole.SYNTAX_07,
-            TokenType.INLINE_CODE_START: ColorRole.SYNTAX_07,
-            TokenType.ITALIC: ColorRole.SYNTAX_09,
-            TokenType.ITALIC_END: ColorRole.SYNTAX_07,
-            TokenType.ITALIC_START: ColorRole.SYNTAX_07,
-            TokenType.JSON_KEY: ColorRole.SYNTAX_07,
-            TokenType.KEYWORD: ColorRole.SYNTAX_13,
-            TokenType.LANGUAGE: ColorRole.SYNTAX_14,
-            TokenType.LIFETIME: ColorRole.SYNTAX_17,
-            TokenType.LINK_END: ColorRole.SYNTAX_07,
-            TokenType.LINK_START: ColorRole.SYNTAX_07,
-            TokenType.LINK_TEXT: ColorRole.SYNTAX_16,
-            TokenType.LINK_TEXT_END: ColorRole.SYNTAX_07,
-            TokenType.LINK_URL: ColorRole.SYNTAX_20,
-            TokenType.LIST_MARKER: ColorRole.SYNTAX_15,
-            TokenType.LPAREN: ColorRole.SYNTAX_17,
-            TokenType.NUMBER: ColorRole.SYNTAX_16,
-            TokenType.OPERATOR: ColorRole.SYNTAX_17,
-            TokenType.OPTION: ColorRole.SYNTAX_10,
-            TokenType.OPTION_VALUE: ColorRole.SYNTAX_08,
-            TokenType.PREPROCESSOR: ColorRole.SYNTAX_05,
-            TokenType.QUOTE: ColorRole.SYNTAX_13,
-            TokenType.REGEXP: ColorRole.SYNTAX_19,
-            TokenType.RPAREN: ColorRole.SYNTAX_17,
-            TokenType.RUNE: ColorRole.SYNTAX_20,
-            TokenType.STRING: ColorRole.SYNTAX_20,
-            TokenType.TABLE: ColorRole.SYNTAX_03,
-            TokenType.TEXT: ColorRole.SYNTAX_17,
-            TokenType.STRIKETHROUGH: ColorRole.SYNTAX_10,
-            TokenType.STRIKETHROUGH_END: ColorRole.SYNTAX_07,
-            TokenType.STRIKETHROUGH_START: ColorRole.SYNTAX_07,
-            TokenType.TYPE: ColorRole.SYNTAX_21,
-            TokenType.VECTOR_START: ColorRole.SYNTAX_08,
-            TokenType.XML_DOC: ColorRole.SYNTAX_03
+            token_type: ColorRole[f"SYNTAX_{style:02d}"] if style else ColorRole.SYNTAX_ERROR
+            for token_type, style in TOKEN_STYLES.items()
         }
 
         for token_type, role in colour_mapping.items():

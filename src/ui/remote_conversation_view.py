@@ -101,6 +101,11 @@ class RemoteConversationView:
         for event, callback in self._callbacks:
             self._transcript.register_callback(event, callback)
 
+        self.send_conversation()
+
+    def send_conversation(self) -> None:
+        """Send the whole conversation, replacing what the window shows, as after messages are removed."""
+        self._changed.clear()
         source_path = self._transcript.path()
         messages = self._transcript.get_conversation_history().get_messages()
         self._last_state = self._state()
@@ -148,8 +153,9 @@ class RemoteConversationView:
         self._send({"type": "conversation_scroll", "context_id": self._context_id, "message_id": message.id})
         return {"success": True, "target_index": message_index, "actual_index": message_index, "message_id": message.id}
 
-    def update_conversation_settings(self, new_settings: AIConversationSettings) -> None:
-        """The window does not show settings yet, so there is nothing to redraw."""
+    def update_conversation_settings(self, _new_settings: AIConversationSettings) -> None:
+        """Send the model the conversation now uses."""
+        self._schedule(None)
 
     def _state(self) -> dict[str, Any]:
         """Return the turn's state as the window receives it."""
@@ -157,7 +163,14 @@ class RemoteConversationView:
             "busy": self._model.is_busy(),
             "approval": encode_approval(self._model.pending_tool_approval()),
             "wait": self._model.interruptible_wait(),
+            "can_retry": self._model.can_retry(),
+            "model": self._model_name(),
         }
+
+    def _model_name(self) -> str:
+        """Return the name of the model the conversation uses."""
+        settings = self._transcript.conversation_settings()
+        return AIConversationSettings.get_display_name(settings.model, settings.provider)
 
     def _schedule(self, delay: float | None) -> None:
         """Send what has changed soon: once the current event is handled, or after a delay."""

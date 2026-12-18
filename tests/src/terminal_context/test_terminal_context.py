@@ -150,6 +150,18 @@ class _FakeProcess(TerminalBase):
         self.written.append(data)
 
 
+class _SlowProcess(_FakeProcess):
+    """A fake process whose writes take long enough for later input to arrive meanwhile."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+
+    async def write_data(self, data: bytes) -> None:
+        for byte in data:
+            await asyncio.sleep(0.001 * (byte % 3))
+            self.written.append(bytes([byte]))
+
+
 class _RecordingView:
     """A terminal view that counts what it is told."""
 
@@ -268,6 +280,22 @@ class TestInput:
         process, activity = asyncio.run(run())
         assert process.written == [b"ls\r"]
         assert activity == ["activity"]
+
+    def test_input_reaches_the_process_in_the_order_it_was_given(self) -> None:
+        """Input given while an earlier write is still in progress follows it, in order."""
+        async def run() -> list[bytes]:
+            process = _SlowProcess()
+            context = _running_context(process, [])
+            context.start()
+            await _settle()
+            for key in b"echo hi\r":
+                context.write_input(bytes([key]))
+
+            await asyncio.sleep(0.05)
+            context.close()
+            return process.written
+
+        assert b"".join(asyncio.run(run())) == b"echo hi\r"
 
     def test_keystrokes_from_the_ai_are_reported_as_activity(self) -> None:
         """The AI's keystrokes are reported as activity, as the user's input is."""

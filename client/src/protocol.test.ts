@@ -193,14 +193,14 @@ describe("parseServerMessage for conversations", () => {
   };
 
   test("a conversation is decoded with its messages and state", () => {
-    const message = { type: "conversation", context_id: "c", messages: [entry], busy: true, approval, wait: 12.5 };
+    const message = { type: "conversation", context_id: "c", messages: [entry], busy: true, approval, wait: 12.5, can_retry: false, model: "M" };
     assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
   });
 
   test("a changed message, a change of state and a scroll are decoded", () => {
     for (const message of [
       { type: "conversation_message", context_id: "c", message: entry },
-      { type: "conversation_state", context_id: "c", busy: false, approval: null, wait: null },
+      { type: "conversation_state", context_id: "c", busy: false, approval: null, wait: null, can_retry: true, model: "M" },
       { type: "conversation_scroll", context_id: "c", message_id: "m1" },
     ]) {
       assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
@@ -212,11 +212,136 @@ describe("parseServerMessage for conversations", () => {
     ["a message without its shown flag", { type: "conversation_message", context_id: "c", message: { ...entry, shown: undefined } }],
     ["an approval without its tool", { type: "conversation_state", context_id: "c", busy: true, approval: { ...approval, tool: 1 }, wait: null }],
     ["a negative wait", { type: "conversation_state", context_id: "c", busy: true, approval: null, wait: -1 }],
-    ["a state without busy", { type: "conversation_state", context_id: "c", approval: null, wait: null }],
+    ["a state without busy", { type: "conversation_state", context_id: "c", approval: null, wait: null, can_retry: false }],
+    ["a state without retry", { type: "conversation_state", context_id: "c", busy: false, approval: null, wait: null }],
     ["a scroll without a message", { type: "conversation_scroll", context_id: "c" }],
   ] as const) {
     test(`${name} is not understood`, () => {
       assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for editors", () => {
+  test("an editor, a new version of its text and a move are decoded", () => {
+    for (const message of [
+      {
+        type: "editor",
+        context_id: "e",
+        text: "x = 1\n",
+        version: 0,
+        read_only: false,
+        language: "Python",
+        indent: "    ",
+        line: null,
+        column: null,
+      },
+      { type: "editor_text", context_id: "e", text: "y", version: 3 },
+      { type: "editor_goto", context_id: "e", line: 2, column: 1 },
+    ]) {
+      assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    }
+  });
+
+  for (const [name, message] of [
+    ["an editor without its indent", { type: "editor", context_id: "e", text: "", version: 0, read_only: false, language: "", line: null, column: null }],
+    ["a negative version", { type: "editor_text", context_id: "e", text: "", version: -1 }],
+    ["a move to line zero", { type: "editor_goto", context_id: "e", line: 0, column: 1 }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for terminals", () => {
+  const message = {
+    type: "terminal",
+    context_id: "t",
+    reset: false,
+    trim: 1,
+    total: 3,
+    rows: 2,
+    cols: 80,
+    cursor: [2, 4, true],
+    reverse: false,
+    title: "zsh",
+    lines: [[2, [["ls", 1, 0xff0000, null]]]],
+  };
+
+  test("a terminal frame is decoded", () => {
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  for (const [name, broken] of [
+    ["a line past the end", { ...message, lines: [[3, []]] }],
+    ["a colour out of range", { ...message, lines: [[0, [["x", 0, 0x1000000, null]]]] }],
+    ["a run without its colours", { ...message, lines: [[0, [["x", 0]]]] }],
+    ["a cursor without its visibility", { ...message, cursor: [0, 0] }],
+    ["zero columns", { ...message, cols: 0 }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(broken)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for editor colours", () => {
+  const message = {
+    type: "editor_highlight",
+    context_id: "e",
+    reset: false,
+    start: 2,
+    removed: 1,
+    lines: [[[3, 13], [2, 0]], []],
+  };
+
+  test("an editor's colours are decoded", () => {
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  for (const [name, broken] of [
+    ["a style past the last", { ...message, lines: [[[3, 22]]] }],
+    ["an empty run", { ...message, lines: [[[0, 1]]] }],
+    ["a negative start", { ...message, start: -1 }],
+    ["a missing reset", { ...message, reset: undefined }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(broken)), null);
+    });
+  }
+});
+
+
+describe("parseServerMessage for conversation settings", () => {
+  const choice = {
+    model: "m",
+    provider: "p",
+    name: "M",
+    reasoning: ["NO_REASONING"],
+    efforts: ["low"],
+    temperature: [null, "low"],
+    context_window: 1000,
+    max_output_tokens: 100,
+  };
+  const message = {
+    type: "conversation_settings",
+    context_id: "c",
+    settings: { model: "m", provider: "p", temperature: 0.7, reasoning: "NO_REASONING", reasoning_effort: null },
+    models: [choice],
+  };
+
+  test("a conversation's settings and its choices are decoded", () => {
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  for (const [name, broken] of [
+    ["a model with no reasoning choice", { ...message, models: [{ ...choice, reasoning: [] }] }],
+    ["a model without its limits", { ...message, models: [{ ...choice, context_window: undefined }] }],
+    ["settings without a temperature", { ...message, settings: { ...message.settings, temperature: "warm" } }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(broken)), null);
     });
   }
 });

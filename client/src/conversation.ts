@@ -1,6 +1,14 @@
+import { button } from "./dom.ts";
 import { renderNode } from "./preview.ts";
 import type { PreviewActions } from "./preview.ts";
-import type { ConversationEntry, ConversationState, ToolApproval } from "./protocol.ts";
+import type {
+  ConversationEntry,
+  ConversationSettings,
+  ConversationSettingsMessage,
+  ConversationState,
+  ToolApproval,
+} from "./protocol.ts";
+import { SettingsForm } from "./settings-form.ts";
 
 /**
  * What a conversation asks of Humbug when the user acts on it.
@@ -8,8 +16,10 @@ import type { ConversationEntry, ConversationState, ToolApproval } from "./proto
 export interface ConversationActions {
   /** The backend's WebSocket address, which images are fetched relative to. */
   socketUrl: string;
+  /** Follow a link in a message, which Humbug opens in the system's browser. */
+  openLink(url: string): void;
   /** Send an action to the conversation: a prompt, an answer to a tool call, or a request to stop. */
-  act(action: string, fields?: { text?: string; enabled?: boolean }): void;
+  act(action: string, fields?: { text?: string; enabled?: boolean; settings?: ConversationSettings; all?: boolean }): void;
 }
 
 /**
@@ -57,15 +67,6 @@ export function isAtEnd(scrollTop: number, clientHeight: number, scrollHeight: n
 
 const COLLAPSED_SOURCES: ReadonlySet<string> = new Set(["tool_call", "tool_result"]);
 
-function button(label: string, className: string, onClick: () => void): HTMLButtonElement {
-  const node = document.createElement("button");
-  node.type = "button";
-  node.className = className;
-  node.textContent = label;
-  node.addEventListener("click", onClick);
-  return node;
-}
-
 /**
  * A conversation drawn in the window.
  *
@@ -77,6 +78,8 @@ export class ConversationPane {
   readonly scroller: HTMLElement;
   private readonly list: HTMLElement;
   private readonly footer: HTMLElement;
+  private readonly settingsPanel: HTMLElement;
+  private readonly modelLabel: HTMLElement;
   private readonly input: HTMLTextAreaElement;
   private readonly sendButton: HTMLButtonElement;
   private readonly stopButton: HTMLButtonElement;
@@ -89,7 +92,7 @@ export class ConversationPane {
     this.actions = actions;
     this.markdownActions = {
       socketUrl: actions.socketUrl,
-      openLink: null,
+      openLink: (url) => actions.openLink(url),
       scrollToAnchor: () => undefined,
     };
     this.element = document.createElement("div");
@@ -121,7 +124,13 @@ export class ConversationPane {
     buttons.append(this.sendButton, this.stopButton);
     inputRow.append(this.input, buttons);
 
-    this.element.append(this.scroller, this.footer, inputRow);
+    this.settingsPanel = document.createElement("div");
+    this.settingsPanel.className = "conversation-settings";
+    const modelRow = document.createElement("div");
+    modelRow.className = "conversation-model";
+    this.modelLabel = document.createElement("span");
+    modelRow.append(this.modelLabel, button("Settings", "", () => this.actions.act("get_settings")));
+    this.element.append(this.scroller, this.footer, this.settingsPanel, modelRow, inputRow);
     this.reset(entries, state);
   }
 
@@ -136,6 +145,20 @@ export class ConversationPane {
     }
 
     this.setState(state);
+  }
+
+  /**
+   * Show the conversation's settings for the user to change.
+   */
+  showSettings(message: ConversationSettingsMessage): void {
+    const form = new SettingsForm(message, {
+      apply: (settings, all) => this.actions.act("set_settings", { settings, all }),
+      close: () => {
+        this.settingsPanel.replaceChildren();
+        this.input.focus();
+      },
+    });
+    this.settingsPanel.replaceChildren(form.element);
   }
 
   /**
@@ -169,6 +192,7 @@ export class ConversationPane {
   setState(state: ConversationState): void {
     const following = this.isFollowing();
     this.stopButton.hidden = !state.busy;
+    this.modelLabel.textContent = state.model;
     this.sendButton.textContent = state.busy ? "Queue" : "Send";
     this.footer.replaceChildren();
     if (state.approval !== null) {
@@ -183,6 +207,16 @@ export class ConversationPane {
         button("Stop waiting", "", () => this.actions.act("interrupt_wait")),
       );
       this.footer.append(wait);
+    }
+
+    if (state.can_retry) {
+      const retry = document.createElement("div");
+      retry.className = "conversation-retry";
+      retry.append(
+        document.createTextNode("The request failed. "),
+        button("Retry", "", () => this.actions.act("retry")),
+      );
+      this.footer.append(retry);
     }
 
     if (state.busy && state.approval === null && state.wait === null) {

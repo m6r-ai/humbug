@@ -7,7 +7,7 @@ import os
 import syntax.parser_imports
 # pylint: enable=unused-import
 
-from ai import AIConversationEvent, AIConversationHistory, AIMessage, AIMessageSource
+from ai import AIConversationEvent, AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource
 from ai_tool import AIToolApprovalKind, AIToolCall
 from ai_transcript_conversation import AITranscriptConversation
 from conversation_context.conversation_context import ConversationContext
@@ -124,7 +124,7 @@ def test_a_tool_call_waiting_for_approval_is_sent(tmp_path):
     shown, message = asyncio.run(run())
 
     assert shown.sent[-1] == {
-        "type": "conversation_state", "context_id": "c1", "busy": False, "wait": None,
+        "type": "conversation_state", "context_id": "c1", "busy": False, "wait": None, "can_retry": False, "model": shown.sent[-1]["model"],
         "approval": {
             "message_id": message.id, "tool": "filesystem", "operation": "write_file", "reason": "Write a.md",
             "context": "diff", "destructive": False, "file_change": True,
@@ -188,3 +188,45 @@ def test_a_message_can_be_named_by_its_identifier(tmp_path):
 
     assert shown.view.scroll_to_message(message_id=target.id)["actual_index"] == 0
     assert shown.view.scroll_to_message(message_id="missing")["success"] is False
+
+
+def test_a_failed_turn_is_sent_as_one_that_can_be_retried(tmp_path):
+    """A conversation that ends in an error is sent as one that can be retried."""
+    shown = _Shown(tmp_path, [
+        AIMessage.create(AIMessageSource.USER, "Hi"),
+        AIMessage.create(AIMessageSource.SYSTEM, "Failed", error={"code": "x"}),
+    ])
+    shown.view.show()
+
+    assert shown.sent[0]["can_retry"] is True
+
+
+def test_sending_the_conversation_again_replaces_what_the_window_shows(tmp_path):
+    """The whole conversation can be sent again, as it now is, without the changes already gathered."""
+    async def run():
+        shown = _Shown(tmp_path, [AIMessage.create(AIMessageSource.USER, "Hi")])
+        shown.view.show()
+        await shown.emit(AIConversationEvent.MESSAGE_ADDED, AIMessage.create(AIMessageSource.AI, "Partial"))
+        shown.view.send_conversation()
+        await _settle()
+        return shown
+
+    shown = asyncio.run(run())
+    assert shown.types() == ["conversation", "conversation"]
+    assert [message["source"] for message in shown.sent[-1]["messages"]] == ["user"]
+
+
+def test_new_settings_send_the_model_now_used(tmp_path):
+    """Changing the conversation's settings sends the name of the model it now uses."""
+    model, provider = next(iter(AIConversationSettings.MODELS))
+
+    async def run():
+        shown = _Shown(tmp_path)
+        shown.view.show()
+        shown.model.update_conversation_settings(AIConversationSettings(model=model, provider=provider))
+        await _settle()
+        return shown
+
+    shown = asyncio.run(run())
+    assert shown.sent[-1]["type"] == "conversation_state"
+    assert shown.sent[-1]["model"] == AIConversationSettings.get_display_name(model, provider)

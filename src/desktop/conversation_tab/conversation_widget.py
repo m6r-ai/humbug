@@ -1425,7 +1425,7 @@ class ConversationWidget(QWidget):
             self._start_message_border_animation()
 
         loop = asyncio.get_event_loop()
-        loop.create_task(self._ai_conversation.retry_last_request())
+        loop.create_task(self._conversation_context.retry())
 
     def _on_message_expand_requested(self, expanded: bool) -> None:
         """

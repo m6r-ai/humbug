@@ -6,22 +6,29 @@ import json
 import logging
 import mimetypes
 import os
+import webbrowser
 from collections.abc import Coroutine
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeGuard
 from urllib.parse import parse_qs, urlsplit
 
+from ai import AIManager
 from context.context_registry import ContextEvent
 from conversation_context.conversation_context import ConversationContext
 from diff_context.diff_context import DiffContext
+from editor_context.editor_context import EditorContext
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_error import MindspaceError
 from preview_context.preview_content import IMAGE_EXTENSIONS
 from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewIOError
+from terminal_context.terminal_context import TerminalContext
 
+from ui.conversation_settings import settings_from_window, settings_options
 from ui.remote_conversation_view import RemoteConversationView
 from ui.remote_diff_view import RemoteDiffView
+from ui.remote_editor_view import RemoteEditorView
 from ui.remote_preview_view import RemotePreviewView
+from ui.remote_terminal_view import RemoteTerminalView
 from ui.ui_file_watcher import UIFileWatcher
 from ui.websocket import WebSocket, WebSocketClosed, accept_key
 
@@ -32,6 +39,7 @@ IMAGE_PATH = "/image"
 MAX_IMAGE_SIZE = 50 * 1024 * 1024
 MAX_REQUEST_SIZE = 8192
 REQUEST_TIMEOUT = 10.0
+MAX_TERMINAL_SIZE = 1000
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
 
@@ -49,6 +57,11 @@ class HandshakeRejected(Exception):
         super().__init__(f"{status} {reason}")
         self.status = status
         self.reason = reason
+
+
+def _is_terminal_size(value: Any) -> TypeGuard[int]:
+    """Return True if a value is a number of rows or columns a terminal can have."""
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_TERMINAL_SIZE
 
 
 class RemoteView(Protocol):
@@ -310,6 +323,14 @@ class UIServer:
             self._conversation_action(data)
             return
 
+        if message_type in ("editor_edit", "editor_cursor", "editor_save"):
+            self._editor_message(message_type, data)
+            return
+
+        if message_type in ("terminal_key", "terminal_paste", "terminal_resize"):
+            self._terminal_message(message_type, data)
+            return
+
         if message_type == "open_link":
             context_id = data.get("context_id")
             url = data.get("url")
@@ -353,6 +374,19 @@ class UIServer:
         elif action == "interrupt_wait":
             self._run(model.interrupt_wait())
 
+        elif action == "get_settings":
+            self._queue({
+                "type": "conversation_settings",
+                "context_id": context_id,
+                **settings_options(model.ai_transcript_conversation().conversation_settings(), AIManager().get_backends()),
+            })
+
+        elif action == "set_settings" and isinstance(data.get("all"), bool):
+            self._set_conversation_settings(model, data.get("settings"), data["all"])
+
+        elif action == "retry":
+            self._run(self._retry(model.context_id(), model))
+
         elif action == "cancel":
             model.cancel()
 
@@ -362,6 +396,117 @@ class UIServer:
         else:
             self._queue({"type": "error", "message": f"Unknown conversation action: {action!r}"})
 
+    def _editor_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """
+        Act on what the window reports of an editor it shows: an edit, where its cursor is, or a request to save.
+
+        Args:
+            message_type: What the window reports.
+            data: The message.
+        """
+        context_id = data.get("context_id")
+        view = self._views.get(context_id) if isinstance(context_id, str) else None
+        if not isinstance(view, RemoteEditorView):
+            self._queue({"type": "error", "message": "Editor messages need an editor the window is showing"})
+            return
+
+        if message_type == "editor_save":
+            problem = view.save()
+            if problem is not None:
+                self._queue({"type": "error", "message": problem})
+
+            return
+
+        if message_type == "editor_cursor":
+            cursor = data.get("cursor")
+            if isinstance(cursor, dict):
+                view.report_cursor(cursor)
+
+            return
+
+        version, start, end, text = data.get("version"), data.get("start"), data.get("end"), data.get("text")
+        if not (
+            isinstance(version, int) and isinstance(start, int) and isinstance(end, int) and isinstance(text, str)
+        ):
+            self._queue({"type": "error", "message": "An editor edit needs a version, a range and its text"})
+            return
+
+        view.edit(version, start, end, text)
+
+    def _terminal_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """
+        Pass what the user does in a terminal the window shows to it: a key, a paste, or a new size.
+
+        Args:
+            message_type: What the user did.
+            data: The message.
+        """
+        context_id = data.get("context_id")
+        view = self._views.get(context_id) if isinstance(context_id, str) else None
+        if not isinstance(view, RemoteTerminalView):
+            self._queue({"type": "error", "message": "Terminal messages need a terminal the window is showing"})
+            return
+
+        if message_type == "terminal_key":
+            key, ctrl, alt, shift = data.get("key"), data.get("ctrl"), data.get("alt"), data.get("shift")
+            if isinstance(key, str) and isinstance(ctrl, bool) and isinstance(alt, bool) and isinstance(shift, bool):
+                view.key(key, ctrl, alt, shift)
+                return
+
+        elif message_type == "terminal_paste":
+            text = data.get("text")
+            if isinstance(text, str):
+                view.paste(text)
+                return
+
+        else:
+            rows, cols = data.get("rows"), data.get("cols")
+            if _is_terminal_size(rows) and _is_terminal_size(cols):
+                view.resize(rows, cols)
+                return
+
+        self._queue({"type": "error", "message": f"A {message_type} message is missing what it needs"})
+
+    def _editor_indent(self) -> str:
+        """Return what the Tab key inserts in an editor, as the mindspace's settings say."""
+        settings = self._mindspace.settings()
+        if settings is None or settings.use_soft_tabs:
+            return " " * (settings.tab_size if settings is not None else 4)
+
+        return "\t"
+
+    def _set_conversation_settings(self, model: ConversationContext, value: Any, apply_to_all: bool) -> None:
+        """
+        Change a conversation's settings to those the user chose, or make them every open conversation's.
+
+        Settings applied to all are also saved as the mindspace's default, as the
+        Qt desktop's settings dialog does.
+
+        Args:
+            model: The conversation the settings were chosen in.
+            value: The settings as the window sent them.
+            apply_to_all: Whether to apply them to every open conversation and the default.
+        """
+        settings = settings_from_window(value, AIManager().get_backends())
+        if settings is None:
+            self._queue({"type": "error", "message": "Those settings are not ones this conversation can use"})
+            return
+
+        if apply_to_all:
+            self._mindspace.apply_ai_settings_to_all(settings)
+
+        else:
+            model.update_conversation_settings(settings)
+
+    async def _retry(self, context_id: str, model: ConversationContext) -> None:
+        """Try a conversation's failed turn again, and show the window the conversation without the failed attempt."""
+        if not await model.retry():
+            return
+
+        view = self._views.get(context_id)
+        if isinstance(view, RemoteConversationView):
+            view.send_conversation()
+
     def _run(self, action: Coroutine[Any, Any, None]) -> None:
         """Run an action the user asked for, keeping it alive until it finishes."""
         task = asyncio.create_task(action)
@@ -370,23 +515,60 @@ class UIServer:
 
     def _open_link(self, context_id: str, url: str) -> None:
         """
-        Follow a link the user clicked in a preview to the path it names.
+        Follow a link the user clicked in a preview or a conversation.
+
+        A preview's link to a path is shown in a preview.  A web link, from
+        either, is opened in the system's browser.
 
         Args:
-            context_id: The preview the link is in.
+            context_id: The preview or conversation the link is in.
             url: The link's target.
         """
+        if self._registry.get_model(context_id, ConversationContext) is not None:
+            self._open_web_link(url)
+            return
+
         model = self._registry.get_model(context_id, PreviewContext)
         if model is None:
-            self._queue({"type": "error", "message": "Links can only be followed from a preview"})
+            self._queue({"type": "error", "message": "Links can only be followed from a preview or a conversation"})
             return
 
         try:
             if not follow_preview_link(model, url, self._registry, context_id):
-                self._queue({"type": "error", "message": f"This window cannot open external links yet: {url}"})
+                self._open_web_link(url)
 
         except PreviewIOError as e:
             self._queue({"type": "error", "message": str(e)})
+
+    def _open_web_link(self, url: str) -> None:
+        """
+        Open a web link in the system's browser.
+
+        A link with no scheme is taken to be a web address, as the Qt desktop
+        takes it.  Only http and https links are opened: any other scheme could
+        start whatever program the system has registered for it.
+
+        The browser is the one on the machine the server runs on, which is
+        always the window's while the server listens only on the loopback
+        interface.
+
+        Args:
+            url: The link's target.
+        """
+        if "://" not in url and ":" not in url.split("/", 1)[0]:
+            url = "https://" + url
+
+        parts = urlsplit(url)
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            self._queue({"type": "error", "message": f"Only web links can be opened: {url}"})
+            return
+
+        self._run(asyncio.to_thread(self._open_in_browser, url))
+
+    @staticmethod
+    def _open_in_browser(url: str) -> None:
+        """Open a URL in the system's browser, without waiting for it."""
+        webbrowser.open(url)
 
     def _read_image(self, query: dict[str, list[str]]) -> tuple[bytes, str]:
         """
@@ -435,8 +617,7 @@ class UIServer:
         Make the shown contexts exactly those the client named.
 
         A context the client stops showing loses its view, and a newly shown one
-        gains one.  Only diffs, previews and conversations have views so far;
-        other contexts are ignored.
+        gains one.  A context of a type the window cannot show is ignored.
 
         Args:
             context_ids: The contexts the client is showing.
@@ -467,6 +648,16 @@ class UIServer:
         preview = self._registry.get_model(context_id, PreviewContext)
         if preview is not None:
             return RemotePreviewView(context_id, preview, self._file_watcher, self._queue)
+
+        editor = self._registry.get_model(context_id, EditorContext)
+        if editor is not None:
+            return RemoteEditorView(
+                context_id, editor, self._registry, self._file_watcher, self._editor_indent(), self._queue
+            )
+
+        terminal = self._registry.get_model(context_id, TerminalContext)
+        if terminal is not None:
+            return RemoteTerminalView(context_id, terminal, self._queue)
 
         conversation = self._registry.get_model(context_id, ConversationContext)
         if conversation is not None:

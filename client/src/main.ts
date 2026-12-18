@@ -1,5 +1,7 @@
 import { lastAtOrBefore } from "./address.ts";
 import { ConversationPane } from "./conversation.ts";
+import { EditorPane } from "./editor.ts";
+import { TerminalPane } from "./terminal.ts";
 import { firstChangeRow, rowForLine } from "./diff.ts";
 import { arrangeColumns, contextsToShow } from "./layout.ts";
 import type { Column } from "./layout.ts";
@@ -10,8 +12,10 @@ import type {
   ConversationMessage,
   DiffMessage,
   DiffRow,
+  EditorMessage,
   LayoutMessage,
   PreviewMessage,
+  TerminalMessage,
 } from "./protocol.ts";
 
 declare global {
@@ -43,6 +47,8 @@ const app = document.querySelector<HTMLDivElement>("#app")!;
 const picked = new Map<number, string>();
 const views = new Map<string, ContentView>();
 const conversations = new Map<string, ConversationPane>();
+const editors = new Map<string, EditorPane>();
+const terminals = new Map<string, TerminalPane>();
 let layout: LayoutMessage | null = null;
 let socket: WebSocket | null = null;
 let socketUrl = "";
@@ -210,6 +216,39 @@ function scrollPreviewToBlock(contextId: string, block: number, placement: Place
   }
 }
 
+function onEditor(message: EditorMessage): void {
+  const contextId = message.context_id;
+  const existing = editors.get(contextId);
+  if (existing !== undefined) {
+    // Shown again: the pane, its cursor and its place in the text are kept.
+    existing.replaceText(message.text, message.version);
+    return;
+  }
+
+  const pane = new EditorPane(message, { send });
+  editors.set(contextId, pane);
+  const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
+  const { line, column } = message;
+  keepView(contextId, view, () => (line !== null ? pane.goto(line, column ?? 1) : undefined));
+}
+
+function onTerminal(message: TerminalMessage): void {
+  const contextId = message.context_id;
+  let pane = terminals.get(contextId);
+  if (pane === undefined) {
+    pane = new TerminalPane(contextId, { send });
+    terminals.set(contextId, pane);
+    const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
+    const created = pane;
+    keepView(contextId, view, () => {
+      created.scroller.scrollTop = created.scroller.scrollHeight;
+      created.focus();
+    });
+  }
+
+  pane.apply(message);
+}
+
 function onConversation(message: ConversationMessage): void {
   const contextId = message.context_id;
   const existing = conversations.get(contextId);
@@ -221,6 +260,7 @@ function onConversation(message: ConversationMessage): void {
 
   const pane = new ConversationPane(message.messages, message, {
     socketUrl,
+    openLink: (url) => send({ type: "open_link", context_id: contextId, url }),
     act: (action, fields) => send({ type: "conversation_action", context_id: contextId, action, ...fields }),
   });
   conversations.set(contextId, pane);
@@ -242,7 +282,7 @@ function renderTabContent(tab: ContextSummary): HTMLElement {
     content.append(element("div", "tab-content-path", tab.path));
   }
 
-  const shown = ["conversation", "diff", "preview"].includes(tab.context_type);
+  const shown = ["conversation", "diff", "editor", "preview", "terminal"].includes(tab.context_type);
   const note = shown ? "Loading…" : `This window cannot show ${tab.context_type} tabs yet.`;
   content.append(element("div", "tab-content-note", note));
   return content;
@@ -304,6 +344,11 @@ function render(): void {
 
   const visibleIds = columns.flatMap((column) => (column.visibleId === null ? [] : [column.visibleId]));
   if (visibleIds.join("\n") !== shownIds) {
+    // An editor that stops being shown can no longer take edits, so any it has not sent go first.
+    for (const pane of editors.values()) {
+      pane.sendEdit();
+    }
+
     shownIds = visibleIds.join("\n");
     send({ type: "show", context_ids: visibleIds });
   }
@@ -317,6 +362,8 @@ function onLayout(message: LayoutMessage): void {
     if (!open.has(id)) {
       views.delete(id);
       conversations.delete(id);
+      editors.delete(id);
+      terminals.delete(id);
     }
   }
 
@@ -375,8 +422,39 @@ function connect(url: string): void {
         return;
       }
 
+      case "terminal":
+        onTerminal(message);
+        return;
+
+      case "editor":
+        onEditor(message);
+        return;
+
+      case "editor_text":
+        editors.get(message.context_id)?.replaceText(message.text, message.version);
+        return;
+
+      case "editor_highlight":
+        editors.get(message.context_id)?.highlight(message);
+        return;
+
+      case "editor_goto": {
+        const view = views.get(message.context_id);
+        const pane = editors.get(message.context_id);
+        if (view !== undefined && pane !== undefined) {
+          const { line, column } = message;
+          scrollWhenShown(view, () => pane.goto(line, column));
+        }
+
+        return;
+      }
+
       case "conversation":
         onConversation(message);
+        return;
+
+      case "conversation_settings":
+        conversations.get(message.context_id)?.showSettings(message);
         return;
 
       case "conversation_message":

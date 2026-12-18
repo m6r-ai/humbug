@@ -7,6 +7,16 @@ import logging
 from terminal.terminal_buffer import TerminalBuffer, TerminalCharacterAttributes
 
 
+# The standard xterm palette for the 16 ANSI colours.  A view that has a theme of its own
+# replaces it with set_ansi_colors.
+DEFAULT_ANSI_COLORS: dict[int, int] = {
+    0: 0x000000, 1: 0xcd0000, 2: 0x00cd00, 3: 0xcdcd00,
+    4: 0x0000ee, 5: 0xcd00cd, 6: 0x00cdcd, 7: 0xe5e5e5,
+    8: 0x7f7f7f, 9: 0xff0000, 10: 0x00ff00, 11: 0xffff00,
+    12: 0x5c5cff, 13: 0xff00ff, 14: 0x00ffff, 15: 0xffffff,
+}
+
+
 @dataclass
 class MouseTrackingState:
     """Mouse tracking configuration."""
@@ -57,8 +67,9 @@ class TerminalState:
         self._default_fg = 0
         self._default_bg = 0
 
-        # ANSI color mapping - will be populated by widget
-        self._ansi_colors: dict = {}
+        # ANSI color mapping - will be populated by widget; until then the standard
+        # palette is used, so colours written before any view is shown still resolve
+        self._ansi_colors: dict = dict(DEFAULT_ANSI_COLORS)
 
     def _send_response(self, response: bytes) -> None:
         """

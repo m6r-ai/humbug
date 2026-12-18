@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import struct
+from unittest.mock import MagicMock
 from urllib.parse import quote
 
 import pytest
@@ -13,8 +14,12 @@ from diff_context.diff_context import DiffContext, create_diff_context
 from diff_context.diff_loader import DiffLoad
 from diff_context.diff_row import DiffRow, DiffRowType
 from mindspace.mindspace import Mindspace
-from conversation_context.conversation_context import create_conversation_context
+from ai import AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource, AIReasoningCapability
+from conversation_context.conversation_context import ConversationContext, create_conversation_context
+from editor_context.editor_context import create_editor_context
 from preview_context.preview_context import create_preview_context
+from terminal.terminal_state import TerminalState
+from terminal_context.terminal_context import TerminalContext
 from ui import remote_diff_view as remote_diff_view_module
 from ui.ui_file_watcher import UIFileWatcher
 from ui.ui_server import UIServer
@@ -529,6 +534,44 @@ async def _http_get(port: int, target: str) -> tuple[str, dict[str, str], bytes]
     return lines[0], headers, body
 
 
+def _record_browser(monkeypatch) -> list[str]:
+    """Record the URLs opened in the system's browser instead of opening them."""
+    opened: list[str] = []
+    monkeypatch.setattr("ui.ui_server.webbrowser.open", opened.append)
+    return opened
+
+
+def _link_error(mindspace: Mindspace, context_id: str, url: str) -> str:
+    """Follow a link in a context from the window, and return the error the window is sent."""
+    async def test(_server, port):
+        client = await _connect(port)
+        await client.receive()
+        await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": url}))
+        message = await _receive_type(client, "error")
+        await client.close()
+        return message
+
+    return str(_run(test, mindspace)["message"])
+
+
+def _follow(mindspace: Mindspace, context_id: str, url: str, opened: list[str]) -> list[str]:
+    """Follow a link in a context from the window, and return what was opened in the browser."""
+    async def test(_server, port):
+        client = await _connect(port)
+        await client.receive()
+        await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": url}))
+        for _ in range(100):
+            if opened:
+                break
+
+            await asyncio.sleep(0.01)
+
+        await client.close()
+
+    _run(test, mindspace)
+    return opened
+
+
 class TestPreviews:
     """Previews shown in the window."""
 
@@ -569,24 +612,12 @@ class TestPreviews:
         assert opened is not None
         assert opened.context_id in [context["context_id"] for context in message["contexts"]]
 
-    @pytest.mark.parametrize("url, expected", [
-        ("https://example.com", "This window cannot open external links yet: https://example.com"),
-        ("missing.md", "does not exist"),
-    ])
-    def test_a_link_that_cannot_be_followed_is_answered_with_an_error(self, open_mindspace, url, expected):
-        """An external link, or one naming a missing path, is answered with an error."""
+    def test_a_link_to_a_missing_path_is_answered_with_an_error(self, open_mindspace):
+        """A link naming a path that does not exist is answered with an error."""
         path = _write_file(open_mindspace, "notes.md", b"text\n")
         context_id = open_mindspace.contexts().open("preview", path=path, title="notes.md")
 
-        async def test(_server, port):
-            client = await _connect(port)
-            await client.receive()
-            await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": url}))
-            message = await _receive_type(client, "error")
-            await client.close()
-            return message
-
-        assert expected in _run(test, open_mindspace)["message"]
+        assert "does not exist" in _link_error(open_mindspace, context_id, "missing.md")
 
     @pytest.mark.parametrize("message", [
         {"type": "open_link", "url": "a.md"},
@@ -604,8 +635,16 @@ class TestPreviews:
 
         assert _run(test) == {"type": "error", "message": "An open_link message needs a context ID and a URL"}
 
-    def test_links_can_only_be_followed_from_a_preview(self):
-        """A link followed from something other than a preview is refused."""
+    def test_a_web_link_in_a_preview_opens_in_the_browser(self, open_mindspace, monkeypatch):
+        """A web link followed from a preview is opened in the system's browser."""
+        opened = _record_browser(monkeypatch)
+        path = _write_file(open_mindspace, "notes.md", b"text\n")
+        context_id = open_mindspace.contexts().open("preview", path=path, title="notes.md")
+
+        assert _follow(open_mindspace, context_id, "https://example.com/a?b=1", opened) == ["https://example.com/a?b=1"]
+
+    def test_links_can_only_be_followed_from_a_preview_or_a_conversation(self):
+        """A link followed from something other than a preview or a conversation is refused."""
         async def test(_server, port):
             client = await _connect(port)
             await client.receive()
@@ -614,7 +653,7 @@ class TestPreviews:
             await client.close()
             return reply
 
-        assert _run(test) == {"type": "error", "message": "Links can only be followed from a preview"}
+        assert _run(test) == {"type": "error", "message": "Links can only be followed from a preview or a conversation"}
 
 
 class TestImages:
@@ -709,6 +748,24 @@ class TestConversations:
         message = _run(test, open_mindspace)
         assert (message["context_id"], message["messages"], message["busy"]) == (context_id, [], False)
 
+    @pytest.mark.parametrize("url, expected", [
+        ("https://example.com", "https://example.com"),
+        ("example.com/page", "https://example.com/page"),
+    ])
+    def test_a_link_in_a_conversation_opens_in_the_browser(self, open_mindspace, monkeypatch, url, expected):
+        """A link in a conversation is opened in the system's browser, as a web address if it has no scheme."""
+        opened = _record_browser(monkeypatch)
+
+        assert _follow(open_mindspace, self._open(open_mindspace), url, opened) == [expected]
+
+    @pytest.mark.parametrize("url", ["mailto:someone@example.com", "javascript:alert(1)", "file:///etc/hosts", "https://"])
+    def test_only_web_links_are_opened(self, open_mindspace, monkeypatch, url):
+        """A link that is not to a web address is refused, and nothing is opened."""
+        opened = _record_browser(monkeypatch)
+
+        assert _link_error(open_mindspace, self._open(open_mindspace), url) == f"Only web links can be opened: {url}"
+        assert not opened
+
     def test_a_prompt_is_sent_to_the_conversation(self, open_mindspace):
         """A prompt the user writes reaches the conversation, which sends it back as a message."""
         context_id = self._open(open_mindspace)
@@ -728,6 +785,117 @@ class TestConversations:
         message = _run(test, open_mindspace)["message"]
         assert message["source"] == "user"
         assert message["tree"]["children"][0]["children"][0]["text"] == "Hello"
+
+    def _with_backend(self, monkeypatch) -> tuple[str, str]:
+        """Give the AI one configured backend, and return a model it offers."""
+        model, provider = next(iter(AIConversationSettings.MODELS))
+
+        class _Manager:
+            def get_backends(self):
+                return {provider: object()}
+
+        monkeypatch.setattr("ui.ui_server.AIManager", _Manager)
+        return model, provider
+
+    def _chosen(self, model: str, provider: str) -> dict:
+        capabilities = AIConversationSettings.get_reasoning_capability(model, provider)
+        efforts = AIConversationSettings.get_supported_reasoning_efforts(model, provider)
+        return {
+            "model": model,
+            "provider": provider,
+            "temperature": 0.3,
+            "reasoning": next(capability for capability in AIReasoningCapability if capability & capabilities).name,
+            "reasoning_effort": efforts[-1] if efforts else None,
+        }
+
+    def _settings_session(self, mindspace: Mindspace, context_id: str, *messages: dict, reply: str) -> list[dict]:
+        """Show a conversation, send settings messages, and return the replies of one type."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "conversation")
+            replies = []
+            for message in messages:
+                await client.send(json.dumps({"type": "conversation_action", "context_id": context_id, **message}))
+                replies.append(await _receive_type(client, reply))
+
+            await client.close()
+            return replies
+
+        return _run(test, mindspace)
+
+    def test_the_settings_choices_are_sent(self, open_mindspace, monkeypatch):
+        """Asking for a conversation's settings sends them with the models that can be chosen."""
+        model, provider = self._with_backend(monkeypatch)
+        context_id = self._open(open_mindspace)
+        reply = self._settings_session(open_mindspace, context_id, {"action": "get_settings"}, reply="conversation_settings")[0]
+
+        assert reply["context_id"] == context_id
+        assert (model, provider) in [(entry["model"], entry["provider"]) for entry in reply["models"]]
+
+    def test_chosen_settings_change_the_conversation(self, open_mindspace, monkeypatch):
+        """Settings the user chooses become this conversation's alone, and the window is told the model now used."""
+        model, provider = self._with_backend(monkeypatch)
+        context_id = self._open(open_mindspace)
+        chosen = self._chosen(model, provider)
+        state = self._settings_session(
+            open_mindspace, context_id, {"action": "set_settings", "settings": chosen, "all": False},
+            reply="conversation_state",
+        )[0]
+        conversation = open_mindspace.contexts().get_model(context_id, ConversationContext)
+
+        assert conversation.ai_transcript_conversation().conversation_settings().to_dict() == chosen
+        assert state["model"] == AIConversationSettings.get_display_name(model, provider)
+        assert open_mindspace.settings().model != model or open_mindspace.settings().temperature != 0.3
+
+    def test_settings_applied_to_all_become_the_default(self, open_mindspace, monkeypatch):
+        """Settings applied to all open conversations are saved as the mindspace's default too."""
+        model, provider = self._with_backend(monkeypatch)
+        context_id = self._open(open_mindspace)
+        self._settings_session(
+            open_mindspace, context_id,
+            {"action": "set_settings", "settings": self._chosen(model, provider), "all": True},
+            reply="conversation_state",
+        )
+
+        assert (open_mindspace.settings().model, open_mindspace.settings().temperature) == (model, 0.3)
+
+    def test_settings_that_were_not_offered_are_refused(self, open_mindspace, monkeypatch):
+        """Settings naming a model that cannot be used are refused, and the conversation is unchanged."""
+        self._with_backend(monkeypatch)
+        context_id = self._open(open_mindspace)
+        reply = self._settings_session(
+            open_mindspace, context_id,
+            {"action": "set_settings", "settings": {"model": "no-such-model"}, "all": False},
+            reply="error",
+        )[0]
+
+        assert reply["message"] == "Those settings are not ones this conversation can use"
+
+    def test_a_failed_turn_is_retried_and_sent_again(self, open_mindspace):
+        """Retrying a failed turn removes the failure and sends the conversation again without it."""
+        context_id = self._open(open_mindspace)
+        transcript = open_mindspace.contexts().get_model(context_id, ConversationContext).ai_transcript_conversation()
+        failure = AIMessage.create(AIMessageSource.SYSTEM, "Failed", error={"code": "x"})
+        transcript.set_conversation_history(AIConversationHistory(messages=[
+            AIMessage.create(AIMessageSource.USER, "Hello"), failure,
+        ]))
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            first = await _receive_type(client, "conversation")
+            await client.send(json.dumps({"type": "conversation_action", "context_id": context_id, "action": "retry"}))
+            again = await _receive_type(client, "conversation")
+            await client.close()
+            return first, again
+
+        first, again = _run(test, open_mindspace)
+        assert (len(first["messages"]), first["can_retry"]) == (2, True)
+        assert again["messages"][0]["source"] == "user"
+        assert failure.id not in [message["id"] for message in again["messages"]]
 
     @pytest.mark.parametrize("action, expected", [
         ({"action": "dance"}, "Unknown conversation action: 'dance'"),
@@ -759,3 +927,150 @@ class TestConversations:
             return reply
 
         assert _run(test) == {"type": "error", "message": "A conversation action needs an open conversation"}
+
+
+class TestEditors:
+    """Editors shown in the window, and what the window reports of them."""
+
+    def _open(self, mindspace: Mindspace, text: str = "hello\n") -> tuple[str, str]:
+        path = os.path.join(mindspace.mindspace_path(), "a.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+        mindspace.contexts().register_model_factory(
+            "editor", lambda info, parameters: create_editor_context(info, parameters, mindspace)
+        )
+        return mindspace.contexts().open("editor", path=path, title="a.txt"), path
+
+    def test_an_edited_and_saved_editor_writes_its_file(self, open_mindspace):
+        """An edit from the window changes the editor, which is marked modified, and saving writes the file."""
+        context_id, path = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            editor = await _receive_type(client, "editor")
+            await client.send(json.dumps({
+                "type": "editor_edit", "context_id": context_id, "version": 0, "start": 0, "end": 5, "text": "bye",
+            }))
+            modified = await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "editor_save", "context_id": context_id}))
+            saved = await _receive_type(client, "layout")
+            await client.close()
+            return editor, modified, saved
+
+        editor, modified, saved = _run(test, open_mindspace)
+        assert editor["text"] == "hello\n"
+        assert modified["contexts"][0]["is_modified"] is True
+        assert saved["contexts"][0]["is_modified"] is False
+        with open(path, encoding="utf-8") as f:
+            assert f.read() == "bye\n"
+
+    def test_a_malformed_edit_is_answered_with_an_error(self, open_mindspace):
+        """An edit without its version and range is refused."""
+        context_id, _ = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "editor")
+            await client.send(json.dumps({"type": "editor_edit", "context_id": context_id, "text": "x"}))
+            message = await _receive_type(client, "error")
+            await client.close()
+            return message
+
+        assert _run(test, open_mindspace)["message"] == "An editor edit needs a version, a range and its text"
+
+    def test_editor_messages_need_a_shown_editor(self, open_mindspace):
+        """Editor messages for an editor the window is not showing are refused."""
+        context_id, _ = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "editor_save", "context_id": context_id}))
+            message = await _receive_type(client, "error")
+            await client.close()
+            return message
+
+        assert _run(test, open_mindspace)["message"] == "Editor messages need an editor the window is showing"
+
+
+class TestTerminals:
+    """Terminals shown in the window, and what the user does in them."""
+
+    def _open(self, mindspace: Mindspace) -> tuple[str, list[bytes]]:
+        received: list[bytes] = []
+
+        def factory(info, _parameters):
+            process = MagicMock()
+            process.get_process_name.return_value = "zsh"
+            context = TerminalContext(info.context_id, process, TerminalState(4, 20), None, lambda: None, lambda: None)
+            context.write_input = received.append  # type: ignore[method-assign]
+            return context
+
+        mindspace.contexts().register_model_factory("terminal", factory)
+        return mindspace.contexts().open("terminal", title="zsh"), received
+
+    def test_a_shown_terminal_is_sent_and_takes_keys(self, open_mindspace):
+        """Showing a terminal sends its lines, and a key the user presses reaches the process."""
+        context_id, received = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            frame = await _receive_type(client, "terminal")
+            await client.send(json.dumps({
+                "type": "terminal_key", "context_id": context_id, "key": "c", "ctrl": True, "alt": False, "shift": False,
+            }))
+            await client.send(json.dumps({"type": "terminal_paste", "context_id": context_id, "text": "ls\n"}))
+            await client.send(json.dumps({"type": "terminal_resize", "context_id": context_id, "rows": 3, "cols": 30}))
+            resized = await _receive_type(client, "terminal")
+            await client.close()
+            return frame, resized
+
+        frame, resized = _run(test, open_mindspace)
+        assert (frame["reset"], frame["rows"], frame["cols"], frame["title"]) == (True, 4, 20, "zsh")
+        assert received == [b"\x03", b"ls\r"]
+        assert (resized["rows"], resized["cols"]) == (3, 30)
+
+    @pytest.mark.parametrize("message", [
+        {"type": "terminal_key", "key": "a"},
+        {"type": "terminal_paste", "text": 1},
+        {"type": "terminal_resize", "rows": 0, "cols": 80},
+        {"type": "terminal_resize", "rows": True, "cols": 80},
+        {"type": "terminal_resize", "rows": 24, "cols": 5000},
+    ])
+    def test_a_malformed_terminal_message_is_answered_with_an_error(self, open_mindspace, message):
+        """A terminal message without what it needs, or with a size out of range, is refused."""
+        context_id, _ = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "terminal")
+            await client.send(json.dumps({**message, "context_id": context_id}))
+            reply = await _receive_type(client, "error")
+            await client.close()
+            return reply
+
+        assert _run(test, open_mindspace)["message"] == f"A {message['type']} message is missing what it needs"
+
+    def test_terminal_messages_need_a_shown_terminal(self, open_mindspace):
+        """A terminal message for a terminal the window is not showing is refused."""
+        context_id, received = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "terminal_paste", "context_id": context_id, "text": "x"}))
+            reply = await _receive_type(client, "error")
+            await client.close()
+            return reply
+
+        assert _run(test, open_mindspace)["message"] == "Terminal messages need a terminal the window is showing"
+        assert received == []

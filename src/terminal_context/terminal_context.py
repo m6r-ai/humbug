@@ -110,6 +110,8 @@ class TerminalContext:
         self._view: TerminalContextView | None = None
         self._tasks: set[asyncio.Task] = set()
         self._closed = False
+        self._pending_input = bytearray()
+        self._writing = False
         self._state.set_response_callback(self.write_input)
 
     def context_id(self) -> str:
@@ -212,16 +214,37 @@ class TerminalContext:
         overwritten.  How often that can happen is the poller's business, not this
         method's.
 
+        Input reaches the process in the order it was given: a write that is still
+        in progress holds back the ones after it.
+
         Args:
             data: The input to write to the PTY.
         """
         try:
             if not self._closed:
-                self._create_tracked_task(self._process.write_data(data))
+                self._pending_input += data
+                if not self._writing:
+                    self._writing = True
+                    self._create_tracked_task(self._write_pending_input())
+
                 self._on_activity()
 
         except Exception as e:
             self._logger.error("Failed to write to process: %s", str(e))
+
+    async def _write_pending_input(self) -> None:
+        """Write the queued input to the process, oldest first, until none is left."""
+        try:
+            while self._pending_input and not self._closed:
+                data = bytes(self._pending_input)
+                self._pending_input.clear()
+                await self._process.write_data(data)
+
+        except Exception as e:
+            self._logger.error("Failed to write to process: %s", str(e))
+
+        finally:
+            self._writing = False
 
     async def send_keystrokes(self, keystrokes: str) -> None:
         """

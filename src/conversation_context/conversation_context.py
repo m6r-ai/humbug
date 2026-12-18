@@ -291,6 +291,31 @@ class ConversationContext:
         self.record_interaction("Human interrupted tool wait")
         await self._transcript.interrupt_pending_wait()
 
+    def can_retry(self) -> bool:
+        """Return True if the turn failed and can be tried again: nothing is in progress and the last message is an error."""
+        if self._busy:
+            return False
+
+        messages = self._transcript.get_conversation_history().get_messages()
+        return bool(messages) and messages[-1].source == AIMessageSource.SYSTEM and bool(messages[-1].error)
+
+    async def retry(self) -> list[str]:
+        """
+        Try the failed turn again, from the last prompt or tool result.
+
+        The error and anything the failed attempt added are removed from the
+        conversation first.
+
+        Returns:
+            The IDs of the messages removed, or an empty list if there was nothing to retry.
+        """
+        if not self.can_retry():
+            return []
+
+        self.record_interaction("Human retried the failed request")
+        self._busy = True
+        return await self._transcript.retry_last_request()
+
     def cancel(self, notify: bool = True) -> None:
         """
         Stop the turn in progress, rejecting any tool call waiting for approval.

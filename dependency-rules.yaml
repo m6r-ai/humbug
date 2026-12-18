@@ -348,11 +348,14 @@ modules:
       - context_model_setup
       - conversation_context
       - diff_context
+      - editor_context
       - file_watcher
       - markdown_
       - mindspace
       - preview_context
       - syntax
+      - terminal
+      - terminal_context
       - user
     external_dependencies:
       - "standard_library"

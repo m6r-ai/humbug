@@ -7,8 +7,8 @@ import type { MarkdownNode, PreviewBlock, PreviewMessage } from "./protocol.ts";
 export interface PreviewActions {
   /** The backend's WebSocket address, which images are fetched relative to. */
   socketUrl: string;
-  /** Follow a link to a path, relative to the previewed file or absolute, or null if paths cannot be followed. */
-  openLink: ((url: string) => void) | null;
+  /** Follow a link: to a path, relative to the previewed file or absolute, or to the web. */
+  openLink(url: string): void;
   /** Bring the heading with this anchor into view. */
   scrollToAnchor(anchor: string): void;
 }
@@ -44,13 +44,6 @@ export function normalizeAnchor(anchor: string): string {
   return normalized;
 }
 
-/**
- * Return true if a link leads off this machine, rather than to a path or a heading.
- */
-export function isExternalLink(url: string): boolean {
-  return /^[a-z][a-z0-9+.-]*:/i.test(url) && !/^file:/i.test(url) && !/^[a-z]:[\\/]/i.test(url);
-}
-
 function renderChildren(node: MarkdownNode, parent: Node, actions: PreviewActions): void {
   for (const child of node.children) {
     parent.appendChild(renderNode(child, actions));
@@ -62,20 +55,14 @@ function renderLink(node: MarkdownNode, actions: PreviewActions): HTMLElement {
   const link = document.createElement("a");
   link.href = "#";
   link.title = node.title ?? url;
-  const { openLink } = actions;
-  const followable = url.startsWith("#") || (!isExternalLink(url) && openLink !== null);
   link.addEventListener("click", (event) => {
     event.preventDefault();
     if (url.startsWith("#")) {
       actions.scrollToAnchor(url.slice(1));
-    } else if (followable && openLink !== null) {
-      openLink(url);
+    } else if (url !== "") {
+      actions.openLink(url);
     }
   });
-  if (!followable) {
-    link.classList.add("external");
-    link.title = `${url} (this window cannot open this link yet)`;
-  }
 
   renderChildren(node, link, actions);
   return link;
