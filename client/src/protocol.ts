@@ -32,6 +32,37 @@ export interface ErrorMessage {
   message: string;
 }
 
+/**
+ * An entry in a folder of the mindspace.
+ */
+export interface FolderEntry {
+  name: string;
+  is_dir: boolean;
+}
+
+/**
+ * What a folder the Files panel shows holds, sent when it is listed and whenever it changes.
+ */
+export interface FolderMessage {
+  type: "folder";
+  /** The folder, relative to the mindspace, with "/" between names; "" is the mindspace itself. */
+  path: string;
+  entries: FolderEntry[];
+  /** True if the folder no longer exists or cannot be read. */
+  missing: boolean;
+}
+
+/**
+ * A request to ask the user before a tab is closed.
+ */
+export interface ConfirmCloseMessage {
+  type: "confirm_close";
+  context_id: string;
+  /** "unsaved" for an editor with unsaved changes, "busy" for a conversation that is responding. */
+  reason: "unsaved" | "busy";
+  title: string;
+}
+
 export type DiffRowType = "context" | "removed" | "added" | "changed";
 
 /**
@@ -330,6 +361,8 @@ export type ServerMessage =
   | ConversationScrollMessage
   | ConversationSettingsMessage
   | ErrorMessage
+  | FolderMessage
+  | ConfirmCloseMessage
   | DiffMessage
   | DiffScrollMessage
   | PreviewMessage
@@ -564,6 +597,19 @@ function parseConversationState(value: Record<string, unknown>): ConversationSta
   return { type: "conversation_state", context_id, ...state };
 }
 
+function isFolderEntry(value: unknown): value is FolderEntry {
+  return isRecord(value) && typeof value.name === "string" && value.name !== "" && typeof value.is_dir === "boolean";
+}
+
+function parseFolder(value: Record<string, unknown>): FolderMessage | null {
+  const { path, entries, missing } = value;
+  if (typeof path !== "string" || typeof missing !== "boolean" || !Array.isArray(entries) || !entries.every(isFolderEntry)) {
+    return null;
+  }
+
+  return { type: "folder", path, entries: entries.map(({ name, is_dir }) => ({ name, is_dir })), missing };
+}
+
 function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
@@ -781,6 +827,19 @@ export function parseServerMessage(text: string): ServerMessage | null {
 
   if (value.type === "error") {
     return typeof value.message === "string" ? { type: "error", message: value.message } : null;
+  }
+
+  if (value.type === "folder") {
+    return parseFolder(value);
+  }
+
+  if (value.type === "confirm_close") {
+    const { context_id, reason, title } = value;
+    if (typeof context_id !== "string" || (reason !== "unsaved" && reason !== "busy") || typeof title !== "string") {
+      return null;
+    }
+
+    return { type: "confirm_close", context_id, reason, title };
   }
 
   if (value.type === "diff") {

@@ -67,7 +67,7 @@ class TestOpenMindspace:
         def open_and_close() -> str:
             first.open_mindspace(mindspace_path)
             context_id = first.mindspace().contexts().open("editor", path=notes, title="notes.txt")
-            first.shut_down()
+            first.shut_down({})
             return context_id
 
         context_id = _in_loop(open_and_close)
@@ -78,7 +78,7 @@ class TestOpenMindspace:
             model = second.mindspace().contexts().get_model(context_id, EditorContext)
             assert model is not None
             text = model.document().to_plain_text()
-            second.shut_down()
+            second.shut_down({})
             return text
 
         assert _in_loop(reopen) == "hello\n"
@@ -87,7 +87,7 @@ class TestOpenMindspace:
         """An opened mindspace is the one a later start opens by default."""
         backend = _backend(tmp_path)
         _in_loop(lambda: backend.open_mindspace(mindspace_path))
-        _in_loop(backend.shut_down)
+        _in_loop(lambda: backend.shut_down({}))
         assert _backend(tmp_path).last_mindspace() == mindspace_path
 
     def test_refuses_a_folder_that_is_not_a_mindspace(self, tmp_path):
@@ -105,7 +105,7 @@ class TestOpenMindspace:
                 _in_loop(lambda: _backend(tmp_path).open_mindspace(mindspace_path))
 
         finally:
-            _in_loop(holder.shut_down)
+            _in_loop(lambda: holder.shut_down({}))
 
     def test_opens_with_no_contexts_when_the_saved_state_is_unreadable(self, tmp_path, mindspace_path):
         """A corrupt session file leaves the mindspace open with nothing restored."""
@@ -118,7 +118,7 @@ class TestOpenMindspace:
             backend.open_mindspace(mindspace_path)
             count = len(backend.mindspace().contexts())
             assert backend.mindspace().has_mindspace()
-            backend.shut_down()
+            backend.shut_down({})
             return count
 
         assert _in_loop(open_mindspace) == 0
@@ -135,7 +135,7 @@ class TestShutDown:
         def open_and_close() -> None:
             backend.open_mindspace(mindspace_path)
             backend.mindspace().contexts().open("editor", path=notes, title="notes.txt")
-            backend.shut_down()
+            backend.shut_down({})
 
         _in_loop(open_and_close)
         with open(_session_file(mindspace_path), encoding="utf-8") as f:
@@ -147,14 +147,14 @@ class TestShutDown:
         """After shutting down, another session can open the mindspace."""
         backend = _backend(tmp_path)
         _in_loop(lambda: backend.open_mindspace(mindspace_path))
-        _in_loop(backend.shut_down)
+        _in_loop(lambda: backend.shut_down({}))
         other = _backend(tmp_path)
         _in_loop(lambda: other.open_mindspace(mindspace_path))
-        _in_loop(other.shut_down)
+        _in_loop(lambda: other.shut_down({}))
         assert not backend.mindspace().has_mindspace()
 
     def test_shutting_down_with_nothing_open_does_nothing(self, tmp_path):
         """Shutting down when no mindspace is open is harmless."""
         backend = _backend(tmp_path)
-        backend.shut_down()
+        backend.shut_down({})
         assert not backend.mindspace().has_mindspace()

@@ -1,8 +1,14 @@
 import { lastAtOrBefore } from "./address.ts";
+import { confirmClose } from "./confirm.ts";
 import { ConversationPane } from "./conversation.ts";
 import { EditorPane } from "./editor.ts";
 import { TerminalPane } from "./terminal.ts";
 import { firstChangeRow, rowForLine } from "./diff.ts";
+import { button } from "./dom.ts";
+import { FilesPanel } from "./files-panel.ts";
+import { showMenu } from "./menu.ts";
+import type { MenuItem } from "./menu.ts";
+import { tabMoves } from "./tab-moves.ts";
 import { arrangeColumns, contextsToShow } from "./layout.ts";
 import type { Column } from "./layout.ts";
 import { normalizeAnchor, renderPreview } from "./preview.ts";
@@ -53,6 +59,17 @@ let layout: LayoutMessage | null = null;
 let socket: WebSocket | null = null;
 let socketUrl = "";
 let shownIds = "";
+let errorTimer: number | undefined;
+
+const filesPanel = new FilesPanel({
+  listFolders: (paths) => send({ type: "list_folders", paths }),
+  open: (path, contextType, ephemeral) => send({ type: "open_path", path, context_type: contextType, ephemeral }),
+});
+const workspace = document.createElement("div");
+workspace.className = "workspace";
+const notice = document.createElement("div");
+notice.className = "notice";
+notice.setAttribute("role", "alert");
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -66,6 +83,51 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 
 function showStatus(text: string): void {
   app.replaceChildren(element("div", "status", text));
+}
+
+/**
+ * Show the window's parts: the sidebar, with its actions and the Files panel, beside the columns of tabs.
+ */
+function showWorkspace(): void {
+  const sidebar = element("div", "sidebar");
+  const actions = element("div", "sidebar-actions");
+  actions.append(
+    button("New Conversation", "", () => send({ type: "new_tab", context_type: "conversation" })),
+    button("New Terminal", "", () => send({ type: "new_tab", context_type: "terminal" })),
+  );
+  sidebar.append(actions, filesPanel.element);
+  app.replaceChildren(sidebar, workspace, notice);
+}
+
+/**
+ * Tell the user something Humbug could not do, for a few seconds.
+ */
+function showError(text: string): void {
+  notice.textContent = text;
+  notice.classList.add("shown");
+  window.clearTimeout(errorTimer);
+  errorTimer = window.setTimeout(() => notice.classList.remove("shown"), 6000);
+}
+
+function closeTab(contextId: string): void {
+  send({ type: "close_tab", context_id: contextId });
+}
+
+function tabMenu(tab: ContextSummary, column: Column, columnCount: number): MenuItem[] {
+  const moves = tabMoves(column.index, columnCount, column.tabs.length);
+  const move = (target: number | null): (() => void) | null =>
+    target === null ? null : () => send({ type: "move_tab", context_id: tab.context_id, column: target });
+  const items: MenuItem[] = [
+    { label: "Move to Column on the Left", action: move(moves.left) },
+    { label: "Move to Column on the Right", action: move(moves.right) },
+    { label: "Move to New Column", action: move(moves.newColumn) },
+  ];
+  if (tab.is_ephemeral) {
+    items.push({ label: "Keep Open", action: () => send({ type: "keep_tab", context_id: tab.context_id }) });
+  }
+
+  items.push({ label: "Close", action: () => closeTab(tab.context_id) });
+  return items;
 }
 
 function send(message: object): void {
@@ -288,25 +350,43 @@ function renderTabContent(tab: ContextSummary): HTMLElement {
   return content;
 }
 
-function renderColumn(column: Column): HTMLElement {
+function renderColumn(column: Column, columnCount: number): HTMLElement {
   const node = element("section", "column");
   const bar = element("div", "tab-bar");
   bar.setAttribute("role", "tablist");
   for (const tab of column.tabs) {
-    const button = element("button", tab.context_id === column.visibleId ? "tab active" : "tab", tabLabel(tab));
-    button.type = "button";
-    button.title = tab.path || tab.title;
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-selected", String(tab.context_id === column.visibleId));
+    const active = tab.context_id === column.visibleId;
+    const item = element("div", active ? "tab-item active" : "tab-item");
+    const label = element("button", "tab", tabLabel(tab));
+    label.type = "button";
+    label.title = tab.path || tab.title;
+    label.setAttribute("role", "tab");
+    label.setAttribute("aria-selected", String(active));
     if (tab.is_ephemeral) {
-      button.classList.add("ephemeral");
+      label.classList.add("ephemeral");
     }
 
-    button.addEventListener("click", () => {
+    label.addEventListener("click", () => {
       picked.set(column.index, tab.context_id);
+      send({ type: "focus_tab", context_id: tab.context_id });
       render();
     });
-    bar.append(button);
+    label.addEventListener("dblclick", () => {
+      if (tab.is_ephemeral) {
+        send({ type: "keep_tab", context_id: tab.context_id });
+      }
+    });
+    item.addEventListener("auxclick", (event) => {
+      if (event.button === 1) {
+        closeTab(tab.context_id);
+      }
+    });
+    item.addEventListener("contextmenu", (event) => showMenu(event, tabMenu(tab, column, columnCount)));
+    const close = button("×", "tab-close", () => closeTab(tab.context_id));
+    close.title = `Close ${tab.title}`;
+    close.setAttribute("aria-label", `Close ${tab.title}`);
+    item.append(label, close);
+    bar.append(item);
   }
 
   node.append(bar);
@@ -328,8 +408,8 @@ function render(): void {
 
   const columns = arrangeColumns(layout, picked);
   const main = element("main", "columns");
-  main.append(...columns.map(renderColumn));
-  app.replaceChildren(main);
+  main.append(...columns.map((column) => renderColumn(column, columns.length)));
+  workspace.replaceChildren(main);
   for (const view of views.values()) {
     if (!view.scroller.isConnected) {
       continue;
@@ -388,11 +468,30 @@ function connect(url: string): void {
     switch (message.type) {
       case "error":
         console.warn(`Humbug reported an error: ${message.message}`);
+        showError(message.message);
         return;
 
       case "layout":
+        if (layout === null) {
+          showWorkspace();
+        }
+
         onLayout(message);
         return;
+
+      case "folder":
+        filesPanel.receive(message);
+        return;
+
+      case "confirm_close": {
+        const contextId = message.context_id;
+        confirmClose(message, (choice) => {
+          if (choice !== null) {
+            send({ type: "close_tab", context_id: contextId, confirmed: choice });
+          }
+        });
+        return;
+      }
 
       case "diff":
         onDiff(message);
@@ -481,6 +580,7 @@ function connect(url: string): void {
         return;
     }
   });
+  socket.addEventListener("open", () => filesPanel.start());
   socket.addEventListener("close", () => {
     layout = null;
     socket = null;

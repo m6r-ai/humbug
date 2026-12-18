@@ -13,12 +13,14 @@ import pytest
 from diff_context.diff_context import DiffContext, create_diff_context
 from diff_context.diff_loader import DiffLoad
 from diff_context.diff_row import DiffRow, DiffRowType
+from mindspace.journal_entry import JournalActor
 from mindspace.mindspace import Mindspace
 from ai import AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource, AIReasoningCapability
 from conversation_context.conversation_context import ConversationContext, create_conversation_context
-from editor_context.editor_context import create_editor_context
+from editor_context.editor_context import EditorContext, create_editor_context
 from preview_context.preview_context import create_preview_context
 from terminal.terminal_state import TerminalState
+from user.user_settings import UserSettings
 from terminal_context.terminal_context import TerminalContext
 from ui import remote_diff_view as remote_diff_view_module
 from ui.ui_file_watcher import UIFileWatcher
@@ -122,7 +124,7 @@ def _mindspace() -> Mindspace:
 def _run(test, mindspace: Mindspace | None = None):
     """Start a server for mindspace, run test(server, port), and stop the server afterwards."""
     async def run():
-        server = UIServer(mindspace if mindspace is not None else _mindspace(), TOKEN, UIFileWatcher())
+        server = UIServer(mindspace if mindspace is not None else _mindspace(), TOKEN, UIFileWatcher(), UserSettings)
         port = await server.start()
         try:
             return await asyncio.wait_for(test(server, port), 5)
@@ -1074,3 +1076,197 @@ class TestTerminals:
 
         assert _run(test, open_mindspace)["message"] == "Terminal messages need a terminal the window is showing"
         assert received == []
+
+
+def _session(mindspace: Mindspace, messages: list[dict], wanted: list[str]):
+    """Send messages to the server in turn, and after each one return the first reply of the wanted type."""
+    async def test(_server, port):
+        client = await _connect(port)
+        await client.receive()
+        replies = []
+        for message, reply_type in zip(messages, wanted):
+            await client.send(json.dumps(message))
+            replies.append(await _receive_type(client, reply_type) if reply_type else None)
+
+        await client.close()
+        return replies
+
+    return _run(test, mindspace)
+
+
+class TestTabs:
+    """Opening, focusing and closing tabs from the window."""
+
+    def _editors(self, mindspace: Mindspace) -> None:
+        mindspace.contexts().register_model_factory(
+            "editor", lambda info, parameters: create_editor_context(info, parameters, mindspace)
+        )
+
+    def test_opening_a_file_sends_a_layout_with_it_focused(self, open_mindspace):
+        """A file the window opens appears in the layout as the focused tab."""
+        self._editors(open_mindspace)
+        _write_file(open_mindspace, "a.txt", b"hello\n")
+        layout = _session(
+            open_mindspace, [{"type": "open_path", "path": "a.txt", "context_type": None, "ephemeral": True}], ["layout"]
+        )[0]
+
+        assert [(context["title"], context["is_ephemeral"]) for context in layout["contexts"]] == [("a.txt", True)]
+        assert layout["focused_id"] == layout["contexts"][0]["context_id"]
+
+    def test_new_tabs_open_conversations_and_terminals(self, open_mindspace):
+        """New conversation and terminal tabs open from the window."""
+        open_mindspace.contexts().register_model_factory("terminal", lambda info, parameters: object())
+        layouts = _session(
+            open_mindspace,
+            [{"type": "new_tab", "context_type": "conversation"}, {"type": "new_tab", "context_type": "terminal"}],
+            ["layout", "layout"],
+        )
+
+        assert [context["context_type"] for context in layouts[-1]["contexts"]] == ["conversation", "terminal"]
+
+    @pytest.mark.parametrize("message, expected", [
+        ({"type": "open_path", "path": "missing.txt", "context_type": None, "ephemeral": False}, "missing.txt does not exist"),
+        ({"type": "open_path", "path": "../x", "context_type": None, "ephemeral": False}, "outside mindspace"),
+        ({"type": "open_path", "path": "a.txt", "context_type": "terminal", "ephemeral": False}, "missing what it needs"),
+        ({"type": "new_tab", "context_type": "spreadsheet"}, "A new_tab message is missing what it needs"),
+        ({"type": "focus_tab", "context_id": "nope"}, "A focus_tab message is missing what it needs"),
+        ({"type": "move_tab", "context_id": "TAB", "column": 9}, "There is no column 10"),
+    ])
+    def test_a_tab_message_that_cannot_be_done_is_answered_with_an_error(self, open_mindspace, message, expected):
+        """An open of a path that cannot be opened, or an action on no tab, is answered with an error."""
+        context_id = open_mindspace.contexts().open("preview", title="p", path=open_mindspace.mindspace_path())
+        message = {key: context_id if value == "TAB" else value for key, value in message.items()}
+        reply = _session(open_mindspace, [message], ["error"])[0]
+
+        assert expected in reply["message"]
+
+    def test_focusing_a_tab_is_sent_back_in_the_layout(self, open_mindspace):
+        """Focusing a tab makes it the focused tab of the layout."""
+        registry = open_mindspace.contexts()
+        first = registry.open("preview", title="a", path=open_mindspace.mindspace_path())
+        registry.open("conversation", title="b", path=os.path.join(open_mindspace.conversations_dir(), "b.conv"))
+        layout = _session(open_mindspace, [{"type": "focus_tab", "context_id": first}], ["layout"])[0]
+
+        assert layout["focused_id"] == first
+
+    def test_the_tabs_shown_are_saved_as_each_columns_current_tab(self, open_mindspace):
+        """The tab the window shows in each column is what is saved as that column's current tab."""
+        registry = open_mindspace.contexts()
+        registry.open("preview", title="a", path=open_mindspace.mindspace_path())
+        shown = registry.open("conversation", title="b", path=os.path.join(open_mindspace.conversations_dir(), "b.conv"))
+
+        async def test(server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [shown]}))
+            await _receive_type(client, "conversation")
+            await client.close()
+            return server.current_by_column()
+
+        assert _run(test, open_mindspace) == {0: shown}
+
+
+class TestClosingTabs:
+    """Closing tabs, and what is asked first."""
+
+    def _modified_editor(self, mindspace: Mindspace, name: str = "a.txt") -> tuple[str, str]:
+        mindspace.contexts().register_model_factory(
+            "editor", lambda info, parameters: create_editor_context(info, parameters, mindspace)
+        )
+        path = _write_file(mindspace, name, b"one\n") if name else ""
+        context_id = mindspace.contexts().open("editor", path=path, title=name or "Untitled-1")
+        editor = mindspace.contexts().get_model(context_id, EditorContext)
+        editor.document().set_text("two\n")
+        mindspace.contexts().update(context_id, is_modified=True)
+        return context_id, path
+
+    def test_a_tab_without_unsaved_work_closes(self, open_mindspace):
+        """A tab with nothing to lose closes straight away."""
+        context_id = open_mindspace.contexts().open("preview", title="p", path=open_mindspace.mindspace_path())
+        layout = _session(open_mindspace, [{"type": "close_tab", "context_id": context_id}], ["layout"])[0]
+
+        assert layout["contexts"] == []
+
+    def test_unsaved_changes_are_confirmed_then_saved(self, open_mindspace):
+        """Closing an editor with unsaved changes asks first, and saving then writes the file and closes it."""
+        context_id, path = self._modified_editor(open_mindspace)
+        asked, closed = _session(open_mindspace, [
+            {"type": "close_tab", "context_id": context_id},
+            {"type": "close_tab", "context_id": context_id, "confirmed": "save"},
+        ], ["confirm_close", "layout"])
+
+        assert asked == {"type": "confirm_close", "context_id": context_id, "reason": "unsaved", "title": "a.txt"}
+        assert closed["contexts"] == []
+        with open(path, encoding="utf-8") as f:
+            assert f.read() == "two\n"
+
+        assert open_mindspace.file_journal().all_entries()[-1].actor == JournalActor.HUMAN
+
+    def test_unsaved_changes_can_be_discarded(self, open_mindspace):
+        """Discarding closes the editor and leaves the file as it was."""
+        context_id, path = self._modified_editor(open_mindspace)
+        _session(open_mindspace, [{"type": "close_tab", "context_id": context_id, "confirmed": "discard"}], ["layout"])
+
+        with open(path, encoding="utf-8") as f:
+            assert f.read() == "one\n"
+
+    def test_a_save_that_cannot_be_made_leaves_the_tab_open(self, open_mindspace):
+        """An editor that cannot be saved stays open, and the window is told why."""
+        context_id, _ = self._modified_editor(open_mindspace, name="")
+        reply = _session(
+            open_mindspace, [{"type": "close_tab", "context_id": context_id, "confirmed": "save"}], ["error"]
+        )[0]
+
+        assert reply["message"] == "This window cannot save a file that has no name yet"
+        assert open_mindspace.contexts().get(context_id) is not None
+
+    def test_a_responding_conversation_is_confirmed_then_stopped(self, open_mindspace):
+        """Closing a conversation that is responding asks first, then stops the turn and closes it."""
+        path = os.path.join(open_mindspace.conversations_dir(), "c.conv")
+        context_id = open_mindspace.contexts().open("conversation", path=path, title="c")
+        conversation = open_mindspace.contexts().get_model(context_id, ConversationContext)
+        conversation._busy = True  # pylint: disable=protected-access
+        asked, closed = _session(open_mindspace, [
+            {"type": "close_tab", "context_id": context_id},
+            {"type": "close_tab", "context_id": context_id, "confirmed": "close"},
+        ], ["confirm_close", "layout"])
+
+        assert asked["reason"] == "busy"
+        assert closed["contexts"] == []
+        assert conversation.is_busy() is False
+
+
+class TestFolders:
+    """The folders the Files panel shows."""
+
+    def test_listed_folders_are_sent_and_sent_again_when_they_change(self, open_mindspace):
+        """Each folder the window lists is sent, and sent again when a file is added to it."""
+        _write_file(open_mindspace, "docs/a.md", b"a")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "list_folders", "paths": ["", "docs"]}))
+            first = [await _receive_type(client, "folder"), await _receive_type(client, "folder")]
+            await asyncio.sleep(1.1)
+            _write_file(open_mindspace, "docs/b.md", b"b")
+            changed = await asyncio.wait_for(_receive_type(client, "folder"), 4)
+            await client.close()
+            return first, changed
+
+        first, changed = _run(test, open_mindspace)
+        assert [folder["path"] for folder in first] == ["", "docs"]
+        assert "docs" in [entry["name"] for entry in first[0]["entries"]]
+        assert ".humbug" not in [entry["name"] for entry in first[0]["entries"]]
+        assert (changed["path"], [entry["name"] for entry in changed["entries"]]) == ("docs", ["a.md", "b.md"])
+
+    def test_a_folder_that_cannot_be_listed_is_refused(self, open_mindspace):
+        """A folder outside the mindspace is answered with an error, and a missing one is sent as missing."""
+        replies = _session(
+            open_mindspace,
+            [{"type": "list_folders", "paths": [".."]}, {"type": "list_folders", "paths": ["gone"]}],
+            ["error", "folder"],
+        )
+
+        assert "outside mindspace" in replies[0]["message"]
+        assert (replies[1]["path"], replies[1]["missing"]) == ("gone", True)

@@ -54,7 +54,7 @@ async def run(mindspace_path: str | None) -> int:
         return 1
 
     token = secrets.token_urlsafe(32)
-    server = UIServer(backend.mindspace(), token, UIFileWatcher())
+    server = UIServer(backend.mindspace(), token, UIFileWatcher(), backend.user_settings)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signal_number in (signal.SIGINT, signal.SIGTERM):
@@ -78,7 +78,7 @@ async def run(mindspace_path: str | None) -> int:
 
     finally:
         await server.close()
-        backend.shut_down()
+        backend.shut_down(server.current_by_column())
 
         # Shutting down asks each terminal's process to end on the event loop.
         # Give those requests a moment to run before asyncio.run cancels them.

@@ -618,6 +618,20 @@ by the server, which is on the window's machine while it listens only on loopbac
 `http` and `https` links are opened; any other scheme could start whatever program the system
 has registered for it.
 
+The window manages its tabs by asking the server, which applies the Qt desktop's tab manager's
+rules (`ui_tabs.py`): a tab the user opens goes in the focused tab's column and is focused; a
+tab another context opens (an AI's, say) goes in the column beside it and takes no focus;
+opening a tab closes the ephemeral tab in its column; an ephemeral tab that is changed, kept or
+moved becomes permanent; and a column left empty is removed.  The rules react to registry
+events, so they hold however a tab was opened.  A file opens as the Files panel opens it (a
+preview for a folder or an image, otherwise an editor), and a file already open is brought
+forward.  Closing a tab that would lose unsaved changes or stop a responding conversation is
+not done at once: the server sends `confirm_close`, and the window asks again with the user's
+answer; a save that fails leaves the tab open.  The tab each column shows is what the session
+saves as that column's current tab.  The Files panel asks for the folders it has open
+(`list_folders`), and the server sends each one's entries (`folder_listing.py`), again whenever
+they change; nothing outside the mindspace, and never `.humbug`, is listed.
+
 `python -m ui` opens the window app built from `client/` (`ui_window.py`), passing it the
 server's address in the `HUMBUG_UI_URL` environment variable rather than on its command line,
 and shuts the backend down when the window closes.  It refuses to start if the window has not
@@ -652,8 +666,10 @@ the page the server's address.
   type-checks and builds the page.
 - Message decoding (`src/protocol.ts`, which checks every message from the server before
   it is used), layout, diff, address, editing, highlighting, settings-choice and terminal-frame
-  logic live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
-  `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`) draw.  The page builds its DOM with `textContent`,
+  logic, the Files panel's folder tree (`src/files.ts`) and where a tab can move (`src/tab-moves.ts`)
+  live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
+  `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`, `src/files-panel.ts`,
+  `src/menu.ts`, `src/confirm.ts`) draw.  The page builds its DOM with `textContent`,
   never from HTML strings.
 
 ## `tools/` Directory

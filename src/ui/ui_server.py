@@ -7,7 +7,7 @@ import logging
 import mimetypes
 import os
 import webbrowser
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from typing import Any, Protocol, TypeGuard
 from urllib.parse import parse_qs, urlsplit
 
@@ -17,19 +17,23 @@ from conversation_context.conversation_context import ConversationContext
 from diff_context.diff_context import DiffContext
 from editor_context.editor_context import EditorContext
 from mindspace.mindspace import Mindspace
+from mindspace.journal_entry import JournalActor
 from mindspace.mindspace_error import MindspaceError
 from preview_context.preview_content import IMAGE_EXTENSIONS
 from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewIOError
 from terminal_context.terminal_context import TerminalContext
+from user.user_settings import UserSettings
 
 from ui.conversation_settings import settings_from_window, settings_options
+from ui.folder_listing import list_folder
 from ui.remote_conversation_view import RemoteConversationView
 from ui.remote_diff_view import RemoteDiffView
 from ui.remote_editor_view import RemoteEditorView
 from ui.remote_preview_view import RemotePreviewView
 from ui.remote_terminal_view import RemoteTerminalView
 from ui.ui_file_watcher import UIFileWatcher
+from ui.ui_tabs import UITabs
 from ui.websocket import WebSocket, WebSocketClosed, accept_key
 
 
@@ -39,6 +43,7 @@ IMAGE_PATH = "/image"
 MAX_IMAGE_SIZE = 50 * 1024 * 1024
 MAX_REQUEST_SIZE = 8192
 REQUEST_TIMEOUT = 10.0
+TAB_MESSAGES = ("open_path", "new_tab", "focus_tab", "keep_tab", "move_tab", "close_tab")
 MAX_TERMINAL_SIZE = 1000
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
@@ -86,7 +91,13 @@ class UIServer:
     that context.  See ADR-0027.
     """
 
-    def __init__(self, mindspace: Mindspace, token: str, file_watcher: UIFileWatcher) -> None:
+    def __init__(
+        self,
+        mindspace: Mindspace,
+        token: str,
+        file_watcher: UIFileWatcher,
+        user_settings: Callable[[], UserSettings],
+    ) -> None:
         """
         Prepare a server for a mindspace's contexts.
 
@@ -94,12 +105,17 @@ class UIServer:
             mindspace: The open mindspace.
             token: The secret a client must present to connect.
             file_watcher: Watches the files the shown contexts depend on.
+            user_settings: Returns the user's settings, which say how files are sorted.
         """
         self._mindspace = mindspace
         self._registry = mindspace.contexts()
         self._token = token
         self._file_watcher = file_watcher
         self._views: dict[str, RemoteView] = {}
+        self._user_settings = user_settings
+        self._tabs = UITabs(mindspace)
+        self._shown_ids: list[str] = []
+        self._folders: dict[str, tuple[str, Callable[[str], None]]] = {}
         self._actions: set[asyncio.Task] = set()
         self._server: asyncio.Server | None = None
         self._client: WebSocket | None = None
@@ -117,6 +133,7 @@ class UIServer:
         Returns:
             The port the server is listening on.
         """
+        self._tabs.start()
         self._server = await asyncio.start_server(self._handle_connection, LOOPBACK_HOST, port)
         return self._server.sockets[0].getsockname()[1]
 
@@ -129,6 +146,26 @@ class UIServer:
             self._server.close()
             await self._server.wait_closed()
             self._server = None
+
+        self._tabs.stop()
+
+    def current_by_column(self) -> dict[int, str]:
+        """
+        Return the tab the window last showed in each column, to be saved with the session.
+
+        Before the window has said what it shows, this is what the session was
+        restored with.
+        """
+        if not self._shown_ids:
+            return self._registry.get_current_by_column()
+
+        current: dict[int, str] = {}
+        for context_id in self._shown_ids:
+            info = self._registry.get(context_id)
+            if info is not None:
+                current[info.column] = context_id
+
+        return current
 
     async def _handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """
@@ -288,6 +325,7 @@ class UIServer:
 
             self._registry.unregister_callback(ContextEvent.CLOSED, self._on_context_closed)
             self._show([])
+            self._watch_folders([])
             sender.cancel()
             self._client = None
             self._logger.info("Client disconnected")
@@ -316,7 +354,21 @@ class UIServer:
                 self._queue({"type": "error", "message": "A show message needs a list of context IDs"})
                 return
 
+            self._shown_ids = context_ids
             self._show(context_ids)
+            return
+
+        if message_type in TAB_MESSAGES:
+            self._tab_message(message_type, data)
+            return
+
+        if message_type == "list_folders":
+            paths = data.get("paths")
+            if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+                self._queue({"type": "error", "message": "A list_folders message needs a list of folder paths"})
+                return
+
+            self._watch_folders(paths)
             return
 
         if message_type == "conversation_action":
@@ -612,6 +664,164 @@ class UIServer:
 
         return body, mimetypes.guess_type(path)[0] or "application/octet-stream"
 
+    def _tab_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """
+        Open, focus, keep, move or close a tab, as the user asked.
+
+        Args:
+            message_type: What the user asked for.
+            data: The message.
+        """
+        try:
+            if message_type == "open_path":
+                path, kind, ephemeral = data.get("path"), data.get("context_type"), data.get("ephemeral")
+                if isinstance(path, str) and kind in ("editor", "preview", None) and isinstance(ephemeral, bool):
+                    self._tabs.open_path(path, kind, ephemeral)
+                    return
+
+            elif message_type == "new_tab":
+                kind = data.get("context_type")
+                if kind == "conversation":
+                    self._tabs.new_conversation()
+                    return
+
+                if kind == "terminal":
+                    self._tabs.new_terminal()
+                    return
+
+            else:
+                context_id = data.get("context_id")
+                if isinstance(context_id, str) and self._registry.get(context_id) is not None:
+                    self._act_on_tab(message_type, context_id, data)
+                    return
+
+        except (MindspaceError, ValueError) as e:
+            self._queue({"type": "error", "message": str(e)})
+            return
+
+        self._queue({"type": "error", "message": f"A {message_type} message is missing what it needs"})
+
+    def _act_on_tab(self, message_type: str, context_id: str, data: dict[str, Any]) -> None:
+        """Focus, keep, move or close an open tab."""
+        if message_type == "focus_tab":
+            self._tabs.focus(context_id)
+
+        elif message_type == "keep_tab":
+            self._tabs.keep(context_id)
+
+        elif message_type == "move_tab":
+            column = data.get("column")
+            if not isinstance(column, int) or isinstance(column, bool):
+                raise ValueError("A move_tab message needs a column")
+
+            self._tabs.move(context_id, column)
+
+        else:
+            confirmed = data.get("confirmed")
+            self._close_tab(context_id, confirmed if isinstance(confirmed, str) else None)
+
+    def _close_tab(self, context_id: str, confirmed: str | None) -> None:
+        """
+        Close a tab, asking the window to confirm first if it would lose unsaved changes or stop a turn.
+
+        The window is sent `confirm_close` with the reason, and asks again with
+        the user's answer: "save" or "discard" for unsaved changes, "close" for
+        a conversation that is responding.  A save that fails leaves the tab open.
+
+        Args:
+            context_id: The tab to close.
+            confirmed: The user's answer, or None if they have not been asked.
+        """
+        info = self._registry.get(context_id)
+        if info is None:
+            return
+
+        editor = self._registry.get_model(context_id, EditorContext)
+        conversation = self._registry.get_model(context_id, ConversationContext)
+        if editor is not None and info.is_modified:
+            if confirmed not in ("save", "discard"):
+                self._queue({"type": "confirm_close", "context_id": context_id, "reason": "unsaved", "title": info.title})
+                return
+
+            if confirmed == "save":
+                problem = self._save_editor(context_id, editor)
+                if problem is not None:
+                    self._queue({"type": "error", "message": problem})
+                    return
+
+        if conversation is not None and conversation.is_busy():
+            if confirmed != "close":
+                self._queue({"type": "confirm_close", "context_id": context_id, "reason": "busy", "title": info.title})
+                return
+
+            conversation.cancel()
+
+        self._registry.close(context_id)
+
+    def _save_editor(self, context_id: str, editor: EditorContext) -> str | None:
+        """Save an editor as the user, returning why it could not be saved, or None."""
+        view = self._views.get(context_id)
+        if isinstance(view, RemoteEditorView):
+            return view.save()
+
+        if not editor.document().path():
+            return "This window cannot save a file that has no name yet"
+
+        try:
+            editor.write_to_file(JournalActor.HUMAN, "")
+
+        except (OSError, ValueError) as e:
+            return f"Could not save {editor.document().path()}: {e}"
+
+        return None
+
+    def _watch_folders(self, paths: list[str]) -> None:
+        """
+        Make the folders the Files panel shows exactly those the window named, sending each one's entries.
+
+        A folder is sent again whenever its entries change.
+
+        Args:
+            paths: The folders, relative to the mindspace; "" is the mindspace itself.
+        """
+        wanted = set(paths)
+        for path in [path for path in self._folders if path not in wanted]:
+            absolute, callback = self._folders.pop(path)
+            self._file_watcher.unwatch_file(absolute, callback)
+
+        for path in paths:
+            if path in self._folders:
+                continue
+
+            try:
+                absolute, _relative = self._mindspace.resolve_tool_path(
+                    os.path.join(self._mindspace.mindspace_path(), path)
+                )
+
+            except MindspaceError as e:
+                self._queue({"type": "error", "message": str(e)})
+                continue
+
+            callback = self._folder_changed(path)
+            self._file_watcher.watch_file(absolute, callback)
+            self._folders[path] = (absolute, callback)
+            self._send_folder(path)
+
+    def _folder_changed(self, path: str) -> Callable[[str], None]:
+        """Return what sends a folder again when the file watcher reports it changed."""
+        return lambda _changed: self._send_folder(path)
+
+    def _send_folder(self, path: str) -> None:
+        """Send a folder's entries, or that it is gone."""
+        try:
+            listing = list_folder(self._mindspace, path, self._user_settings().file_sort_order)
+
+        except (MindspaceError, OSError):
+            self._queue({"type": "folder", "path": path, "entries": [], "missing": True})
+            return
+
+        self._queue({"type": "folder", **listing, "missing": False})
+
     def _show(self, context_ids: list[str]) -> None:
         """
         Make the shown contexts exactly those the client named.
@@ -737,7 +947,7 @@ class UIServer:
             "focused_id": self._registry.current_context_id(),
             "num_columns": self._registry.num_columns(),
             "current_by_column": {
-                str(column): context_id for column, context_id in self._registry.get_current_by_column().items()
+                str(column): context_id for column, context_id in self.current_by_column().items()
             },
         }
 

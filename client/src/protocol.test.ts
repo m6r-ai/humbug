@@ -345,3 +345,24 @@ describe("parseServerMessage for conversation settings", () => {
     });
   }
 });
+
+describe("parseServerMessage for folders and closing", () => {
+  test("a folder and a request to confirm a close are decoded", () => {
+    for (const message of [
+      { type: "folder", path: "docs", entries: [{ name: "a.md", is_dir: false }], missing: false },
+      { type: "confirm_close", context_id: "c", reason: "unsaved", title: "a.md" },
+    ]) {
+      assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    }
+  });
+
+  for (const [name, message] of [
+    ["an entry without a name", { type: "folder", path: "", entries: [{ name: "", is_dir: false }], missing: false }],
+    ["a folder without missing", { type: "folder", path: "", entries: [] }],
+    ["an unknown reason", { type: "confirm_close", context_id: "c", reason: "bored", title: "t" }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});

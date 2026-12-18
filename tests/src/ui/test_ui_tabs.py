@@ -1,0 +1,193 @@
+"""Tests for how the window's tabs are opened, placed, moved and closed."""
+
+import asyncio
+import os
+
+import pytest
+
+from mindspace.mindspace import Mindspace
+from mindspace.mindspace_error import MindspaceError
+from ui.ui_tabs import UITabs
+
+
+@pytest.fixture
+def mindspace(tmp_path):
+    """A mindspace with a few files, open."""
+    model = Mindspace(on_settings_changed=lambda: None, on_interactions_updated=lambda: None)
+    path = os.path.realpath(str(tmp_path / "ms"))
+    model.create_mindspace(path, [])
+    model.open_mindspace(path)
+    os.makedirs(os.path.join(path, "docs"))
+    for name in ("a.py", "b.py", "docs/c.md", "logo.png"):
+        with open(os.path.join(path, name), "w", encoding="utf-8") as f:
+            f.write("x\n")
+
+    yield model
+
+    model.close_mindspace()
+
+
+def _with_tabs(mindspace: Mindspace, action):
+    """Run an action with the tab rules kept, letting deferred changes happen, and return its result."""
+    async def run():
+        tabs = UITabs(mindspace)
+        tabs.start()
+        try:
+            result = action(tabs)
+            await asyncio.sleep(0)
+            return result
+
+        finally:
+            tabs.stop()
+
+    return asyncio.run(run())
+
+
+def _columns(mindspace: Mindspace) -> list[list[str]]:
+    """Return each column's tab titles, in order."""
+    registry = mindspace.contexts()
+    return [[info.title for info in registry.column_members(column)] for column in range(registry.num_columns())]
+
+
+class TestOpening:
+    """Opening files and new tabs."""
+
+    def test_a_file_opens_in_an_editor_and_is_focused(self, mindspace):
+        """A text file opens in an editor, as a permanent tab, and becomes the focused tab."""
+        context_id = _with_tabs(mindspace, lambda tabs: tabs.open_path("a.py", None, False))
+        info = mindspace.contexts().get(context_id)
+
+        assert (info.context_type, info.title, info.is_ephemeral) == ("editor", "a.py", False)
+        assert info.path == os.path.join(mindspace.mindspace_path(), "a.py")
+        assert mindspace.contexts().current_context_id() == context_id
+
+    def test_images_and_folders_open_in_a_preview(self, mindspace):
+        """An image or a folder opens in a preview, as the Files panel opens them."""
+        image, folder = _with_tabs(
+            mindspace, lambda tabs: (tabs.open_path("logo.png", None, False), tabs.open_path("docs", None, False))
+        )
+
+        assert mindspace.contexts().get(image).context_type == "preview"
+        assert mindspace.contexts().get(folder).context_type == "preview"
+
+    def test_a_file_already_open_is_brought_forward(self, mindspace):
+        """Opening a file that has a tab focuses that tab, and opening it to keep makes it permanent."""
+        first, second = _with_tabs(
+            mindspace, lambda tabs: (tabs.open_path("a.py", None, True), tabs.open_path("a.py", None, False))
+        )
+
+        assert first == second
+        assert mindspace.contexts().get(first).is_ephemeral is False
+        assert len(mindspace.contexts()) == 1
+
+    @pytest.mark.parametrize("path, kind", [
+        ("missing.py", None), ("docs", "editor"), ("a.py", "terminal"), ("../outside.py", None), (".humbug", None),
+    ])
+    def test_paths_that_cannot_be_opened_are_refused(self, mindspace, path, kind):
+        """A missing path, a folder in an editor, an unknown kind, or a path outside the mindspace is refused."""
+        with pytest.raises((MindspaceError, ValueError)):
+            _with_tabs(mindspace, lambda tabs: tabs.open_path(path, kind, False))
+
+        assert len(mindspace.contexts()) == 0
+
+    def test_new_conversations_and_terminals_open_in_the_focused_column(self, mindspace):
+        """A new tab opens in the column of the focused tab."""
+        def act(tabs):
+            tabs.open_path("a.py", None, False)
+            tabs.move(tabs.open_path("b.py", None, False), 1)
+            return tabs.new_conversation(), tabs.new_terminal()
+
+        conversation, terminal = _with_tabs(mindspace, act)
+        registry = mindspace.contexts()
+
+        assert registry.get(conversation).column == 1
+        assert registry.get(conversation).path.startswith(mindspace.conversations_dir())
+        assert (registry.get(terminal).column, registry.get(terminal).title) == (1, "Terminal")
+        assert "User created new conversation" in mindspace.interactions().newest(1)[0].content
+
+
+class TestEphemeralTabs:
+    """Tabs that stay only until another opens."""
+
+    def test_an_ephemeral_tab_is_replaced_by_the_next_tab_in_its_column(self, mindspace):
+        """Opening a tab closes the ephemeral tab in its column."""
+        _with_tabs(mindspace, lambda tabs: (tabs.open_path("a.py", None, True), tabs.open_path("b.py", None, True)))
+
+        assert _columns(mindspace) == [["b.py"]]
+
+    def test_a_kept_or_changed_tab_stays(self, mindspace):
+        """A tab the user kept, or whose content changed, is not replaced."""
+        def act(tabs):
+            kept = tabs.open_path("a.py", None, True)
+            tabs.keep(kept)
+            changed = tabs.open_path("b.py", None, True)
+            mindspace.contexts().update(changed, is_modified=True)
+            tabs.open_path("docs/c.md", None, True)
+
+        _with_tabs(mindspace, act)
+
+        assert _columns(mindspace) == [["a.py", "b.py", "c.md"]]
+
+
+class TestPlacement:
+    """Where tabs go, and the columns they leave."""
+
+    def test_a_tab_another_opens_goes_beside_it_without_focus(self, mindspace):
+        """A tab opened for another context goes in the next column, and focus stays where it was."""
+        def act(tabs):
+            requester = tabs.open_path("a.py", None, False)
+            opened = mindspace.contexts().open("preview", title="p", requester_id=requester)
+            return requester, opened
+
+        requester, opened = _with_tabs(mindspace, act)
+        registry = mindspace.contexts()
+
+        assert registry.get(opened).column == 1
+        assert registry.current_context_id() == requester
+
+    def test_a_tab_opened_from_the_last_column_goes_back_when_there_is_no_room(self, mindspace):
+        """With every column in use, a tab opened from the last column goes in the one before it."""
+        def act(tabs):
+            ids = [mindspace.contexts().open("editor", title=str(column), column=column) for column in range(6)]
+            return mindspace.contexts().open("preview", title="p", requester_id=ids[5])
+
+        opened = _with_tabs(mindspace, act)
+
+        assert mindspace.contexts().get(opened).column == 4
+
+    def test_moving_a_tab_keeps_it_and_can_make_a_column(self, mindspace):
+        """A moved tab is permanent and focused, and moving to just past the last column makes one."""
+        def act(tabs):
+            tabs.open_path("b.py", None, False)
+            moved = tabs.open_path("a.py", None, True)
+            tabs.move(moved, 1)
+            return moved
+
+        moved = _with_tabs(mindspace, act)
+        info = mindspace.contexts().get(moved)
+
+        assert (info.column, info.is_ephemeral) == (1, False)
+        assert mindspace.contexts().current_context_id() == moved
+
+    def test_a_tab_cannot_be_moved_past_a_new_column(self, mindspace):
+        """A move to a column beyond the next new one is refused."""
+        with pytest.raises(ValueError):
+            _with_tabs(mindspace, lambda tabs: tabs.move(tabs.open_path("a.py", None, False), 2))
+
+    def test_moving_a_columns_only_tab_to_a_new_column_leaves_one_column(self, mindspace):
+        """A column's only tab moved to a new column leaves its column empty, which is removed."""
+        _with_tabs(mindspace, lambda tabs: tabs.move(tabs.open_path("a.py", None, False), 1))
+
+        assert _columns(mindspace) == [["a.py"]]
+
+    def test_an_emptied_column_is_removed(self, mindspace):
+        """When a column's last tab closes or moves away, the columns after it move up."""
+        def act(tabs):
+            for column in range(3):
+                mindspace.contexts().open("editor", title=str(column), column=column)
+
+            mindspace.contexts().close(mindspace.contexts().column_members(1)[0].context_id)
+
+        _with_tabs(mindspace, act)
+
+        assert _columns(mindspace) == [["0"], ["2"]]

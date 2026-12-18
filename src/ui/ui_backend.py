@@ -6,6 +6,7 @@ from context_model_setup import register_model_factories
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_error import MindspaceError
 from mindspace.mindspace_session import MindspaceSession
+from user.user_settings import UserSettings
 from user.user_settings_store import UserSettingsStore
 
 
@@ -42,6 +43,10 @@ class UIBackend:
         """Return the mindspace model."""
         return self._session.mindspace()
 
+    def user_settings(self) -> UserSettings:
+        """Return the user's settings."""
+        return self._settings_store.settings()
+
     def last_mindspace(self) -> str | None:
         """Return the path of the last mindspace opened by any frontend, or None."""
         return self._session.get_last_mindspace()
@@ -73,12 +78,15 @@ class UIBackend:
         if state:
             mindspace.contexts().restore_state(state)
 
-    def shut_down(self) -> None:
+    def shut_down(self, current_by_column: dict[int, str]) -> None:
         """
         Save the open contexts, then close the mindspace, which releases their models.
 
         The mindspace stays recorded as the last one opened, as it does when the Qt
         desktop quits, so the next start reopens it.
+
+        Args:
+            current_by_column: The tab the window last showed in each column.
         """
         mindspace = self._session.mindspace()
         if not mindspace.has_mindspace():
@@ -86,7 +94,7 @@ class UIBackend:
 
         contexts = mindspace.contexts()
         try:
-            mindspace.save_mindspace_state(contexts.save_state(current_by_column=contexts.get_current_by_column()))
+            mindspace.save_mindspace_state(contexts.save_state(current_by_column=current_by_column))
 
         except MindspaceError as e:
             self._logger.error("Failed to save mindspace state: %s", str(e))
