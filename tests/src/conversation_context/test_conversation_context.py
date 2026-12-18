@@ -4,7 +4,7 @@ import os
 from typing import Any
 
 from ai import (
-    AIConversationHistory, AIConversationParent, AIConversationSettings, AIMessage, AIMessageSource
+    AIConversation, AIConversationHistory, AIConversationParent, AIConversationSettings, AIMessage, AIMessageSource
 )
 from ai_transcript_conversation import AITranscriptConversation
 from context.context_info import ContextInfo
@@ -28,6 +28,10 @@ def _write_transcript(path: str, parent: AIConversationParent | None = None) -> 
         parent=parent,
     )
     AITranscriptConversation(path).set_conversation_history(history)
+
+
+def _no_log(_conversation: AIConversation, _content: str, _is_error: bool) -> None:
+    """Record nothing, for tests that are not about the interaction log."""
 
 
 def _settings(model: str) -> AIConversationSettings:
@@ -58,7 +62,7 @@ class TestCreateConversationContext:
         path = str(tmp_path / "c.conv")
         _write_transcript(path)
 
-        context = create_conversation_context(_info(path), {}, None)
+        context = create_conversation_context(_info(path), {}, None, _no_log)
 
         assert context.get_conversation_info()["message_count"] == 2
 
@@ -67,7 +71,7 @@ class TestCreateConversationContext:
         path = str(tmp_path / "c.conv")
         _write_transcript(path)
 
-        context = create_conversation_context(_info(path), {}, _settings("default-model"))
+        context = create_conversation_context(_info(path), {}, _settings("default-model"), _no_log)
 
         assert context.ai_transcript_conversation().conversation_settings().model == "default-model"
 
@@ -76,7 +80,7 @@ class TestCreateConversationContext:
         path = str(tmp_path / "c.conv")
         _write_transcript(path, parent=AIConversationParent(message_id="m-1", tool_call_id="t-1"))
 
-        context = create_conversation_context(_info(path), {}, None)
+        context = create_conversation_context(_info(path), {}, None, _no_log)
 
         assert context.get_conversation_info()["parent"] == {"message_id": "m-1", "tool_call_id": "t-1"}
 
@@ -86,7 +90,7 @@ class TestCreateConversationContext:
         transcript.update_conversation_settings(_settings("chosen-model"))
 
         context = create_conversation_context(
-            _info(transcript.path()), {"transcript": transcript}, _settings("default-model")
+            _info(transcript.path()), {"transcript": transcript}, _settings("default-model"), _no_log
         )
 
         assert context.ai_transcript_conversation() is transcript
@@ -96,10 +100,10 @@ class TestCreateConversationContext:
         """Settings changed since the last message survive a save and restore."""
         path = str(tmp_path / "c.conv")
         _write_transcript(path)
-        original = create_conversation_context(_info(path), {}, _settings("default-model"))
+        original = create_conversation_context(_info(path), {}, _settings("default-model"), _no_log)
         original.update_conversation_settings(_settings("changed-model"))
 
-        restored = create_conversation_context(_info(path), original.save_content_state(), _settings("default-model"))
+        restored = create_conversation_context(_info(path), original.save_content_state(), _settings("default-model"), _no_log)
 
         assert restored.ai_transcript_conversation().conversation_settings().model == "changed-model"
 
@@ -109,7 +113,7 @@ class TestCreateConversationContext:
         _write_transcript(path)
 
         context = create_conversation_context(
-            _info(path), {"path": path, "settings": {"model": "x"}}, _settings("default-model")
+            _info(path), {"path": path, "settings": {"model": "x"}}, _settings("default-model"), _no_log
         )
 
         assert context.ai_transcript_conversation().conversation_settings().model == "default-model"
@@ -121,7 +125,7 @@ class TestView:
     def _context(self, tmp_path) -> ConversationContext:
         path = str(tmp_path / "c.conv")
         _write_transcript(path)
-        return create_conversation_context(_info(path), {}, None)
+        return create_conversation_context(_info(path), {}, None, _no_log)
 
     def test_scrolling_without_a_view_fails_and_says_why(self, tmp_path) -> None:
         """With no view attached, a scroll request reports that nothing is showing the conversation."""
@@ -181,6 +185,6 @@ def test_the_transcript_path_is_what_is_persisted(tmp_path) -> None:
     path = str(tmp_path / "c.conv")
     _write_transcript(path)
 
-    state = create_conversation_context(_info(path), {}, None).save_content_state()
+    state = create_conversation_context(_info(path), {}, None, _no_log).save_content_state()
 
     assert os.path.samefile(state["path"], path)

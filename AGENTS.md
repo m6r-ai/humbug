@@ -150,6 +150,7 @@ it should not be added.
 
 ```text
 humbug/
+├── client/                 # The Tauri window for `python -m ui` (TypeScript and Rust)
 ├── docs/                   # Documentation
 ├── icons/                  # Application icons
 ├── menai-lib/              # Reusable Menai library modules for this mindspace
@@ -233,6 +234,15 @@ starting from the default settings.  On restore it applies the settings saved wi
 session.  `ConversationContextView` is what a frontend implements to be attached as a
 conversation's view.
 
+`ConversationContext` is also what every frontend acts through when the user sends a prompt,
+answers a tool approval, interrupts a tool's wait or cancels a turn, and it records the
+conversation's activity in the interaction log (prompts, responses, tool approvals, failures)
+for as long as the context is open, whether or not a view shows it.  A frontend must not call
+the transcript's `submit_message`, `approve_pending_tool_calls` and the like directly, or
+those actions would go unrecorded.  The log is written through a function the factory is given
+(`context_model_setup.conversation_interaction_log`), because `mindspace` depends on this
+module.  `is_displayable` is the one rule for which messages a conversation view shows.
+
 ### `src/conversation_dag/`
 Frontend-agnostic DAG model of the conversation files in a mindspace conversations
 directory (`ConversationDag`). Tracks delegation edges (from each child's parent
@@ -296,7 +306,8 @@ Context model for open diff tabs (`DiffContext`), the sources a diff is loaded f
 (`GitWorkingTreeDiffSource`, `JournalDiffSource`), and the row model a diff view is
 built from (`DiffRow`, `DiffViewBuilder`).  No Qt dependencies.
 `create_diff_context` is the diff type's model factory, and `DiffContextView` is what a
-frontend implements to be attached as a diff's view.
+frontend implements to be attached as a diff's view.  `load_diff` builds the rows a view
+shows, or the message it shows instead; every frontend loads a diff through it.
 
 ### `src/document_converter_ai_tool/`
 AI tool implementation for converting documents between supported formats (e.g. Markdown ↔ DOCX).
@@ -523,6 +534,9 @@ preview's content for a file or directory (`PreviewContent`).  The model owns th
 it reads it when first needed and again whenever a view reloads it, so the AI searches
 what the tab shows.  `create_preview_context` is the preview type's model factory, and
 `PreviewContextView` is what a frontend implements to be attached as a preview's view.
+`follow_preview_link` is what every frontend does when the user follows a link in a
+preview: it opens, or focuses, a preview of the path the link names, and leaves an
+external link to the frontend.
 
 ### `src/syntax/`
 Language-specific syntax highlighting system.
@@ -560,6 +574,31 @@ connection must present the token printed in the URL on startup; the request lin
 logged because it carries the token.  The client is sent the layout of the open contexts on
 connecting and whenever it changes.  No Qt dependencies.
 
+The client says which contexts it is showing (a `show` message naming them all), and the
+server attaches a remote view to each of their models and detaches it when the context is
+no longer shown, closes, or the client goes; a model therefore has a view only while the
+window shows it, as ADR-0026 intends.  A remote view implements the model's view protocol
+by sending the window messages, and sends what the window needs to draw the context: so
+far diffs (`remote_diff_view.py`), previews (`remote_preview_view.py`), each resent when
+a file it was built from changes, and conversations (`remote_conversation_view.py`), sent
+whole when shown and then message by message as they are added, streamed or completed,
+with the turn's state (in progress, a tool call awaiting approval, a tool's wait).  The
+window acts on a conversation with a `conversation_action` message, which the server
+carries out through the `ConversationContext`.  Markdown is parsed on the server with Humbug's own
+parser and sent as a tree of nodes (`markdown_tree.py`), so the window adds no Markdown
+library and draws the same structure the Qt desktop does.  `UIFileWatcher` gives the
+shared `FileChangeTracker` a clock on the event loop.
+
+The server also answers `GET /image?token=…&path=…` with an image file for a preview.  It
+serves only files with an image extension, and resolves the path with
+`Mindspace.resolve_tool_path`, so nothing outside the mindspace or under `.humbug/` is ever
+served.  The window never fetches web images itself.
+
+`python -m ui` opens the window app built from `client/` (`ui_window.py`), passing it the
+server's address in the `HUMBUG_UI_URL` environment variable rather than on its command line,
+and shuts the backend down when the window closes.  It refuses to start if the window has not
+been built.
+
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and
 keeps the AI backends in step with them (`UserSettingsStore`, which reports changes
@@ -574,6 +613,23 @@ The single source of truth for the Humbug version number (`CURRENT_VERSION`).  T
 desktop app, `system_ai_tool`'s `get_system_info`, `pyproject.toml` (via
 `[tool.hatch.version]`) and the build scripts all read it from here, so bumping the
 version is a one-line change in `src/version/version.py`.
+
+## `client/` Directory
+
+The window for `python -m ui` (ADR-0027): a TypeScript page built with Vite, inside a Tauri 2
+shell.  It is the only place npm packages and Rust crates are used, and every one is pinned
+in a committed lock file (`package-lock.json`, `src-tauri/Cargo.lock`); add one only when the
+client cannot do without it.  No Humbug behaviour belongs here: the page draws what the
+server sends and asks the server to act, and the Rust side only opens the window and hands
+the page the server's address.
+
+- `npm install`, then `npm run app:build`, builds the window `python -m ui` runs.
+- `npm test` runs the page's tests with Node's built-in test runner; `npm run build`
+  type-checks and builds the page.
+- Message decoding (`src/protocol.ts`, which checks every message from the server before
+  it is used), layout, diff and address logic live in modules with no DOM access, so they
+  can be tested; `src/main.ts` and `src/preview.ts` draw.  The page builds its DOM with `textContent`,
+  never from HTML strings.
 
 ## `tools/` Directory
 

@@ -20,6 +20,7 @@ from ai_transcript_conversation import AITranscriptConversation
 
 # pylint: disable=wrong-import-position
 from desktop.conversation_tab.conversation_widget import ConversationWidget
+from tests.src.desktop.conftest import make_conversation_context
 
 
 @pytest.fixture
@@ -28,7 +29,7 @@ def widget(mindspace_sandbox) -> ConversationWidget:
     transcript_path = os.path.join(mindspace_sandbox.conversations_dir, "test.conv")
     transcript = AITranscriptConversation(transcript_path)
 
-    return ConversationWidget(transcript)
+    return ConversationWidget(make_conversation_context(transcript))
 
 
 def _add(widget: ConversationWidget, message: AIMessage) -> None:

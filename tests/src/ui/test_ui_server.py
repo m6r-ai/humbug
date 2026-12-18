@@ -5,12 +5,24 @@ import base64
 import json
 import os
 import struct
+from urllib.parse import quote
 
 import pytest
 
-from context.context_registry import ContextRegistry
+from diff_context.diff_context import DiffContext, create_diff_context
+from diff_context.diff_loader import DiffLoad
+from diff_context.diff_row import DiffRow, DiffRowType
+from mindspace.mindspace import Mindspace
+from conversation_context.conversation_context import create_conversation_context
+from preview_context.preview_context import create_preview_context
+from ui import remote_diff_view as remote_diff_view_module
+from ui.ui_file_watcher import UIFileWatcher
 from ui.ui_server import UIServer
 from ui.websocket import OPCODE_CLOSE, OPCODE_TEXT, accept_key
+
+# pylint: disable=unused-import
+import syntax.parser_imports
+# pylint: enable=unused-import
 
 from tests.src.ui.test_websocket import client_frame
 
@@ -97,10 +109,15 @@ async def _connect(port: int) -> _Client:
     return _Client(reader, writer)
 
 
-def _run(test, registry: ContextRegistry | None = None):
-    """Start a server for registry, run test(server, port), and stop the server afterwards."""
+def _mindspace() -> Mindspace:
+    """Return a mindspace model whose registry the tests open contexts in."""
+    return Mindspace(on_settings_changed=lambda: None, on_interactions_updated=lambda: None)
+
+
+def _run(test, mindspace: Mindspace | None = None):
+    """Start a server for mindspace, run test(server, port), and stop the server afterwards."""
     async def run():
-        server = UIServer(registry if registry is not None else ContextRegistry(), TOKEN)
+        server = UIServer(mindspace if mindspace is not None else _mindspace(), TOKEN, UIFileWatcher())
         port = await server.start()
         try:
             return await asyncio.wait_for(test(server, port), 5)
@@ -214,7 +231,8 @@ class TestLayout:
 
     def test_a_client_is_sent_the_layout_when_it_connects(self):
         """On connecting, the client receives the open contexts and their arrangement."""
-        registry = ContextRegistry()
+        mindspace = _mindspace()
+        registry = mindspace.contexts()
         first = registry.open("editor", path="/m/a.py", title="a.py")
         second = registry.open("terminal", title="Terminal")
 
@@ -224,7 +242,7 @@ class TestLayout:
             await client.close()
             return message
 
-        message = _run(test, registry)
+        message = _run(test, mindspace)
         assert message["type"] == "layout"
         assert [context["context_id"] for context in message["contexts"]] == [first, second]
         assert message["contexts"][0] == {
@@ -243,7 +261,8 @@ class TestLayout:
 
     def test_a_change_sends_the_new_layout(self):
         """Opening a context while a client is connected sends it the new layout."""
-        registry = ContextRegistry()
+        mindspace = _mindspace()
+        registry = mindspace.contexts()
 
         async def test(_server, port):
             client = await _connect(port)
@@ -253,12 +272,13 @@ class TestLayout:
             await client.close()
             return context_id, message
 
-        context_id, message = _run(test, registry)
+        context_id, message = _run(test, mindspace)
         assert [context["context_id"] for context in message["contexts"]] == [context_id]
 
     def test_a_burst_of_changes_sends_one_layout(self):
         """Several changes made together are sent as a single layout."""
-        registry = ContextRegistry()
+        mindspace = _mindspace()
+        registry = mindspace.contexts()
 
         async def test(_server, port):
             client = await _connect(port)
@@ -272,13 +292,14 @@ class TestLayout:
             await client.close()
             return message, following
 
-        message, following = _run(test, registry)
+        message, following = _run(test, mindspace)
         assert len(message["contexts"]) == 3
         assert following["type"] == "error"
 
     def test_a_disconnected_client_stops_receiving_changes(self):
         """Once the client has gone, changes to the layout are no longer sent anywhere."""
-        registry = ContextRegistry()
+        mindspace = _mindspace()
+        registry = mindspace.contexts()
 
         async def test(server, port):
             client = await _connect(port)
@@ -289,7 +310,7 @@ class TestLayout:
             await asyncio.sleep(0)
             return server._outgoing.qsize()  # pylint: disable=protected-access
 
-        assert _run(test, registry) == 0
+        assert _run(test, mindspace) == 0
 
 
 class TestMessages:
@@ -311,3 +332,430 @@ class TestMessages:
             return message
 
         assert _run(test) == {"type": "error", "message": f"Unknown message type: {reported}"}
+
+
+def _diff_mindspace(monkeypatch) -> Mindspace:
+    """Return a mindspace whose diffs have models, each loading as one unchanged row."""
+    monkeypatch.setattr(
+        remote_diff_view_module,
+        "load_diff",
+        lambda path, sequence, mindspace, mode: DiffLoad(rows=[DiffRow(DiffRowType.CONTEXT, path, path, 1, 1)], message=None),
+    )
+    mindspace = _mindspace()
+    mindspace.contexts().register_model_factory("diff", create_diff_context)
+    return mindspace
+
+
+async def _receive_type(client: _Client, message_type: str) -> dict:
+    """Return the next message of the given type, skipping layouts."""
+    while True:
+        message = await client.receive()
+        if message["type"] == message_type:
+            return message
+
+
+class TestShowingContexts:
+    """The contexts the client says it is showing."""
+
+    def test_a_shown_diff_is_sent_its_rows(self, monkeypatch):
+        """Showing a diff sends the client its rows."""
+        mindspace = _diff_mindspace(monkeypatch)
+        context_id = mindspace.contexts().open("diff", path="/m/a.py", title="a.py")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            message = await _receive_type(client, "diff")
+            await client.close()
+            return message
+
+        message = _run(test, mindspace)
+        assert message["context_id"] == context_id
+        assert message["rows"] == [["context", "/m/a.py", "/m/a.py", 1, 1]]
+
+    def test_a_shown_diff_has_a_view_until_it_is_no_longer_shown(self, monkeypatch):
+        """A diff's model can reach the window while it is shown, and not after."""
+        mindspace = _diff_mindspace(monkeypatch)
+        context_id = mindspace.contexts().open("diff", path="/m/a.py", title="a.py")
+        model = mindspace.contexts().get_model(context_id, DiffContext)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "diff")
+            while_shown = model.scroll_to_line(1)
+            await client.send(json.dumps({"type": "show", "context_ids": []}))
+            await client.send(json.dumps({"type": "ping"}))
+            await _receive_type(client, "error")
+            after = model.scroll_to_line(1)
+            await client.close()
+            return while_shown, after
+
+        assert _run(test, mindspace) == (True, False)
+
+    def test_showing_a_diff_again_does_not_resend_it(self, monkeypatch):
+        """A diff that stays shown is not sent again when the client repeats itself."""
+        mindspace = _diff_mindspace(monkeypatch)
+        context_id = mindspace.contexts().open("diff", path="/m/a.py", title="a.py")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            show = json.dumps({"type": "show", "context_ids": [context_id]})
+            await client.send(show)
+            await _receive_type(client, "diff")
+            await client.send(show)
+            await client.send(json.dumps({"type": "ping"}))
+            message = await client.receive()
+            await client.close()
+            return message
+
+        assert _run(test, mindspace)["type"] == "error"
+
+    def test_a_closed_diff_loses_its_view(self, monkeypatch):
+        """Closing a shown diff detaches its view."""
+        mindspace = _diff_mindspace(monkeypatch)
+        context_id = mindspace.contexts().open("diff", path="/m/a.py", title="a.py")
+        model = mindspace.contexts().get_model(context_id, DiffContext)
+
+        async def test(server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "diff")
+            mindspace.contexts().close(context_id)
+            views = dict(server._views)  # pylint: disable=protected-access
+            await client.close()
+            return views
+
+        assert _run(test, mindspace) == {}
+        assert model.scroll_to_line(1) is False
+
+    def test_a_disconnected_client_leaves_no_views(self, monkeypatch):
+        """When the client goes, every view it had is detached."""
+        mindspace = _diff_mindspace(monkeypatch)
+        context_id = mindspace.contexts().open("diff", path="/m/a.py", title="a.py")
+        model = mindspace.contexts().get_model(context_id, DiffContext)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "diff")
+            await client.close()
+            await asyncio.sleep(0.05)
+
+        _run(test, mindspace)
+        assert model.scroll_to_line(1) is False
+
+    def test_contexts_without_a_view_are_ignored(self, monkeypatch):
+        """Showing a context the window has no view for, or one that does not exist, sends nothing."""
+        mindspace = _diff_mindspace(monkeypatch)
+        editor_id = mindspace.contexts().open("editor", path="/m/a.py", title="a.py")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [editor_id, "missing"]}))
+            await client.send(json.dumps({"type": "ping"}))
+            message = await client.receive()
+            await client.close()
+            return message
+
+        assert _run(test, mindspace)["type"] == "error"
+
+    @pytest.mark.parametrize("message", [
+        {"type": "show"},
+        {"type": "show", "context_ids": "abc"},
+        {"type": "show", "context_ids": [1]},
+    ])
+    def test_a_malformed_show_message_is_answered_with_an_error(self, message):
+        """A show message without a list of context IDs is refused."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps(message))
+            reply = await client.receive()
+            await client.close()
+            return reply
+
+        assert _run(test) == {"type": "error", "message": "A show message needs a list of context IDs"}
+
+
+@pytest.fixture
+def open_mindspace(tmp_path):
+    """A real mindspace, open, with previews built by their factory."""
+    model = _mindspace()
+    path = os.path.realpath(str(tmp_path / "ms"))
+    model.create_mindspace(path, [])
+    model.open_mindspace(path)
+    model.contexts().register_model_factory(
+        "preview", lambda info, parameters: create_preview_context(info, parameters, model)
+    )
+    model.contexts().register_model_factory(
+        "conversation",
+        lambda info, parameters: create_conversation_context(info, parameters, None, lambda _c, _t, _e: None),
+    )
+    yield model
+
+    model.close_mindspace()
+
+
+def _write_file(mindspace: Mindspace, name: str, data: bytes) -> str:
+    path = os.path.join(mindspace.mindspace_path(), name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+
+    return path
+
+
+async def _http_get(port: int, target: str) -> tuple[str, dict[str, str], bytes]:
+    """Make one plain GET request, returning the status line, headers and body."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+    await writer.drain()
+    response = await reader.read()
+    writer.close()
+    head, _, body = response.partition(b"\r\n\r\n")
+    lines = head.decode().split("\r\n")
+    headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+
+    return lines[0], headers, body
+
+
+class TestPreviews:
+    """Previews shown in the window."""
+
+    def test_a_shown_preview_is_sent_its_content(self, open_mindspace):
+        """Showing a preview sends the window its blocks."""
+        path = _write_file(open_mindspace, "notes.md", b"# Notes\n")
+        context_id = open_mindspace.contexts().open("preview", path=path, title="notes.md")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            message = await _receive_type(client, "preview")
+            await client.close()
+            return message
+
+        message = _run(test, open_mindspace)
+        assert message["context_id"] == context_id
+        assert message["blocks"][0]["tree"]["children"][0]["kind"] == "heading"
+
+    def test_a_followed_link_opens_a_preview_of_its_target(self, open_mindspace):
+        """Following a local link from a preview opens a preview of the path it names."""
+        target = _write_file(open_mindspace, "other.md", b"other\n")
+        path = _write_file(open_mindspace, "notes.md", b"[other](other.md)\n")
+        contexts = open_mindspace.contexts()
+        context_id = contexts.open("preview", path=path, title="notes.md")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": "other.md"}))
+            message = await client.receive()
+            await client.close()
+            return message
+
+        message = _run(test, open_mindspace)
+        opened = contexts.get_by_path_and_type(target, "preview")
+        assert opened is not None
+        assert opened.context_id in [context["context_id"] for context in message["contexts"]]
+
+    @pytest.mark.parametrize("url, expected", [
+        ("https://example.com", "This window cannot open external links yet: https://example.com"),
+        ("missing.md", "does not exist"),
+    ])
+    def test_a_link_that_cannot_be_followed_is_answered_with_an_error(self, open_mindspace, url, expected):
+        """An external link, or one naming a missing path, is answered with an error."""
+        path = _write_file(open_mindspace, "notes.md", b"text\n")
+        context_id = open_mindspace.contexts().open("preview", path=path, title="notes.md")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": url}))
+            message = await _receive_type(client, "error")
+            await client.close()
+            return message
+
+        assert expected in _run(test, open_mindspace)["message"]
+
+    @pytest.mark.parametrize("message", [
+        {"type": "open_link", "url": "a.md"},
+        {"type": "open_link", "context_id": "p", "url": 3},
+    ])
+    def test_a_malformed_link_message_is_answered_with_an_error(self, message):
+        """An open_link message without a context and a URL is refused."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps(message))
+            reply = await client.receive()
+            await client.close()
+            return reply
+
+        assert _run(test) == {"type": "error", "message": "An open_link message needs a context ID and a URL"}
+
+    def test_links_can_only_be_followed_from_a_preview(self):
+        """A link followed from something other than a preview is refused."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "open_link", "context_id": "missing", "url": "a.md"}))
+            reply = await client.receive()
+            await client.close()
+            return reply
+
+        assert _run(test) == {"type": "error", "message": "Links can only be followed from a preview"}
+
+
+class TestImages:
+    """Images served for previews."""
+
+    def test_an_image_in_the_mindspace_is_served(self, open_mindspace):
+        """An image inside the mindspace is returned with its content type."""
+        path = _write_file(open_mindspace, "img/pic.png", b"\x89PNG data")
+
+        async def test(_server, port):
+            return await _http_get(port, f"/image?token={TOKEN}&path={quote(path)}")
+
+        status, headers, body = _run(test, open_mindspace)
+        assert status == "HTTP/1.1 200 OK"
+        assert headers["content-type"] == "image/png"
+        assert headers["cache-control"] == "no-store"
+        assert body == b"\x89PNG data"
+
+    def test_an_image_needs_the_token(self, open_mindspace):
+        """An image request without the token is refused."""
+        path = _write_file(open_mindspace, "pic.png", b"data")
+
+        async def test(_server, port):
+            return await _http_get(port, f"/image?path={quote(path)}")
+
+        assert _run(test, open_mindspace)[0] == "HTTP/1.1 401 Unauthorized"
+
+    def test_files_outside_the_mindspace_are_refused(self, open_mindspace, tmp_path):
+        """An image outside the mindspace is not served."""
+        outside = tmp_path / "outside.png"
+        outside.write_bytes(b"data")
+
+        async def test(_server, port):
+            return await _http_get(port, f"/image?token={TOKEN}&path={quote(str(outside))}")
+
+        assert _run(test, open_mindspace)[0] == "HTTP/1.1 403 Forbidden"
+
+    def test_humbug_files_are_refused(self, open_mindspace):
+        """Nothing under .humbug is served, even an image."""
+        path = _write_file(open_mindspace, ".humbug/pic.png", b"data")
+
+        async def test(_server, port):
+            return await _http_get(port, f"/image?token={TOKEN}&path={quote(path)}")
+
+        assert _run(test, open_mindspace)[0] == "HTTP/1.1 403 Forbidden"
+
+    def test_files_that_are_not_images_are_refused(self, open_mindspace):
+        """Only images are served."""
+        path = _write_file(open_mindspace, "secret.txt", b"data")
+
+        async def test(_server, port):
+            return await _http_get(port, f"/image?token={TOKEN}&path={quote(path)}")
+
+        assert _run(test, open_mindspace)[0] == "HTTP/1.1 403 Forbidden"
+
+    def test_a_missing_image_is_not_found(self, open_mindspace):
+        """An image that does not exist is reported as not found."""
+        path = os.path.join(open_mindspace.mindspace_path(), "missing.png")
+
+        async def test(_server, port):
+            return await _http_get(port, f"/image?token={TOKEN}&path={quote(path)}")
+
+        assert _run(test, open_mindspace)[0] == "HTTP/1.1 404 Not Found"
+
+    def test_a_request_without_a_path_is_refused(self, open_mindspace):
+        """An image request must name one path."""
+        async def test(_server, port):
+            return await _http_get(port, f"/image?token={TOKEN}")
+
+        assert _run(test, open_mindspace)[0] == "HTTP/1.1 400 Bad Request"
+
+
+class TestConversations:
+    """Conversations shown in the window, and what the user asks of them."""
+
+    def _open(self, mindspace: Mindspace) -> str:
+        path = os.path.join(mindspace.conversations_dir(), "chat.conv")
+        return mindspace.contexts().open("conversation", path=path, title="chat")
+
+    def test_a_shown_conversation_is_sent(self, open_mindspace):
+        """Showing a conversation sends the client its messages and state."""
+        context_id = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            message = await _receive_type(client, "conversation")
+            await client.close()
+            return message
+
+        message = _run(test, open_mindspace)
+        assert (message["context_id"], message["messages"], message["busy"]) == (context_id, [], False)
+
+    def test_a_prompt_is_sent_to_the_conversation(self, open_mindspace):
+        """A prompt the user writes reaches the conversation, which sends it back as a message."""
+        context_id = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "conversation")
+            await client.send(json.dumps({
+                "type": "conversation_action", "context_id": context_id, "action": "submit", "text": " Hello ",
+            }))
+            message = await _receive_type(client, "conversation_message")
+            await client.close()
+            return message
+
+        message = _run(test, open_mindspace)["message"]
+        assert message["source"] == "user"
+        assert message["tree"]["children"][0]["children"][0]["text"] == "Hello"
+
+    @pytest.mark.parametrize("action, expected", [
+        ({"action": "dance"}, "Unknown conversation action: 'dance'"),
+        ({"action": "submit", "text": "   "}, "Unknown conversation action: 'submit'"),
+        ({"action": "auto_approve", "enabled": "yes"}, "Unknown conversation action: 'auto_approve'"),
+    ])
+    def test_an_action_that_cannot_be_done_is_answered_with_an_error(self, open_mindspace, action, expected):
+        """An unknown action, or one missing what it needs, is refused."""
+        context_id = self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "conversation_action", "context_id": context_id, **action}))
+            message = await _receive_type(client, "error")
+            await client.close()
+            return message
+
+        assert _run(test, open_mindspace)["message"] == expected
+
+    def test_actions_need_a_conversation(self):
+        """An action naming something other than an open conversation is refused."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "conversation_action", "context_id": "nope", "action": "cancel"}))
+            reply = await client.receive()
+            await client.close()
+            return reply
+
+        assert _run(test) == {"type": "error", "message": "A conversation action needs an open conversation"}

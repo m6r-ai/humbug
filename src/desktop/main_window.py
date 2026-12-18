@@ -94,8 +94,8 @@ def _create_conversation_tab(
     if conversation_context is None:
         return None
 
-    transcript = conversation_context.ai_transcript_conversation()
-    return ConversationTab(info.context_id, transcript.path(), transcript, parent)
+    path = conversation_context.ai_transcript_conversation().path()
+    return ConversationTab(info.context_id, path, conversation_context, parent)
 
 
 def _create_editor_tab(

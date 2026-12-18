@@ -4,16 +4,32 @@ import binascii
 import hmac
 import json
 import logging
-from typing import Any
+import mimetypes
+import os
+from collections.abc import Coroutine
+from typing import Any, Protocol
 from urllib.parse import parse_qs, urlsplit
 
-from context.context_registry import ContextEvent, ContextRegistry
+from context.context_registry import ContextEvent
+from conversation_context.conversation_context import ConversationContext
+from diff_context.diff_context import DiffContext
+from mindspace.mindspace import Mindspace
+from mindspace.mindspace_error import MindspaceError
+from preview_context.preview_content import IMAGE_EXTENSIONS
+from preview_context.preview_context import PreviewContext, follow_preview_link
+from preview_context.preview_error import PreviewIOError
 
+from ui.remote_conversation_view import RemoteConversationView
+from ui.remote_diff_view import RemoteDiffView
+from ui.remote_preview_view import RemotePreviewView
+from ui.ui_file_watcher import UIFileWatcher
 from ui.websocket import WebSocket, WebSocketClosed, accept_key
 
 
 LOOPBACK_HOST = "127.0.0.1"
 WEBSOCKET_PATH = "/ws"
+IMAGE_PATH = "/image"
+MAX_IMAGE_SIZE = 50 * 1024 * 1024
 MAX_REQUEST_SIZE = 8192
 REQUEST_TIMEOUT = 10.0
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -35,6 +51,16 @@ class HandshakeRejected(Exception):
         self.reason = reason
 
 
+class RemoteView(Protocol):
+    """A context shown in the window, attached to its model while it is shown."""
+
+    def show(self) -> None:
+        """Attach to the model and send the window what it needs to draw the context."""
+
+    def hide(self) -> None:
+        """Detach from the model and stop whatever keeps the window up to date."""
+
+
 class UIServer:
     """
     Serves the open mindspace's contexts to one client at a time over a WebSocket.
@@ -42,19 +68,26 @@ class UIServer:
     The server listens only on the loopback interface, and accepts a connection only
     when it presents the token the server was started with.  The client is sent the
     layout of the open contexts when it connects, and again whenever the layout
-    changes.  See ADR-0027.
+    changes.  The client says which contexts it is showing, and the server attaches
+    a view to each of their models, which sends the client what it needs to show
+    that context.  See ADR-0027.
     """
 
-    def __init__(self, registry: ContextRegistry, token: str) -> None:
+    def __init__(self, mindspace: Mindspace, token: str, file_watcher: UIFileWatcher) -> None:
         """
         Prepare a server for a mindspace's contexts.
 
         Args:
-            registry: The open mindspace's context registry.
+            mindspace: The open mindspace.
             token: The secret a client must present to connect.
+            file_watcher: Watches the files the shown contexts depend on.
         """
-        self._registry = registry
+        self._mindspace = mindspace
+        self._registry = mindspace.contexts()
         self._token = token
+        self._file_watcher = file_watcher
+        self._views: dict[str, RemoteView] = {}
+        self._actions: set[asyncio.Task] = set()
         self._server: asyncio.Server | None = None
         self._client: WebSocket | None = None
         self._outgoing: asyncio.Queue[str] = asyncio.Queue()
@@ -85,9 +118,32 @@ class UIServer:
             self._server = None
 
     async def _handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        """Answer one connection's handshake and, if it is accepted, serve it until it closes."""
+        """
+        Answer one connection's request.
+
+        A request for an image is answered with the image.  A request to open a
+        WebSocket is answered with the handshake and, if it is accepted, served
+        until it closes.
+        """
         try:
-            key = await asyncio.wait_for(self._read_handshake(reader), REQUEST_TIMEOUT)
+            path, query, headers = await asyncio.wait_for(self._read_request(reader), REQUEST_TIMEOUT)
+            if path == IMAGE_PATH:
+                body, content_type = self._read_image(query)
+                writer.write(
+                    "HTTP/1.1 200 OK\r\n"
+                    f"Content-Type: {content_type}\r\n"
+                    f"Content-Length: {len(body)}\r\n"
+                    "Cache-Control: no-store\r\n"
+                    "X-Content-Type-Options: nosniff\r\n"
+                    "Connection: close\r\n\r\n".encode("ascii") + body
+                )
+                await self._close_writer(writer)
+                return
+
+            if path != WEBSOCKET_PATH:
+                raise HandshakeRejected(404, "Not Found")
+
+            key = self._websocket_key(headers)
             if self._client is not None:
                 raise HandshakeRejected(409, "Conflict")
 
@@ -109,14 +165,14 @@ class UIServer:
         client = WebSocket(reader, writer)
         await self._serve(client)
 
-    async def _read_handshake(self, reader: asyncio.StreamReader) -> str:
+    async def _read_request(self, reader: asyncio.StreamReader) -> tuple[str, dict[str, list[str]], dict[str, str]]:
         """
-        Read a connection's opening request and check it may open a WebSocket.
+        Read a connection's request, and check it is a GET from this machine with the token.
 
         The request line is never logged, because its query carries the token.
 
         Returns:
-            The client's Sec-WebSocket-Key.
+            The request's path, its query, and its headers keyed by lower-case name.
 
         Raises:
             HandshakeRejected: The request is refused.
@@ -154,13 +210,27 @@ class UIServer:
             raise HandshakeRejected(403, "Forbidden")
 
         target = urlsplit(parts[1])
-        if target.path != WEBSOCKET_PATH:
-            raise HandshakeRejected(404, "Not Found")
-
-        tokens = parse_qs(target.query).get("token", [])
+        query = parse_qs(target.query)
+        tokens = query.get("token", [])
         if len(tokens) != 1 or not hmac.compare_digest(tokens[0].encode("utf-8"), self._token.encode("utf-8")):
             raise HandshakeRejected(401, "Unauthorized")
 
+        return target.path, query, headers
+
+    @staticmethod
+    def _websocket_key(headers: dict[str, str]) -> str:
+        """
+        Check a request asks to open a WebSocket the server can speak.
+
+        Args:
+            headers: The request's headers, keyed by lower-case name.
+
+        Returns:
+            The client's Sec-WebSocket-Key.
+
+        Raises:
+            HandshakeRejected: The request is not a usable WebSocket handshake.
+        """
         if headers.get("upgrade", "").lower() != "websocket":
             raise HandshakeRejected(400, "Bad Request")
 
@@ -187,7 +257,9 @@ class UIServer:
         for event in ContextEvent:
             self._registry.register_callback(event, self._on_layout_changed)
 
+        self._registry.register_callback(ContextEvent.CLOSED, self._on_context_closed)
         sender = asyncio.create_task(self._send_outgoing(client))
+        self._logger.info("Client connected")
         self._queue_layout()
         try:
             while True:
@@ -201,25 +273,212 @@ class UIServer:
             for event in ContextEvent:
                 self._registry.unregister_callback(event, self._on_layout_changed)
 
+            self._registry.unregister_callback(ContextEvent.CLOSED, self._on_context_closed)
+            self._show([])
             sender.cancel()
             self._client = None
+            self._logger.info("Client disconnected")
 
     def _handle_message(self, message: str) -> None:
         """
-        Act on a message from the client.
-
-        No requests are defined yet, so every message is answered with an error.
+        Act on a message from the client, answering with an error if it cannot.
 
         Args:
             message: The message text.
         """
         try:
-            message_type = json.loads(message).get("type")
+            data = json.loads(message)
 
-        except (json.JSONDecodeError, AttributeError):
-            message_type = None
+        except json.JSONDecodeError:
+            data = None
+
+        if not isinstance(data, dict):
+            self._queue({"type": "error", "message": "Unknown message type: None"})
+            return
+
+        message_type = data.get("type")
+        if message_type == "show":
+            context_ids = data.get("context_ids")
+            if not isinstance(context_ids, list) or not all(isinstance(context_id, str) for context_id in context_ids):
+                self._queue({"type": "error", "message": "A show message needs a list of context IDs"})
+                return
+
+            self._show(context_ids)
+            return
+
+        if message_type == "conversation_action":
+            self._conversation_action(data)
+            return
+
+        if message_type == "open_link":
+            context_id = data.get("context_id")
+            url = data.get("url")
+            if not isinstance(context_id, str) or not isinstance(url, str):
+                self._queue({"type": "error", "message": "An open_link message needs a context ID and a URL"})
+                return
+
+            self._open_link(context_id, url)
+            return
 
         self._queue({"type": "error", "message": f"Unknown message type: {message_type!r}"})
+
+    def _conversation_action(self, data: dict[str, Any]) -> None:
+        """
+        Do what the user asked of a conversation: send a prompt, answer a tool call, or stop the turn.
+
+        Args:
+            data: The message, naming the conversation, the action, and what the action needs.
+        """
+        context_id = data.get("context_id")
+        model = self._registry.get_model(context_id, ConversationContext) if isinstance(context_id, str) else None
+        if model is None:
+            self._queue({"type": "error", "message": "A conversation action needs an open conversation"})
+            return
+
+        action = data.get("action")
+        text = data.get("text")
+        enabled = data.get("enabled")
+        if action == "submit" and isinstance(text, str) and text.strip():
+            self._run(model.submit(text.strip()))
+
+        elif action == "approve":
+            self._run(model.approve_tool_call())
+
+        elif action == "reject" and isinstance(text, str):
+            self._run(model.reject_tool_call(text or "User rejected tool call"))
+
+        elif action == "unsure":
+            self._run(model.answer_unsure())
+
+        elif action == "interrupt_wait":
+            self._run(model.interrupt_wait())
+
+        elif action == "cancel":
+            model.cancel()
+
+        elif action == "auto_approve" and isinstance(enabled, bool):
+            model.set_auto_approve_file_changes(enabled)
+
+        else:
+            self._queue({"type": "error", "message": f"Unknown conversation action: {action!r}"})
+
+    def _run(self, action: Coroutine[Any, Any, None]) -> None:
+        """Run an action the user asked for, keeping it alive until it finishes."""
+        task = asyncio.create_task(action)
+        self._actions.add(task)
+        task.add_done_callback(self._actions.discard)
+
+    def _open_link(self, context_id: str, url: str) -> None:
+        """
+        Follow a link the user clicked in a preview to the path it names.
+
+        Args:
+            context_id: The preview the link is in.
+            url: The link's target.
+        """
+        model = self._registry.get_model(context_id, PreviewContext)
+        if model is None:
+            self._queue({"type": "error", "message": "Links can only be followed from a preview"})
+            return
+
+        try:
+            if not follow_preview_link(model, url, self._registry, context_id):
+                self._queue({"type": "error", "message": f"This window cannot open external links yet: {url}"})
+
+        except PreviewIOError as e:
+            self._queue({"type": "error", "message": str(e)})
+
+    def _read_image(self, query: dict[str, list[str]]) -> tuple[bytes, str]:
+        """
+        Read an image file in the mindspace for a preview to show.
+
+        Only images inside the mindspace are served, never anything under
+        .humbug, by the same rule the AI's tools are held to.
+
+        Args:
+            query: The request's query, naming the image's path.
+
+        Returns:
+            The image's bytes and content type.
+
+        Raises:
+            HandshakeRejected: The path is not an image the window may show, or
+                cannot be read.
+        """
+        paths = query.get("path", [])
+        if len(paths) != 1:
+            raise HandshakeRejected(400, "Bad Request")
+
+        try:
+            path, _ = self._mindspace.resolve_tool_path(paths[0])
+
+        except MindspaceError as e:
+            raise HandshakeRejected(403, "Forbidden") from e
+
+        if os.path.splitext(path)[1].lower() not in IMAGE_EXTENSIONS:
+            raise HandshakeRejected(403, "Forbidden")
+
+        try:
+            if os.path.getsize(path) > MAX_IMAGE_SIZE:
+                raise HandshakeRejected(413, "Content Too Large")
+
+            with open(path, "rb") as f:
+                body = f.read()
+
+        except OSError as e:
+            raise HandshakeRejected(404, "Not Found") from e
+
+        return body, mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+    def _show(self, context_ids: list[str]) -> None:
+        """
+        Make the shown contexts exactly those the client named.
+
+        A context the client stops showing loses its view, and a newly shown one
+        gains one.  Only diffs, previews and conversations have views so far;
+        other contexts are ignored.
+
+        Args:
+            context_ids: The contexts the client is showing.
+        """
+        wanted = set(context_ids)
+        for context_id in [context_id for context_id in self._views if context_id not in wanted]:
+            self._views.pop(context_id).hide()
+
+        for context_id in context_ids:
+            if context_id in self._views:
+                continue
+
+            view = self._create_view(context_id)
+            if view is not None:
+                self._views[context_id] = view
+                view.show()
+
+    def _create_view(self, context_id: str) -> RemoteView | None:
+        """Return a view of a context, or None if the window cannot show it."""
+        info = self._registry.get(context_id)
+        if info is None:
+            return None
+
+        diff = self._registry.get_model(context_id, DiffContext)
+        if diff is not None:
+            return RemoteDiffView(context_id, info.path, diff, self._mindspace, self._file_watcher, self._queue)
+
+        preview = self._registry.get_model(context_id, PreviewContext)
+        if preview is not None:
+            return RemotePreviewView(context_id, preview, self._file_watcher, self._queue)
+
+        conversation = self._registry.get_model(context_id, ConversationContext)
+        if conversation is not None:
+            return RemoteConversationView(context_id, conversation, self._queue)
+
+        return None
+
+    def _on_context_closed(self, context_id: str) -> None:
+        """Drop the view of a context that has closed."""
+        view = self._views.pop(context_id, None)
+        if view is not None:
+            view.hide()
 
     async def _send_outgoing(self, client: WebSocket) -> None:
         """Send queued messages to the client in order."""

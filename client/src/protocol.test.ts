@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { parseServerMessage } from "./protocol.ts";
+import type { ContextSummary, LayoutMessage } from "./protocol.ts";
+
+function context(id: string, column: number, position: number): ContextSummary {
+  return {
+    context_id: id,
+    context_type: "editor",
+    path: `/m/${id}.py`,
+    title: `${id}.py`,
+    is_modified: false,
+    is_ephemeral: false,
+    read_only: false,
+    column,
+    position,
+  };
+}
+
+function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
+  return { type: "layout", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+}
+
+describe("parseServerMessage", () => {
+  test("a layout message is decoded with its contexts", () => {
+    const message = layout([context("a", 0, 0)], { focused_id: "a", current_by_column: { "0": "a" } });
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("an error message is decoded with its text", () => {
+    assert.deepEqual(parseServerMessage('{"type": "error", "message": "no"}'), { type: "error", message: "no" });
+  });
+
+  for (const [name, text] of [
+    ["not JSON", "{"],
+    ["not an object", "[1]"],
+    ["an unknown type", '{"type": "other"}'],
+    ["an error without text", '{"type": "error"}'],
+    ["a layout without contexts", '{"type": "layout", "focused_id": null, "num_columns": 1, "current_by_column": {}}'],
+    [
+      "a layout with a malformed context",
+      '{"type": "layout", "contexts": [{"context_id": 1}], "focused_id": null, "num_columns": 1, "current_by_column": {}}',
+    ],
+    [
+      "a layout with a fractional column count",
+      '{"type": "layout", "contexts": [], "focused_id": null, "num_columns": 1.5, "current_by_column": {}}',
+    ],
+    [
+      "a layout with a malformed current tab",
+      '{"type": "layout", "contexts": [], "focused_id": null, "num_columns": 1, "current_by_column": {"0": 3}}',
+    ],
+  ]) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(text), null);
+    });
+  }
+});
+
+describe("parseServerMessage for diffs", () => {
+  test("a diff message is decoded with its rows", () => {
+    const message = {
+      type: "diff",
+      context_id: "d1",
+      rows: [
+        ["context", "a", "a", 1, 1],
+        ["removed", "b", "", 2, null],
+        ["added", "", "c", null, 2],
+        ["changed", "d", "e", 3, 3],
+      ],
+      message: null,
+      initial_line: 2,
+    };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("a diff with a message and no rows is decoded", () => {
+    const message = { type: "diff", context_id: "d1", rows: [], message: "No differences", initial_line: null };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("a scroll request is decoded with its line", () => {
+    assert.deepEqual(parseServerMessage('{"type": "diff_scroll", "context_id": "d1", "line": 4}'), {
+      type: "diff_scroll",
+      context_id: "d1",
+      line: 4,
+    });
+  });
+
+  for (const [name, message] of [
+    ["a diff without a context", { type: "diff", rows: [], message: null, initial_line: null }],
+    ["a row of an unknown type", { type: "diff", context_id: "d", rows: [["moved", "", "", 1, 1]], message: null, initial_line: null }],
+    ["a row with too few parts", { type: "diff", context_id: "d", rows: [["context", "", "", 1]], message: null, initial_line: null }],
+    ["a row with a zero line", { type: "diff", context_id: "d", rows: [["context", "", "", 0, 1]], message: null, initial_line: null }],
+    ["a row with text that is not a string", { type: "diff", context_id: "d", rows: [["context", 1, "", 1, 1]], message: null, initial_line: null }],
+    ["a fractional initial line", { type: "diff", context_id: "d", rows: [], message: null, initial_line: 1.5 }],
+    ["a scroll to line zero", { type: "diff_scroll", context_id: "d", line: 0 }],
+    ["a scroll without a context", { type: "diff_scroll", line: 3 }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for previews", () => {
+  const tree = {
+    kind: "document",
+    children: [
+      { kind: "heading", level: 2, anchor: "intro", line: 0, children: [{ kind: "text", text: "Intro", children: [] }] },
+      { kind: "paragraph", line: 2, children: [{ kind: "link", url: "b.md", title: null, children: [] }] },
+      { kind: "code_block", language: "python", text: "x = 1", line: 4, children: [] },
+      { kind: "table_cell", header: true, align: "right", children: [] },
+    ],
+  };
+
+  test("a preview message is decoded with its blocks", () => {
+    const message = {
+      type: "preview",
+      context_id: "p1",
+      blocks: [
+        { kind: "markdown", tree, source: false },
+        { kind: "file", text: "x = 1\n", source: true },
+      ],
+      message: null,
+      initial_line: 3,
+    };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("scroll requests are decoded", () => {
+    assert.deepEqual(parseServerMessage('{"type": "preview_scroll_line", "context_id": "p1", "line": 2}'), {
+      type: "preview_scroll_line",
+      context_id: "p1",
+      line: 2,
+    });
+    assert.deepEqual(
+      parseServerMessage('{"type": "preview_scroll_block", "context_id": "p1", "block": 0, "viewport": "top"}'),
+      { type: "preview_scroll_block", context_id: "p1", block: 0, viewport: "top" },
+    );
+  });
+
+  function preview(blocks: unknown[]): string {
+    return JSON.stringify({ type: "preview", context_id: "p", blocks, message: null, initial_line: null });
+  }
+
+  function nested(depth: number): unknown {
+    let node: unknown = { kind: "text", text: "deep", children: [] };
+    for (let index = 0; index < depth; index++) {
+      node = { kind: "blockquote", children: [node] };
+    }
+
+    return node;
+  }
+
+  for (const [name, text] of [
+    ["an unknown node kind", preview([{ kind: "markdown", tree: { kind: "script", children: [] }, source: false }])],
+    ["a node without children", preview([{ kind: "markdown", tree: { kind: "document" }, source: false }])],
+    ["a heading level out of range", preview([{ kind: "markdown", tree: { kind: "heading", level: 9, children: [] }, source: false }])],
+    ["text that is not a string", preview([{ kind: "markdown", tree: { kind: "text", text: 3, children: [] }, source: false }])],
+    ["a block without its source flag", preview([{ kind: "file", text: "x" }])],
+    ["an unknown block kind", preview([{ kind: "video", source: false }])],
+    ["a tree nested too deeply", preview([{ kind: "markdown", tree: nested(250), source: false }])],
+    ["a scroll to an unknown placement", '{"type": "preview_scroll_block", "context_id": "p", "block": 0, "viewport": "left"}'],
+    ["a scroll to a negative block", '{"type": "preview_scroll_block", "context_id": "p", "block": -1, "viewport": "top"}'],
+    ["a scroll to line zero", '{"type": "preview_scroll_line", "context_id": "p", "line": 0}'],
+  ]) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(text), null);
+    });
+  }
+});
+
+describe("parseServerMessage for conversations", () => {
+  const entry = {
+    id: "m1",
+    source: "ai",
+    tree: { kind: "document", children: [{ kind: "paragraph", children: [{ kind: "text", text: "Hi", children: [] }] }] },
+    shown: true,
+    completed: false,
+    model: "model-x",
+    user_name: null,
+    error: false,
+  };
+  const approval = {
+    message_id: "m1",
+    tool: "filesystem",
+    operation: "write_file",
+    reason: "Write a.md",
+    context: null,
+    destructive: false,
+    file_change: true,
+  };
+
+  test("a conversation is decoded with its messages and state", () => {
+    const message = { type: "conversation", context_id: "c", messages: [entry], busy: true, approval, wait: 12.5 };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("a changed message, a change of state and a scroll are decoded", () => {
+    for (const message of [
+      { type: "conversation_message", context_id: "c", message: entry },
+      { type: "conversation_state", context_id: "c", busy: false, approval: null, wait: null },
+      { type: "conversation_scroll", context_id: "c", message_id: "m1" },
+    ]) {
+      assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    }
+  });
+
+  for (const [name, message] of [
+    ["a message from an unknown source", { type: "conversation_message", context_id: "c", message: { ...entry, source: "robot" } }],
+    ["a message without its shown flag", { type: "conversation_message", context_id: "c", message: { ...entry, shown: undefined } }],
+    ["an approval without its tool", { type: "conversation_state", context_id: "c", busy: true, approval: { ...approval, tool: 1 }, wait: null }],
+    ["a negative wait", { type: "conversation_state", context_id: "c", busy: true, approval: null, wait: -1 }],
+    ["a state without busy", { type: "conversation_state", context_id: "c", approval: null, wait: null }],
+    ["a scroll without a message", { type: "conversation_scroll", context_id: "c" }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    });
+  }
+});

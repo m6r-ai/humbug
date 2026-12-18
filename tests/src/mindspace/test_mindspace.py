@@ -40,6 +40,9 @@ class _FakeTranscript:
     def update_conversation_settings(self, settings: object) -> None:
         self.applied.append(settings)
 
+    def register_callback(self, _event: object, _callback: object) -> None:
+        pass
+
 
 def _register_conversation(registry: ContextRegistry, transcript: _FakeTranscript) -> str:
     """Open a conversation context whose model holds the given transcript."""
@@ -48,6 +51,7 @@ def _register_conversation(registry: ContextRegistry, transcript: _FakeTranscrip
         lambda info, _parameters: ConversationContext(
             context_id=info.context_id,
             ai_transcript_conversation=transcript,  # type: ignore[arg-type]
+            log_interaction=lambda _conversation, _content, _is_error: None,
         ),
     )
     return registry.open(context_type="conversation")

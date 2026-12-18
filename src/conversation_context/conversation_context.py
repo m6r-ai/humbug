@@ -1,10 +1,125 @@
+from collections.abc import Callable
+from dataclasses import dataclass
 import logging
 import re
 from typing import Any, Protocol
 
-from ai import AIConversationHistory, AIConversationSettings, AIMessage
+from ai import (
+    AIConversation, AIConversationEvent, AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource
+)
+from ai_tool import AIToolApprovalKind, AIToolCall
 from ai_transcript_conversation import AITranscriptConversation
 from context.context_info import ContextInfo
+
+
+LOG_PREVIEW_CHARS = 120
+
+
+ConversationInteractionLog = Callable[[AIConversation, str, bool], None]
+
+
+def summarize_for_log(text: str) -> str:
+    """
+    Return a single-line excerpt of text, for the interaction log.
+
+    Args:
+        text: Text to summarise.
+
+    Returns:
+        The text flattened onto one line, with a trailing ellipsis when shortened.
+    """
+    flat = " ".join(text.split())
+    if len(flat) <= LOG_PREVIEW_CHARS:
+        return flat
+
+    return f"{flat[:LOG_PREVIEW_CHARS]}..."
+
+
+def tool_call_label(tool_call: AIToolCall) -> str:
+    """Return a human-readable label for a tool call, naming its operation if it has one."""
+    operation = tool_call.arguments.get("operation", "")
+    return f"{tool_call.name}.{operation}" if operation else tool_call.name
+
+
+def sanitize_prompt(text: str) -> str:
+    """
+    Strip control characters from a prompt, preserving newlines and tabs.
+
+    Args:
+        text: Text to sanitize
+
+    Returns:
+        Sanitized text
+    """
+    return ''.join(char for char in text if char == '\n' or char == '\t' or (ord(char) >= 32 and ord(char) != 127))
+
+
+# Sources that only ever exist while a conversation is live.  A connection notice is
+# shown while a response is arriving, so it is given a widget when it is streamed, but
+# history is full of them and none of those are ever shown.
+STREAMING_ONLY_SOURCES = frozenset({AIMessageSource.AI_CONNECTED})
+
+
+def is_placeholder_ai_content(source: AIMessageSource | None, content: str) -> bool:
+    """
+    Check whether a message is an AI response with no meaningful content.
+
+    Some AI backends substitute "..." for empty content when sending
+    assistant messages back to the API.  Models may echo this placeholder
+    in their next response.  Such messages add no value to the user and
+    should be hidden from the conversation view.
+
+    Args:
+        source: The message source to check.
+        content: The message content to check.
+
+    Returns:
+        True if the source is AI/REASONING and the content is empty or
+        exactly the "..." placeholder.
+    """
+    if source not in (AIMessageSource.AI, AIMessageSource.REASONING):
+        return False
+
+    return not content or content == "..."
+
+
+def is_displayable(message: AIMessage) -> bool:
+    """
+    Return whether a message in a conversation's history is shown to the user.
+
+    History carries messages that are never shown: connection notices, the user-role
+    wrappers that a model API uses to carry tool results, and empty or placeholder
+    responses.  They still occupy a position in the display order, because tools and
+    view state address messages by position, but building a view of each of them
+    is most of the cost of loading a long conversation.
+
+    A user message is kept when it has text or attachments, since either is shown.
+
+    Args:
+        message: The transcript message to test.
+
+    Returns:
+        True if the message is shown.
+    """
+    if message.source in STREAMING_ONLY_SOURCES:
+        return False
+
+    if message.source == AIMessageSource.USER:
+        return bool(message.content) or bool(message.attachments)
+
+    return not is_placeholder_ai_content(message.source, message.content)
+
+
+@dataclass(frozen=True)
+class PendingToolApproval:
+    """A tool call waiting for the user to approve or reject it."""
+
+    message_id: str | None
+    tool_call: AIToolCall
+    reason: str
+    context: str | None
+    destructive: bool
+    file_change: bool
 
 
 class ConversationContextView(Protocol):
@@ -29,6 +144,11 @@ class ConversationContext:
     The visualisation side-effect (scrolling the viewport to a message) is
     performed by whichever view a frontend has attached, so the context never
     needs to know about widgets.  See ADR-0026.
+
+    It is also what every frontend acts through when the user sends a prompt,
+    answers a tool approval or cancels a turn, and it records the conversation's
+    activity in the interaction log for as long as the context is open, whether
+    or not a view shows it.
     """
 
     context_type = "conversation"
@@ -37,6 +157,7 @@ class ConversationContext:
         self,
         context_id: str,
         ai_transcript_conversation: AITranscriptConversation,
+        log_interaction: ConversationInteractionLog,
     ) -> None:
         """
         Initialise the conversation context.
@@ -44,10 +165,233 @@ class ConversationContext:
         Args:
             context_id: Stable identifier issued by the ContextRegistry.
             ai_transcript_conversation: The backing conversation model.
+            log_interaction: Records an entry in the interaction log, given the
+                conversation it belongs to, its text, and whether it reports an error.
         """
         self._context_id = context_id
         self._transcript = ai_transcript_conversation
+        self._log_interaction = log_interaction
         self._view: ConversationContextView | None = None
+        self._pending_approval: PendingToolApproval | None = None
+        self._wait_duration: float | None = None
+        self._busy = False
+        self._callbacks: list[tuple[AIConversationEvent, Callable]] = [
+            (AIConversationEvent.MESSAGE_COMPLETED, self._on_message_completed),
+            (AIConversationEvent.MESSAGE_ADDED_AND_COMPLETED, self._on_message_completed),
+            (AIConversationEvent.ERROR, self._on_error),
+            (AIConversationEvent.COMPLETED, self._on_completed),
+            (AIConversationEvent.AI_CONNECTED, self._on_ai_connected),
+            (AIConversationEvent.TOOL_APPROVAL_REQUIRED, self._on_tool_approval_required),
+            (AIConversationEvent.TOOL_APPROVAL_AUTO_APPROVED, self._on_tool_approval_auto_approved),
+            (AIConversationEvent.TOOL_INTERRUPTIBLE_WAIT_STARTED, self._on_wait_started),
+            (AIConversationEvent.TOOL_INTERRUPTIBLE_WAIT_ENDED, self._on_wait_ended),
+        ]
+        for event, callback in self._callbacks:
+            self._transcript.register_callback(event, callback)
+
+    def close(self) -> None:
+        """Stop following the conversation, as its context closes."""
+        for event, callback in self._callbacks:
+            self._transcript.unregister_callback(event, callback)
+
+    def record_interaction(self, content: str, is_error: bool = False) -> None:
+        """
+        Record an entry in the interaction log, attributed to this conversation.
+
+        Args:
+            content: The entry's text.
+            is_error: Whether the entry reports an error.
+        """
+        self._log_interaction(self._transcript.inner_conversation(), content, is_error)
+
+    def is_busy(self) -> bool:
+        """Return True while a turn is in progress, from the prompt that starts it until it ends."""
+        return self._busy
+
+    def pending_tool_approval(self) -> PendingToolApproval | None:
+        """Return the tool call waiting for the user's approval, or None."""
+        return self._pending_approval
+
+    def interruptible_wait(self) -> float | None:
+        """Return how long the tool that is waiting expects to wait, or None if none is."""
+        return self._wait_duration
+
+    async def submit(
+        self,
+        content: str,
+        requester: str | None = None,
+        attachment_guids: list[str] | None = None
+    ) -> None:
+        """
+        Send a prompt to the conversation.
+
+        A tool call waiting for approval is rejected first, since the user has
+        chosen to say something else instead.  A prompt sent while the AI is
+        responding is queued by the conversation.
+
+        Args:
+            content: The prompt's text.
+            requester: The AI that sent the prompt, or None for the user.
+            attachment_guids: Attachments already stored in the history.
+        """
+        if self._pending_approval is not None:
+            self._pending_approval = None
+            await self._transcript.reject_pending_tool_calls("User interrupted with new message")
+
+        await self._transcript.submit_message(requester, sanitize_prompt(content), attachment_guids=attachment_guids)
+
+    async def approve_tool_call(self) -> None:
+        """Approve the tool call waiting for approval."""
+        pending = self._take_pending_approval()
+        if pending is not None:
+            self.record_interaction(f"Human approved tool call: {tool_call_label(pending.tool_call)}")
+
+        await self._transcript.approve_pending_tool_calls()
+
+    async def reject_tool_call(self, reason: str) -> None:
+        """
+        Reject the tool call waiting for approval.
+
+        Args:
+            reason: Why the user rejected it, which the AI is told.
+        """
+        pending = self._take_pending_approval()
+        if pending is not None:
+            self.record_interaction(f"Human denied tool call: {tool_call_label(pending.tool_call)}\nreason: {reason}")
+
+        await self._transcript.reject_pending_tool_calls(reason)
+
+    async def answer_unsure(self) -> None:
+        """Reject the tool call waiting for approval, and tell the AI the user wants to discuss it."""
+        pending = self._take_pending_approval()
+        if pending is not None:
+            self.record_interaction(
+                f"Human indicated uncertainty about tool call: {tool_call_label(pending.tool_call)}"
+            )
+
+        await self._transcript.reject_pending_tool_calls("User is unsure about this tool request and wants to discuss")
+        await self._transcript.submit_message(None, "I'm not sure about this tool request. Let's discuss.")
+
+    def set_auto_approve_file_changes(self, enabled: bool) -> None:
+        """
+        Grant or withdraw a standing approval of file changes for the rest of the turn.
+
+        Args:
+            enabled: True to approve such changes without asking, False to ask again.
+        """
+        self._transcript.set_auto_approve_file_changes(enabled)
+        if enabled:
+            self.record_interaction("Human enabled auto-approval of file changes for the rest of this turn")
+
+        else:
+            self.record_interaction("Human withdrew auto-approval of file changes")
+
+    async def interrupt_wait(self) -> None:
+        """Stop a tool's interruptible wait early."""
+        self.record_interaction("Human interrupted tool wait")
+        await self._transcript.interrupt_pending_wait()
+
+    def cancel(self, notify: bool = True) -> None:
+        """
+        Stop the turn in progress, rejecting any tool call waiting for approval.
+
+        Args:
+            notify: Whether the conversation reports the cancellation as an error.
+        """
+        self._pending_approval = None
+        self._wait_duration = None
+        self._busy = False
+        self._transcript.cancel_current_tasks(notify)
+
+    def _take_pending_approval(self) -> PendingToolApproval | None:
+        """Return the tool call waiting for approval, which is now answered."""
+        pending = self._pending_approval
+        self._pending_approval = None
+        return pending
+
+    async def _on_tool_approval_required(
+        self,
+        message: AIMessage | None,
+        tool_call: AIToolCall,
+        reason: str,
+        context: str | None,
+        destructive: bool,
+        kind: AIToolApprovalKind
+    ) -> None:
+        """Remember the tool call waiting for approval."""
+        self._pending_approval = PendingToolApproval(
+            message_id=message.id if message is not None else None,
+            tool_call=tool_call,
+            reason=reason,
+            context=context,
+            destructive=destructive,
+            file_change=kind == AIToolApprovalKind.MINDSPACE_FILE_CHANGE,
+        )
+
+    async def _on_tool_approval_auto_approved(self, _message: AIMessage | None, reason: str) -> None:
+        """Record a tool call that a standing approval resolved without asking."""
+        self.record_interaction(f"Human's standing approval authorised tool call: {reason}")
+
+    async def _on_wait_started(self, _message: AIMessage | None, duration: float) -> None:
+        """Remember that a tool is waiting, and for how long."""
+        self._wait_duration = duration
+
+    async def _on_wait_ended(self) -> None:
+        """Forget a tool's wait once it is over."""
+        self._wait_duration = None
+
+    async def _on_completed(self, *_args: Any) -> None:
+        """Forget any approval that was waiting once the turn is over."""
+        self._pending_approval = None
+        self._busy = False
+
+    async def _on_ai_connected(self, *_args: Any) -> None:
+        """Note that a turn is in progress, however it was started."""
+        self._busy = True
+
+    async def _on_error(self, retries_exhausted: bool, message: AIMessage) -> None:
+        """Record a response that failed for good."""
+        if retries_exhausted:
+            self._pending_approval = None
+            self._busy = False
+            self.record_interaction(f"AI response failed: {summarize_for_log(message.content)}", True)
+
+    async def _on_message_completed(self, message: AIMessage) -> None:
+        """
+        Record a completed message in the interaction log.
+
+        A turn is only visible in the audit trail if its prompts, reasoning and
+        responses are recorded as they complete, so this is the single place the
+        log learns what was said in this conversation.
+
+        Args:
+            message: The message that was completed
+        """
+        content = summarize_for_log(message.content)
+
+        if message.source == AIMessageSource.REASONING:
+            if content:
+                self.record_interaction(f"AI reasoning: '{content}'")
+
+        elif message.source == AIMessageSource.AI:
+            if content:
+                self.record_interaction(f"AI response: '{content}'")
+
+            elif message.tool_calls:
+                tools = ", ".join(tool_call_label(tc) for tc in message.tool_calls)
+                self.record_interaction(f"AI requested tool calls: {tools}")
+
+        elif message.source == AIMessageSource.USER and not message.tool_results:
+            self._busy = True
+            if message.user_name:
+                self.record_interaction(f"AI '{message.user_name}' submitted prompt: '{content}'")
+
+            else:
+                attachment_note = f"\nattachments: {len(message.attachments)}" if message.attachments else ""
+                self.record_interaction(f"Human submitted prompt: '{content}'{attachment_note}")
+
+        elif message.source == AIMessageSource.USER_QUEUED:
+            self.record_interaction(f"Human queued prompt: '{content}'")
 
     def context_id(self) -> str:
         """Return the stable context identifier."""
@@ -439,6 +783,7 @@ def create_conversation_context(
     info: ContextInfo,
     parameters: dict[str, Any],
     default_settings: AIConversationSettings | None,
+    log_interaction: ConversationInteractionLog,
 ) -> ConversationContext:
     """
     Build the model for a conversation context as it opens or is restored.
@@ -455,6 +800,7 @@ def create_conversation_context(
             transcript to adopt and, when restoring, the saved settings.
         default_settings: The settings a conversation read from its transcript
             starts from, or None to keep the conversation's own.
+        log_interaction: Records an entry in the interaction log for the conversation.
 
     Returns:
         The conversation context.
@@ -491,4 +837,4 @@ def create_conversation_context(
                 "Ignoring unreadable saved settings for conversation %s", info.path
             )
 
-    return ConversationContext(info.context_id, transcript)
+    return ConversationContext(info.context_id, transcript, log_interaction)

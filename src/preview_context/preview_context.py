@@ -3,6 +3,7 @@ import re
 from typing import Any, Protocol
 
 from context.context_info import ContextInfo
+from context.context_registry import ContextRegistry
 from mindspace.mindspace import Mindspace
 
 from preview_context.preview_content import PreviewContent, PreviewContentType
@@ -96,6 +97,22 @@ class PreviewContext:
     def initial_line(self) -> int | None:
         """Return the source line a view should show first, or None."""
         return self._initial_line
+
+    def resolve_link(self, target: str) -> str | None:
+        """
+        Resolve a link in this preview's content to the path it names.
+
+        Args:
+            target: The link's target, relative to the previewed path or absolute.
+
+        Returns:
+            The absolute path, with any anchor kept, or None for an external link
+            or an anchor within this preview.
+
+        Raises:
+            PreviewIOError: If the link names a path that does not exist.
+        """
+        return self._loader.resolve_link(self._path, target)
 
     def load(self) -> tuple[list[tuple[PreviewContentType, str]], set[str]]:
         """
@@ -321,6 +338,45 @@ class PreviewContext:
             return False
 
         return self._view.scroll_to_line(line)
+
+
+def follow_preview_link(preview: PreviewContext, target: str, contexts: ContextRegistry, requester_id: str) -> bool:
+    """
+    Show the path a preview's link names in a preview of its own.
+
+    A preview of that path already open is focused; otherwise one is opened, as
+    an ephemeral preview, so following links does not leave a trail of tabs.
+
+    Args:
+        preview: The preview the link is in.
+        target: The link's target.
+        contexts: The registry to open or focus the preview in.
+        requester_id: The context following the link.
+
+    Returns:
+        True if the link named a path and it is now shown, False if it is an
+        external link, which the frontend opens itself.
+
+    Raises:
+        PreviewIOError: If the link names a path that does not exist.
+    """
+    resolved_path = preview.resolve_link(target)
+    if resolved_path is None:
+        return False
+
+    existing = contexts.get_by_path_and_type(resolved_path, "preview")
+    if existing:
+        contexts.focus(existing.context_id)
+        return True
+
+    contexts.open(
+        context_type="preview",
+        path=resolved_path,
+        title=os.path.basename(os.path.normpath(resolved_path)),
+        is_ephemeral=True,
+        requester_id=requester_id,
+    )
+    return True
 
 
 def create_preview_context(info: ContextInfo, parameters: dict[str, Any], mindspace: Mindspace) -> PreviewContext:

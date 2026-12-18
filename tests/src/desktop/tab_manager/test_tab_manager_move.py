@@ -41,8 +41,8 @@ def tab_manager(qapp, manager, tmp_path):
 
     def _create_conversation_tab(info, registry, parent):
         conversation_context = registry.get_model(info.context_id, ConversationContext)
-        transcript = conversation_context.ai_transcript_conversation()
-        return ConversationTab(info.context_id, transcript.path(), transcript, parent)
+        path = conversation_context.ai_transcript_conversation().path()
+        return ConversationTab(info.context_id, path, conversation_context, parent)
 
     tm.register_context_factory("conversation", _create_conversation_tab)
     tm._subscribe_to_registry()  # pylint: disable=protected-access

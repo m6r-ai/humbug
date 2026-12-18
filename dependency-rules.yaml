@@ -80,6 +80,7 @@ modules:
   conversation_context:
     internal_dependencies:
       - ai
+      - ai_tool
       - ai_transcript_conversation
       - context
     external_dependencies:
@@ -341,10 +342,17 @@ modules:
 
   ui:
     internal_dependencies:
+      - ai
       - ai_tool_setup
       - context
       - context_model_setup
+      - conversation_context
+      - diff_context
+      - file_watcher
+      - markdown_
       - mindspace
+      - preview_context
+      - syntax
       - user
     external_dependencies:
       - "standard_library"
