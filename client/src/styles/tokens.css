@@ -194,6 +194,9 @@
  */
 :root {
   --hb-bg-tab-active: var(--hb-bg-canvas);
+  /* A document's icon is a page of the surface's colour, edged in the quietest text's. */
+  --hb-file-page: var(--hb-bg-surface);
+  --hb-file-page-edge: var(--hb-text-subtle);
   --hb-vcs-modified: var(--hb-warning);
   --hb-vcs-added: var(--hb-success);
   --hb-vcs-deleted: var(--hb-danger-text);

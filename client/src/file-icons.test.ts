@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { FILE_ICON_SHAPES } from "./file-icon-data.ts";
-import { fileIconFor, splitExtension } from "./file-icons.ts";
+import { BADGE_ICON, fileIconFor, splitExtension } from "./file-icons.ts";
 
 describe("splitExtension", () => {
   test("splits at the last dot", () => {
@@ -33,9 +33,24 @@ describe("fileIconFor", () => {
     assert.equal(fileIconFor(".gitignore").icon, "git");
   });
 
-  test("a name without its extension is matched next, so README.md is a book", () => {
-    assert.equal(fileIconFor("README.md").icon, "book");
+  test("a document is a page labelled with its kind, in its kind's colour", () => {
+    assert.deepEqual(fileIconFor("Report.PDF"), { icon: BADGE_ICON, accent: "#e5484d", label: "PDF" });
+    assert.equal(fileIconFor("letter.docx").label, "DOC");
+    assert.equal(fileIconFor("budget.xlsx").label, "XLS");
+    assert.equal(fileIconFor("slides.pptx").label, "PPT");
+    assert.equal(fileIconFor("README.md").label, "MD");
+  });
+
+  test("the kinds of document are told apart by colour, and the same kind keeps one colour", () => {
+    const colour = (name: string): string | null => fileIconFor(name).accent;
+    assert.equal(colour("a.doc"), colour("a.docx"));
+    assert.equal(colour("a.xls"), colour("a.xlsx"));
+    assert.equal(new Set(["a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.md"].map(colour)).size, 5);
+  });
+
+  test("a name without its extension is matched after the documents, so LICENSE is a certificate", () => {
     assert.equal(fileIconFor("LICENSE").icon, "certificate");
+    assert.equal(fileIconFor("README").icon, "book");
   });
 
   test("a test file is a beaker, whatever its language", () => {
@@ -49,7 +64,8 @@ describe("fileIconFor", () => {
 
   test("every icon a file can be given is in the pack", () => {
     for (const name of ["a.py", "a.ts", "a.md", "README", "x.zip", "x.png", "x.mp3", "x.ipynb"]) {
-      assert.ok(FILE_ICON_SHAPES[fileIconFor(name).icon] !== undefined, name);
+      const { icon } = fileIconFor(name);
+      assert.ok(icon === BADGE_ICON || FILE_ICON_SHAPES[icon] !== undefined, name);
     }
   });
 });

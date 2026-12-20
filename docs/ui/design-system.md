@@ -118,12 +118,18 @@ How the panes use the tokens and components, so a new pane looks like the others
 - **Reports.** The Mindspace Log and Token Usage are modals with a refresh and, for the usage, a
   total, stat cards and a bar per model; an action that cannot be undone confirms inline.
 - **Menus.** Items can be split into groups by a separator (`hb-menu-separator`).
-- **Tabs.** Each tab is a card with rounded top corners.  The shown tab takes the content's
-  colour and border and covers the bar's lower edge, with a line along its top, in the brand's
-  gradient in the column being worked in.  Tabs behind it are divided by short hairlines.  An
-  editor's tab carries its file's icon; two tabs of the same name add the end of their folders'
-  paths, quietly.  A tab with unsaved changes has a dot where its close button is, which becomes the
-  button under the pointer.  A tab that opening another file will replace is in italics.
+- **Tabs.** Tabs are flat and sit side by side in a row, each parted from the next by a line.  The
+  shown tab takes the content's colour and covers the row's lower edge, with a line along its top,
+  in the brand's gradient in the column being worked in.  When the tabs do not all fit, arrows at
+  either end of the row scroll it, and the one that can go no further is dimmed; the mouse wheel
+  scrolls it too.  An editor's tab carries its file's icon; two tabs of the same name add the end
+  of their folders' paths, quietly.  A tab with unsaved changes has a dot where its close button
+  is, which becomes the button under the pointer.  A tab that opening another file will replace is
+  in italics.
+- **File icons.** A language's file carries its language's icon.  A document, data file, picture,
+  sound or archive is a page in the theme's colours with a band across it in its kind's colour,
+  labelled with its kind (PDF, DOC, XLS, PPT, MD, CSV and so on), so kinds are told apart by colour
+  as much as by label.  Icons never shrink: when the sidebar is narrowed, names are shortened instead.
 - **Tab overview and carousel.** Over the columns, which are dimmed and blurred: a header naming
   the open tabs with a switch between the two, and the tabs as cards, each a header with its icon,
   name and close button, its picture or a large faint icon, and where its file is.  The card the

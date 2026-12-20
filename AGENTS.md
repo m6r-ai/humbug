@@ -841,7 +841,8 @@ content security policy allows inline styles; scripts and workers still come onl
   it is used), layout, address, editing, highlighting, settings-choice and terminal-frame
   logic, finding text in a tab (`src/find.ts`), the Files panel's folder tree (`src/files.ts`), where a tab can move (`src/tab-moves.ts`),
   the theme (`src/theme.ts`), the title bar's history of focused tabs (`src/tab-history.ts`), the hints that tell tabs
-  of the same name apart (`src/tab-labels.ts`), the sidebar panels' grouping and labels (`src/panels.ts`) and the
+  of the same name apart (`src/tab-labels.ts`), which ways a row of tabs can scroll
+  (`src/tab-scroll.ts`), the icon each file is drawn with (`src/file-icons.ts`), the sidebar panels' grouping and labels (`src/panels.ts`) and the
   commands' shortcuts (`src/commands.ts`)
   live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
   `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`, `src/files-panel.ts`,

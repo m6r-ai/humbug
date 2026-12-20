@@ -1,4 +1,6 @@
-.hb-icon {
+/* An icon keeps its size however narrow what holds it becomes: the text beside it gives way instead. */
+.hb-icon,
+.hb-file-icon {
   flex: none;
 }
 
@@ -38,6 +40,7 @@
 
 .hb-button-icon {
   width: var(--hb-control-md);
+  flex: none;
   padding: 0;
 }
 

@@ -151,4 +151,6 @@ export const PART: Record<string, [french: string, arabic: string]> = {
     "Cette fenêtre n'a pas été lancée par Humbug. Lancez python -m ui pour l'ouvrir.",
     "لم يشغّل Humbug هذه النافذة. شغّل python -m ui لفتحها.",
   ],
+  "Scroll the tabs back": ["Faire défiler les onglets vers l'arrière", "تمرير التبويبات إلى الخلف"],
+  "Scroll the tabs forward": ["Faire défiler les onglets vers l'avant", "تمرير التبويبات إلى الأمام"],
 };

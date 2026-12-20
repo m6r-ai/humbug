@@ -357,17 +357,27 @@ input[type="radio"] {
   background: var(--hb-bg-canvas);
 }
 
-.tab-bar {
+/*
+ * A column's tabs sit in a row along its top, between arrows that scroll
+ * them when they do not all fit.  The row's lower edge is a line, which the
+ * shown tab covers, so it reads as one with what is below it.
+ */
+.tab-header {
   display: flex;
   height: var(--hb-tab-height);
   flex: none;
-  align-items: flex-end;
-  gap: 2px;
-  padding: var(--hb-space-1) var(--hb-space-2) 0;
+  align-items: stretch;
+  background: var(--hb-bg-tabbar);
+  box-shadow: inset 0 calc(-1 * var(--hb-border-width)) 0 var(--hb-border);
+}
+
+.tab-bar {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: stretch;
   overflow-x: auto;
   overflow-y: hidden;
-  border-bottom: var(--hb-border-width) solid var(--hb-border);
-  background: var(--hb-bg-tabbar);
   scrollbar-width: none;
 }
 
@@ -375,42 +385,33 @@ input[type="radio"] {
   display: none;
 }
 
-/*
- * A tab is a card whose top corners are rounded.  The shown tab takes the
- * content's colour and borders, and covers the bar's lower edge, so it reads
- * as the front of what is below it.
- */
+.hb-button.tab-scroll {
+  display: none;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-self: center;
+  margin: 0 var(--hb-space-1);
+}
+
+.tab-header.overflowing .tab-scroll {
+  display: inline-flex;
+}
+
+.hb-button.tab-scroll:disabled {
+  opacity: 0.35;
+}
+
+/* A tab is flat, and parted from the next by a line; the shown tab takes the content's colour. */
 .tab-item {
   position: relative;
   display: flex;
-  height: 100%;
   flex: none;
   align-items: center;
-  margin-bottom: -1px;
-  border: var(--hb-border-width) solid transparent;
-  border-bottom: none;
-  border-radius: var(--hb-radius-md) var(--hb-radius-md) 0 0;
-  transition:
-    background-color var(--hb-duration-fast) var(--hb-ease),
-    border-color var(--hb-duration-fast) var(--hb-ease);
-}
-
-/* A hairline between two tabs in the back, which the shown tab and the pointer remove. */
-.tab-item + .tab-item::after {
-  position: absolute;
-  top: 30%;
-  bottom: 30%;
-  inset-inline-start: -2px;
-  width: var(--hb-border-width);
-  background: var(--hb-border);
-  content: "";
-}
-
-.tab-item.active::after,
-.tab-item.active + .tab-item::after,
-.tab-item:hover::after,
-.tab-item:hover + .tab-item::after {
-  display: none;
+  border-inline-end: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-tabbar);
+  box-shadow: inset 0 calc(-1 * var(--hb-border-width)) 0 var(--hb-border);
+  transition: background-color var(--hb-duration-fast) var(--hb-ease);
 }
 
 .tab-item:hover {
@@ -418,18 +419,16 @@ input[type="radio"] {
 }
 
 .tab-item.active {
-  border-color: var(--hb-border);
   background: var(--hb-bg-tab-active);
+  box-shadow: none;
 }
 
 /* The shown tab is marked along its top; in the column being worked in, with the brand's gradient. */
 .tab-item.active::before {
   position: absolute;
-  top: -1px;
-  inset-inline-end: -1px;
-  inset-inline-start: -1px;
+  top: 0;
+  inset-inline: 0;
   height: 2px;
-  border-radius: var(--hb-radius-md) var(--hb-radius-md) 0 0;
   background: var(--hb-border-strong);
   content: "";
 }
@@ -441,10 +440,12 @@ input[type="radio"] {
 .tab {
   display: inline-flex;
   height: 100%;
-  max-width: 260px;
+  min-width: 0;
+  max-width: 240px;
   align-items: center;
-  gap: var(--hb-space-2);
-  padding: 0 var(--hb-space-1) 0 var(--hb-space-3);
+  gap: 6px;
+  padding-block: 0;
+  padding-inline: var(--hb-space-3) var(--hb-space-1);
   border: none;
   background: none;
   color: var(--hb-text-muted);
@@ -495,7 +496,8 @@ input[type="radio"] {
   position: relative;
   width: 20px;
   height: 20px;
-  margin: 0 var(--hb-space-1);
+  flex: none;
+  margin-inline: 0 var(--hb-space-2);
   border-radius: var(--hb-radius-sm);
   opacity: 0;
   transition: opacity var(--hb-duration-fast) var(--hb-ease);

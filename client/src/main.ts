@@ -31,6 +31,7 @@ import { StatusBar } from "./workbench/status-bar.ts";
 import { TitleBar } from "./workbench/title-bar.ts";
 import { TabHistory } from "./tab-history.ts";
 import { tabHints } from "./tab-labels.ts";
+import { tabScroll } from "./tab-scroll.ts";
 import { chooseLanguage, isRightToLeft, language, plural, t } from "./i18n.ts";
 import { tabCards } from "./tab-cards.ts";
 import type { TabCard } from "./tab-cards.ts";
@@ -1276,6 +1277,46 @@ function renderTabContent(tab: ContextSummary): HTMLElement {
   return content;
 }
 
+/** What brings each tab row's scroll arrows up to date, by the row. */
+const tabRowUpdates = new WeakMap<Element, () => void>();
+
+/** Watches the tab rows' sizes, since a row that is narrowed may come to need its arrows. */
+const tabRowSizes = new ResizeObserver((entries) => entries.forEach((entry) => tabRowUpdates.get(entry.target)?.()));
+
+/**
+ * Scroll a row of tabs most of its width towards its start (-1) or its end (1), whichever way the line runs.
+ */
+function scrollTabs(bar: HTMLElement, towards: -1 | 1): void {
+  const distance = Math.max(bar.clientWidth * 0.7, 80) * towards;
+  bar.scrollBy({ left: isRightToLeft() ? -distance : distance, behavior: "smooth" });
+}
+
+/**
+ * Put a row of tabs between arrows that scroll it, shown only when its tabs do not all fit.
+ */
+function tabRow(bar: HTMLElement): HTMLElement {
+  const back = makeButton({ label: t("Scroll the tabs back"), kind: "ghost", size: "sm", icon: "chevronLeft", iconOnly: true, onClick: () => scrollTabs(bar, -1) });
+  const forward = makeButton({ label: t("Scroll the tabs forward"), kind: "ghost", size: "sm", icon: "chevronRight", iconOnly: true, onClick: () => scrollTabs(bar, 1) });
+  for (const arrow of [back, forward]) {
+    arrow.classList.add("tab-scroll");
+    // The arrows are for the pointer; the keyboard moves through the tabs themselves.
+    arrow.tabIndex = -1;
+  }
+
+  const row = h("div", { className: "tab-header", children: [back, bar, forward] });
+  const update = (): void => {
+    const state = tabScroll(Math.abs(bar.scrollLeft), bar.clientWidth, bar.scrollWidth);
+    row.classList.toggle("overflowing", state.overflowing);
+    back.disabled = !state.back;
+    forward.disabled = !state.forward;
+  };
+  bar.addEventListener("scroll", update, { passive: true });
+  tabRowUpdates.set(bar, update);
+  tabRowSizes.observe(bar);
+  requestAnimationFrame(update);
+  return row;
+}
+
 function renderColumn(column: Column, columnCount: number): HTMLElement {
   const node = element("section", "column");
   const bar = element("div", "tab-bar");
@@ -1355,7 +1396,7 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   };
   node.addEventListener("pointerdown", report);
   node.addEventListener("focusin", report);
-  node.append(bar);
+  node.append(tabRow(bar));
   if (column.visibleId !== null && findBar.contextId() === column.visibleId) {
     node.append(findBar.element);
   }
@@ -1455,6 +1496,8 @@ function render(): void {
   const columns = arrangeColumns(layout, picked);
   const main = element("main", "columns");
   columnShares = sharesFor(columnShares, columns.length);
+  // The rows drawn before are gone, so their sizes need watching no longer.
+  tabRowSizes.disconnect();
   const nodes = columns.map((column) => renderColumn(column, columns.length));
   nodes.forEach((node, index) => {
     node.style.flexGrow = String(columnShares[index]);

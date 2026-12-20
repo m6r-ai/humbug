@@ -96,6 +96,13 @@ class TestShow:
         }
         assert list(shown.watcher.watched) == [path]
 
+    def test_plain_text_is_shown_with_no_language_named(self, mindspace):
+        """A plain text file is sent with an empty language, so no language is named for it."""
+        path = _write(mindspace, "data.unknownext", "x\n")
+        shown = _Shown(mindspace, path)
+
+        assert shown.sent[0]["language"] == ""
+
     def test_a_read_only_view_is_not_watched(self, mindspace):
         """A read-only view of an earlier version does not follow the file."""
         path = _write(mindspace, "a.py", "now\n")

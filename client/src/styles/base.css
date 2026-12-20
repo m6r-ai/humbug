@@ -81,7 +81,7 @@ button {
   unicode-bidi: isolate;
 }
 
-[dir="rtl"] :where(.hb-icon-back, .hb-icon-forward, .hb-icon-chevronRight, .hb-icon-send) {
+[dir="rtl"] :where(.hb-icon-back, .hb-icon-forward, .hb-icon-chevronLeft, .hb-icon-chevronRight, .hb-icon-send) {
   transform: scaleX(-1);
 }
 

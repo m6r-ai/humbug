@@ -32,6 +32,7 @@ const PATHS = {
   tools: ["M10.5 2.8a3 3 0 0 0-3.2 4L2.8 11.3a1.3 1.3 0 0 0 1.9 1.9l4.5-4.5a3 3 0 0 0 4-3.2l-1.8 1.8l-1.7-.4l-.4-1.7z"],
   columns: ["M2.5 3h11v10h-11z", "M8 3v10"],
   close: ["M4 4l8 8", "M12 4l-8 8"],
+  chevronLeft: ["M10 3.5L5.5 8L10 12.5"],
   chevronRight: ["M6 3.5L10.5 8L6 12.5"],
   chevronDown: ["M3.5 6L8 10.5L12.5 6"],
   chevronUp: ["M3.5 10L8 5.5L12.5 10"],

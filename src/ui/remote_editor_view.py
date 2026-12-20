@@ -67,13 +67,15 @@ class RemoteEditorView:
         self._model.attach_view(self)
         self._watch()
         position = self._model.initial_position()
+        info = self.get_editor_info()
         self._send({
             "type": "editor",
             "context_id": self._context_id,
             "text": self._document.to_plain_text(),
             "version": self._version,
             "read_only": self._document.read_only(),
-            "language": self.get_editor_info()["language"],
+            # Plain text, whose display name is "None", is shown with no language named.
+            "language": "" if info["language_id"] == "TEXT" else info["language"],
             "indent": self._indent,
             "line": position[0] if position is not None else None,
             "column": position[1] if position is not None else None,
