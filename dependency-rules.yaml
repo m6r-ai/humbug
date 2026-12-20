@@ -303,6 +303,13 @@ modules:
     external_dependencies:
       - "standard_library"
 
+  quick_switcher:
+    internal_dependencies:
+      - context
+      - mindspace
+    external_dependencies:
+      - "standard_library"
+
   syntax:
     internal_dependencies: []
     external_dependencies:
@@ -356,6 +363,7 @@ modules:
       - markdown_
       - mindspace
       - preview_context
+      - quick_switcher
       - syntax
       - terminal
       - terminal_context

@@ -253,10 +253,16 @@ class RemoteEditorView:
         Unsaved changes are never overwritten: the user decides by saving them or
         closing the editor.
         """
+        path = self._document.path()
+        if path != self._watched:
+            # The file was renamed: it is watched where it is now, and its text is unchanged.
+            self._unwatch()
+            self._watch()
+            return
+
         if self._document.is_modified():
             return
 
-        path = self._document.path()
         try:
             if os.path.exists(path):
                 self._document.load_from_disk()

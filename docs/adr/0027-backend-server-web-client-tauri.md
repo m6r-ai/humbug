@@ -1,7 +1,7 @@
 # ADR-0027: A second frontend — a backend server, one web client, and a Tauri shell
 
 Date: 2026-12-17  
-Status: Proposed
+Status: Proposed; its choice of Tauri as the shell is replaced by ADR-0028
 
 ## Context
 

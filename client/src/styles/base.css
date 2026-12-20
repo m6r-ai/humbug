@@ -1,0 +1,62 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--hb-bg-canvas);
+  color: var(--hb-text);
+  font-family: var(--hb-font-ui);
+  font-size: var(--hb-text-md);
+  line-height: var(--hb-leading-normal);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* A desktop window: the chrome's labels are not selected as text; content is. */
+.hb-chrome,
+.tab-bar,
+.panel-tabs,
+.menu,
+button {
+  user-select: none;
+}
+
+::selection {
+  background: var(--hb-bg-selected);
+}
+
+/* Keyboard focus is always visible; a pointer click does not draw it. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--hb-focus-ring);
+  outline-offset: -2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-border-strong) padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--hb-text-subtle) padding-box;
+}

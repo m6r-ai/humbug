@@ -1,6 +1,8 @@
 import { FolderTree } from "./files.ts";
 import type { FileRow } from "./files.ts";
+import { askText } from "./confirm.ts";
 import { showMenu } from "./menu.ts";
+import type { MenuItem } from "./menu.ts";
 import type { FolderMessage } from "./protocol.ts";
 
 /**
@@ -11,6 +13,8 @@ export interface FilesPanelActions {
   listFolders(paths: string[]): void;
   /** Open a path: in the tab the Files panel uses for it, or in an editor or a preview. */
   open(path: string, contextType: "editor" | "preview" | null, ephemeral: boolean): void;
+  /** Make a file or folder in a folder, or rename, duplicate or delete a file or folder. */
+  act(action: "new_file" | "new_folder" | "rename" | "duplicate" | "delete", path: string, name?: string): void;
 }
 
 /**
@@ -18,13 +22,16 @@ export interface FilesPanelActions {
  *
  * A click opens a file in a tab that is replaced by the next one opened, and
  * a double click opens it to stay.  A click on a folder opens or closes it.
+ * The menu makes files and folders, and renames, duplicates and deletes them;
+ * Humbug records each change in the change journal, so it can be undone.
  */
 export class FilesPanel {
   readonly element: HTMLElement;
   private readonly list: HTMLElement;
   private tree = new FolderTree();
   private readonly actions: FilesPanelActions;
-  private asked = "";
+  /** The folders last asked for, joined; null until any have been, since the top folder alone joins to "". */
+  private asked: string | null = null;
 
   constructor(actions: FilesPanelActions) {
     this.actions = actions;
@@ -33,6 +40,11 @@ export class FilesPanel {
     this.list = document.createElement("div");
     this.list.className = "panel-list";
     this.list.setAttribute("role", "tree");
+    this.list.addEventListener("contextmenu", (event) => {
+      if (event.target === this.list) {
+        showMenu(event, this.folderItems(""));
+      }
+    });
     this.element.append(this.list);
   }
 
@@ -42,7 +54,7 @@ export class FilesPanel {
   start(): void {
     this.tree = new FolderTree();
     this.list.replaceChildren();
-    this.asked = "";
+    this.asked = null;
     this.askForFolders();
   }
 
@@ -99,12 +111,47 @@ export class FilesPanel {
         this.actions.open(row.path, null, false);
       }
     });
-    item.addEventListener("contextmenu", (event) => {
-      showMenu(event, [
-        { label: "Open in Editor", action: row.isDir ? null : () => this.actions.open(row.path, "editor", false) },
-        { label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) },
-      ]);
-    });
+    item.addEventListener("contextmenu", (event) => showMenu(event, this.rowItems(row)));
     return item;
+  }
+
+  private rowItems(row: FileRow): MenuItem[] {
+    const open: MenuItem[] = row.isDir
+      ? [{ label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) }]
+      : [
+          { label: "Open in Editor", action: () => this.actions.open(row.path, "editor", false) },
+          { label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) },
+          { label: "Duplicate", action: () => this.actions.act("duplicate", row.path) },
+        ];
+    return [
+      ...open,
+      ...(row.isDir ? this.folderItems(row.path) : []),
+      {
+        label: "Rename…",
+        action: () =>
+          askText(`Rename ${row.name} to:`, row.name, "Rename", (name) => {
+            if (name !== null) {
+              this.actions.act("rename", row.path, name);
+            }
+          }),
+      },
+      { label: "Delete…", action: () => this.actions.act("delete", row.path) },
+    ];
+  }
+
+  private folderItems(path: string): MenuItem[] {
+    const make = (action: "new_file" | "new_folder", question: string, initial: string, button: string): MenuItem => ({
+      label: action === "new_file" ? "New File…" : "New Folder…",
+      action: () =>
+        askText(question, initial, button, (name) => {
+          if (name !== null) {
+            this.actions.act(action, path, name);
+          }
+        }),
+    });
+    return [
+      make("new_folder", "Name the new folder:", "New Folder", "Make Folder"),
+      make("new_file", "Name the new file:", "New File.txt", "Make File"),
+    ];
   }
 }

@@ -25,8 +25,8 @@ SHUTDOWN_GRACE_SECONDS = 2.0
 
 async def run(mindspace_path: str | None) -> int:
     """
-    Open a mindspace and show it in the window until the window closes or the
-    process is asked to stop.
+    Open a mindspace and show it in the window until the user quits, the window
+    closes, or the process is asked to stop.
 
     With no mindspace to open, or one that cannot be opened, the window starts
     without one, and the user chooses one there.
@@ -72,10 +72,12 @@ async def run(mindspace_path: str | None) -> int:
         port = await server.start()
         window = asyncio.create_task(run_window(app_path, f"ws://127.0.0.1:{port}/ws?token={token}"))
         stopped = asyncio.create_task(stop.wait())
-        await asyncio.wait({window, stopped}, return_when=asyncio.FIRST_COMPLETED)
+        quit_asked = asyncio.create_task(server.wait_for_quit())
+        await asyncio.wait({window, stopped, quit_asked}, return_when=asyncio.FIRST_COMPLETED)
         stopped.cancel()
+        quit_asked.cancel()
         window.cancel()
-        await asyncio.gather(window, stopped, return_exceptions=True)
+        await asyncio.gather(window, stopped, quit_asked, return_exceptions=True)
 
     finally:
         await server.close()

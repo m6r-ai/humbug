@@ -1,80 +1,59 @@
-import { button } from "./dom.ts";
+import { h } from "./dom.ts";
+import type { ButtonKind } from "./ui/button.ts";
+import { openDialog } from "./ui/dialog.ts";
 import type { ConfirmCloseMessage } from "./protocol.ts";
 
 /**
  * A choice the user can make: its label, the answer it gives (null for none), and whether it is the main choice.
+ *
+ * A main choice whose label says it deletes, discards or stops something is
+ * drawn as destructive, so the dialog's look matches what the choice does.
  */
 export type Choice = [label: string, answer: string | null, primary: boolean];
+
+const DESTRUCTIVE = /^(Delete|Discard|Empty|Stop|Replace|Revert|Quit Without)/;
+
+function kindOf([label, , primary]: Choice): ButtonKind {
+  if (!primary) {
+    return "secondary";
+  }
+
+  return DESTRUCTIVE.test(label) ? "danger" : "primary";
+}
 
 /**
  * Ask the user a question, and give their answer, or null if they changed their mind.
  */
 export function ask(question: string, choices: Choice[], answer: (choice: string | null) => void): void {
-  const dialog = document.createElement("dialog");
-  dialog.className = "confirm";
-  const text = document.createElement("p");
-  text.textContent = question;
-  const buttons = document.createElement("div");
-  buttons.className = "confirm-buttons";
-  let answered = false;
-  for (const [label, choice, primary] of choices) {
-    buttons.append(
-      button(label, primary ? "primary" : "", () => {
-        answered = true;
-        dialog.close();
-        answer(choice);
-      }),
-    );
-  }
-
-  // Escape closes the dialog without an answer, which is the same as Cancel.
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    if (!answered) {
-      answer(null);
-    }
-  });
-  dialog.append(text, buttons);
-  document.body.append(dialog);
-  dialog.showModal();
+  openDialog(
+    {
+      message: question,
+      actions: choices.map((choice) => ({ label: choice[0], value: choice[1], kind: kindOf(choice) })),
+    },
+    answer,
+  );
 }
 
 /**
  * Ask the user for a name, and give it, or null if they changed their mind.
  */
 export function askText(question: string, initial: string, action: string, answer: (text: string | null) => void): void {
-  const dialog = document.createElement("dialog");
-  dialog.className = "confirm";
-  const form = document.createElement("form");
-  form.method = "dialog";
-  const text = document.createElement("p");
-  text.textContent = question;
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "confirm-input";
+  const input = h("input", { className: "hb-input", attributes: { type: "text", "aria-label": question } });
   input.value = initial;
-  input.setAttribute("aria-label", question);
-  const buttons = document.createElement("div");
-  buttons.className = "confirm-buttons";
-  const ok = button(action, "primary", () => undefined);
-  ok.type = "submit";
-  let answered: string | null = null;
-  buttons.append(ok, button("Cancel", "", () => dialog.close()));
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (input.value.trim() !== "") {
-      answered = input.value.trim();
-      dialog.close();
-    }
-  });
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    answer(answered);
-  });
-  form.append(text, input, buttons);
-  dialog.append(form);
-  document.body.append(dialog);
-  dialog.showModal();
+  const typed = (): string | null => (input.value.trim() === "" ? null : input.value.trim());
+  openDialog(
+    {
+      message: question,
+      body: input,
+      focus: input,
+      submit: typed,
+      actions: [
+        { label: action, value: "ok", kind: "primary" },
+        { label: "Cancel", value: null },
+      ],
+    },
+    (value) => answer(value === null ? null : typed()),
+  );
   input.select();
 }
 

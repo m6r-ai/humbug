@@ -1,3 +1,4 @@
+import { IS_MAC } from "./dom.ts";
 import type { TerminalMessage, TerminalSpan } from "./protocol.ts";
 import { BOLD, DIM, ITALIC, STRIKE, UNDERLINE, applyFrame, spanColours, splitAtColumn } from "./terminal-model.ts";
 
@@ -8,7 +9,6 @@ export interface TerminalActions {
   send(message: Record<string, unknown>): void;
 }
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
  * A terminal drawn in the window.

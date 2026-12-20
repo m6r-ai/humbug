@@ -466,3 +466,61 @@ describe("parseServerMessage for a search match in an editor", () => {
     assert.equal(parseServerMessage(JSON.stringify({ ...message, length: 0 })), null);
   });
 });
+
+describe("parseServerMessage for the trash", () => {
+  const row = {
+    name: "1a2b3c4d_plan.conv", title: "plan.conv", location: ".humbug/conversations", deleted_at: "2026-12-20T10:00:00+00:00",
+    is_dir: false, is_conversation: true, prompt: "Plan the release",
+  };
+
+  test("the trash and a request to confirm are decoded, with an unknown location as null", () => {
+    const trash = { type: "trash", entries: [row, { ...row, location: null }] };
+    assert.deepEqual(parseServerMessage(JSON.stringify(trash)), trash);
+    const confirm = { type: "trash_confirm", action: "empty", name: "", title: "" };
+    assert.deepEqual(parseServerMessage(JSON.stringify(confirm)), confirm);
+  });
+
+  test("a request to confirm anything but deleting or emptying is not understood", () => {
+    assert.equal(parseServerMessage(JSON.stringify({ type: "trash_confirm", action: "restore", name: "x", title: "x" })), null);
+  });
+});
+
+describe("parseServerMessage for quitting", () => {
+  test("a request to confirm quitting names the unsaved and the responding", () => {
+    const message = { type: "confirm_quit", unsaved: ["notes.md"], responding: ["plan.conv"] };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    assert.equal(parseServerMessage(JSON.stringify({ type: "confirm_quit", unsaved: ["notes.md"] })), null);
+  });
+});
+
+describe("parseServerMessage for the Files panel's confirmations", () => {
+  test("deleting and changing an extension are decoded", () => {
+    const deleting = { type: "file_confirm", action: "delete", path: "docs/a.txt", name: "a.txt" };
+    const renaming = { ...deleting, action: "rename", name: "a.md", old_extension: ".txt", new_extension: ".md" };
+    assert.deepEqual(parseServerMessage(JSON.stringify(deleting)), deleting);
+    assert.deepEqual(parseServerMessage(JSON.stringify(renaming)), renaming);
+  });
+
+  test("a rename without its extensions is not understood", () => {
+    const message = { type: "file_confirm", action: "rename", path: "a.txt", name: "a.md" };
+    assert.equal(parseServerMessage(JSON.stringify(message)), null);
+  });
+});
+
+describe("parseServerMessage for the Quick Switcher", () => {
+  test("its results are decoded, and an entry missing a field is not understood", () => {
+    const entry = { id: "file:/m/a.md", kind: "file", title: "a.md", subtitle: "." };
+    const message = { type: "quick_switcher_results", query: "a", notice: "hint", entries: [entry] };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    const broken = { ...message, entries: [{ ...entry, title: 3 }] };
+    assert.equal(parseServerMessage(JSON.stringify(broken)), null);
+  });
+});
+
+describe("parseServerMessage for Save As", () => {
+  test("a request to confirm replacing a file is decoded", () => {
+    const message = { type: "save_as_confirm", context_id: "c1", path: "docs/a.md" };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+    assert.equal(parseServerMessage(JSON.stringify({ ...message, path: 1 })), null);
+  });
+});

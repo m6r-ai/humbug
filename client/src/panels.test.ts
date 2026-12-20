@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { SearchRequests, actorLabel, folderOf, groupByFolder, journalBuckets, nameOf } from "./panels.ts";
+import { SearchRequests, actorLabel, deletedAgo, folderOf, groupByFolder, journalBuckets, nameOf } from "./panels.ts";
 import type { JournalRow } from "./protocol.ts";
 
 function row(sequence: number, timestamp: string): JournalRow {
@@ -55,5 +55,20 @@ describe("SearchRequests", () => {
 
     assert.equal(requests.isCurrent(first), false);
     assert.equal(requests.isCurrent(second), true);
+  });
+});
+
+describe("deletedAgo", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+
+  test("says how long ago in minutes, hours or days", () => {
+    assert.equal(deletedAgo("2026-12-20T11:59:30+00:00", now), "Just now");
+    assert.equal(deletedAgo("2026-12-20T11:15:00+00:00", now), "45m ago");
+    assert.equal(deletedAgo("2026-12-20T07:00:00+00:00", now), "5h ago");
+    assert.equal(deletedAgo("2026-12-17T12:00:00+00:00", now), "3d ago");
+  });
+
+  test("a time that cannot be read is shown as sent", () => {
+    assert.equal(deletedAgo("yesterday", now), "yesterday");
   });
 });

@@ -1,0 +1,189 @@
+.hb-workbench-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.workspace {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+
+.hb-rail {
+  display: flex;
+  width: var(--hb-rail-width);
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--hb-space-2) 0;
+  border-right: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-rail);
+}
+
+.hb-rail-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hb-space-1);
+}
+
+.hb-rail-spacer {
+  flex: 1;
+}
+
+.hb-rail-tab {
+  position: relative;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--hb-radius-md);
+  background: transparent;
+  color: var(--hb-text-subtle);
+  cursor: pointer;
+  transition: color var(--hb-duration-fast) var(--hb-ease), background-color var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-rail-tab:hover {
+  background: var(--hb-bg-hover);
+  color: var(--hb-text);
+}
+
+.hb-rail-tab.active {
+  color: var(--hb-text-strong);
+}
+
+/* The brand's gradient marks the panel that is shown. */
+.hb-rail-tab.active::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -4px;
+  width: 3px;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-brand-gradient);
+  content: "";
+}
+
+.hb-rail-action {
+  width: 40px;
+  height: 40px;
+}
+
+.hb-rail-action .hb-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.hb-sidebar {
+  border-right: var(--hb-border-width) solid var(--hb-border);
+}
+
+.hb-sidebar-header {
+  display: flex;
+  min-height: 36px;
+  align-items: baseline;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-3) var(--hb-space-4) var(--hb-space-2);
+}
+
+.hb-sidebar-title {
+  flex: none;
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+  font-weight: var(--hb-weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hb-sidebar-mindspace {
+  overflow: hidden;
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-sash {
+  position: relative;
+  z-index: var(--hb-z-sash);
+  width: var(--hb-sash-size);
+  flex: none;
+  margin: 0 calc(var(--hb-sash-size) / -2);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.hb-sash[hidden] {
+  display: none;
+}
+
+.hb-sash::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background-color var(--hb-duration-normal) var(--hb-ease);
+}
+
+.hb-sash:hover::after,
+.hb-sash.hb-sash-active::after,
+.hb-sash:focus-visible::after {
+  background: var(--hb-brand);
+}
+
+.hb-sash:focus-visible {
+  outline: none;
+}
+
+/* While a sash is dragged, nothing else reacts to the pointer and the cursor stays the resize cursor. */
+.hb-resizing,
+.hb-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.hb-resizing iframe,
+.hb-resizing .columns {
+  pointer-events: none;
+}
+
+.hb-status-bar {
+  display: flex;
+  height: var(--hb-status-height);
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-5);
+  padding: 0 var(--hb-space-4);
+  border-top: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-chrome);
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+}
+
+.hb-status-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--hb-space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-status-mindspace .hb-icon {
+  color: var(--hb-brand);
+}
+
+.hb-status-state:empty {
+  display: none;
+}
+
+.hb-status-spacer {
+  flex: 1;
+}

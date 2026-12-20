@@ -7,7 +7,7 @@ import os
 import pytest
 
 from ai_transcript_conversation import AIConversationTranscriptHandler
-from conversation_context.conversation_context import create_conversation_context
+from conversation_context.conversation_context import ConversationContext, create_conversation_context
 from mindspace.mindspace import Mindspace
 from ui.conversation_actions import ConversationActions, duplicate_name
 from ui.ui_tabs import UITabs
@@ -73,14 +73,17 @@ class TestActions:
     """The actions themselves."""
 
     def test_renaming_keeps_the_suffix_and_follows_open_tabs(self, mindspace):
-        """A renamed conversation keeps its .conv suffix, and a tab showing it takes the new path and title."""
-        path = _conversation(mindspace, "old.conv", ["a"])
+        """A renamed conversation keeps its .conv suffix, and a tab showing it takes the new path and title, writing there."""
+        path = os.path.join(mindspace.conversations_dir(), "old.conv")
+        AIConversationTranscriptHandler(path)
         context_id = mindspace.contexts().open("conversation", path=path, title="old.conv")
         _act(mindspace, "rename", "old.conv", name="new")
         info = mindspace.contexts().get(context_id)
 
         assert _names(mindspace) == ["new.conv"]
         assert (info.title, os.path.basename(info.path)) == ("new.conv", "new.conv")
+        model = mindspace.contexts().get_model(context_id, ConversationContext)
+        assert model.ai_transcript_conversation().path() == info.path
 
     @pytest.mark.parametrize("name", ["", "..", "a/b", "taken"])
     def test_a_rename_to_a_bad_or_taken_name_is_refused(self, mindspace, name):

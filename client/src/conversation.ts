@@ -1,4 +1,4 @@
-import { button } from "./dom.ts";
+import { IS_MAC, button } from "./dom.ts";
 import { renderNode } from "./preview.ts";
 import type { PreviewActions } from "./preview.ts";
 import type {
@@ -108,14 +108,8 @@ export class ConversationPane {
     this.input = document.createElement("textarea");
     this.input.className = "conversation-input";
     this.input.rows = 3;
-    this.input.placeholder = "Write a prompt. Press Ctrl+Enter or ⌘+Enter to send.";
-    this.input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        this.send();
-      }
-    });
-    this.sendButton = button("Send", "primary", () => this.send());
+    this.input.placeholder = `Write a prompt. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send.`;
+    this.sendButton = button("Send", "primary", () => this.submit());
     this.stopButton = button("Stop", "", () => this.actions.act("cancel"));
     const inputRow = document.createElement("div");
     inputRow.className = "conversation-input-row";
@@ -255,7 +249,10 @@ export class ConversationPane {
     );
   }
 
-  private send(): void {
+  /**
+   * Send the prompt written in the input, if there is one.
+   */
+  submit(): void {
     const text = this.input.value.trim();
     if (text === "") {
       return;

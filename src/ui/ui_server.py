@@ -16,6 +16,7 @@ from context.context_registry import ContextEvent
 from conversation_context.conversation_context import ConversationContext
 from diff_context.diff_context import DiffContext
 from editor_context.editor_context import EditorContext
+from mindspace.mindspace_log_level import MindspaceLogLevel
 from mindspace.mindspace import Mindspace
 from mindspace.journal_entry import JournalActor
 from mindspace.mindspace_error import MindspaceError
@@ -23,14 +24,17 @@ from preview_context.preview_content import IMAGE_EXTENSIONS
 from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewIOError
 from terminal_context.terminal_context import TerminalContext
+from user.color_theme import ColorTheme
 from user.user_settings import UserSettings
 from user.user_settings_store import UserError
 
 from ui.conversation_settings import settings_from_window, settings_options
 from ui.conversation_actions import ConversationActions
+from ui.file_actions import FileActions
 from ui.conversation_panel import ConversationPanel
 from ui.folder_browser import browse_folders
 from ui.folder_listing import list_folder
+from ui.quick_switch import QuickSwitch
 from ui.remote_conversation_view import RemoteConversationView
 from ui.remote_diff_view import RemoteDiffView
 from ui.remote_editor_view import RemoteEditorView
@@ -38,6 +42,7 @@ from ui.remote_preview_view import RemotePreviewView
 from ui.remote_terminal_view import RemoteTerminalView
 from ui.ui_file_watcher import UIFileWatcher
 from ui.journal_panel import JournalPanel
+from ui.trash_panel import TrashPanel
 from ui.search_results import match_span, pattern_problem, search_mindspace
 from ui.ui_tabs import UITabs
 from ui.user_settings_form import changes_from_window, settings_for_window
@@ -162,17 +167,22 @@ class UIServer:
         self._tabs = UITabs(mindspace)
         self._conversation_panel = ConversationPanel(mindspace, file_watcher, host.user_settings, self._queue)
         self._conversation_actions = ConversationActions(mindspace, self._tabs, self._queue)
+        self._file_actions = FileActions(mindspace, self._tabs, self._queue)
+        self._quick_switch = QuickSwitch(mindspace, self._tabs, self._when_shown, self._queue)
         self._journal_panel = JournalPanel(mindspace, file_watcher, self._tabs, self._queue)
+        self._trash_panel = TrashPanel(mindspace, file_watcher, self._tabs, self._queue)
         self._panels: dict[str, Panel] = {
             "conversations": self._conversation_panel,
             "vcs": VCSPanel(mindspace, file_watcher, self._queue),
             "journal": self._journal_panel,
+            "trash": self._trash_panel,
         }
         self._panel: str | None = None
         self._arrivals: dict[str, Callable[[], object]] = {}
         self._shown_ids: list[str] = []
         self._folders: dict[str, tuple[str, Callable[[str], None]]] = {}
         self._actions: set[asyncio.Task] = set()
+        self._quit = asyncio.Event()
         self._server: asyncio.Server | None = None
         self._client: WebSocket | None = None
         self._outgoing: asyncio.Queue[str] = asyncio.Queue()
@@ -192,6 +202,10 @@ class UIServer:
         self._tabs.start()
         self._server = await asyncio.start_server(self._handle_connection, LOOPBACK_HOST, port)
         return self._server.sockets[0].getsockname()[1]
+
+    async def wait_for_quit(self) -> None:
+        """Wait until the user has asked to quit, and nothing that would lose work is left."""
+        await self._quit.wait()
 
     async def close(self) -> None:
         """Stop listening and close the client's connection, if there is one."""
@@ -446,8 +460,28 @@ class UIServer:
             self._journal_action(data)
             return
 
+        if message_type == "quit":
+            self._quit_message(data.get("choice"))
+            return
+
+        if message_type == "trash_action":
+            self._trash_action(data)
+            return
+
+        if message_type == "set_theme":
+            self._set_theme(data.get("theme"))
+            return
+
         if message_type in ("get_user_settings", "set_user_settings"):
             self._user_settings_message(message_type, data)
+            return
+
+        if message_type == "file_action":
+            self._file_action(data)
+            return
+
+        if message_type in ("quick_switcher", "quick_switcher_pick"):
+            self._quick_switcher_message(message_type, data)
             return
 
         if message_type == "conversation_file_action":
@@ -471,7 +505,7 @@ class UIServer:
             self._conversation_action(data)
             return
 
-        if message_type in ("editor_edit", "editor_cursor", "editor_save"):
+        if message_type in ("editor_edit", "editor_cursor", "editor_save", "editor_save_as"):
             self._editor_message(message_type, data)
             return
 
@@ -560,6 +594,23 @@ class UIServer:
 
         if message_type == "editor_save":
             problem = view.save()
+            if problem is not None:
+                self._queue({"type": "error", "message": problem})
+
+            return
+
+        if message_type == "editor_save_as":
+            path = data.get("path")
+            if not isinstance(path, str) or not path.strip():
+                self._queue({"type": "error", "message": "Save As needs a file name"})
+                return
+
+            try:
+                problem = self._save_editor_as(str(context_id), view, path.strip(), data.get("confirmed") is True)
+
+            except MindspaceError as e:
+                problem = str(e)
+
             if problem is not None:
                 self._queue({"type": "error", "message": problem})
 
@@ -878,6 +929,18 @@ class UIServer:
         if name is not None and self._mindspace.has_mindspace():
             self._panels[name].start()
 
+    def _set_theme(self, theme: Any) -> None:
+        """Change the user's theme, as chosen from the window's View menu."""
+        if not isinstance(theme, str) or theme not in ColorTheme.__members__:
+            self._queue({"type": "error", "message": f"There is no {theme!r} theme"})
+            return
+
+        try:
+            self._host.update_user_settings(theme=ColorTheme[theme])
+
+        except UserError as e:
+            self._queue({"type": "error", "message": f"The theme was not changed: {e}"})
+
     def _user_settings_message(self, message_type: str, data: dict[str, Any]) -> None:
         """Send the user's settings, or change them as the window asks and send them again."""
         if message_type == "set_user_settings":
@@ -910,6 +973,65 @@ class UIServer:
 
         self._conversation_panel.resend()
 
+    def _file_action(self, data: dict[str, Any]) -> None:
+        """Make, rename, duplicate or delete a file or folder, as the user asked from the Files panel."""
+        action, path = data.get("action"), data.get("path")
+        if not isinstance(action, str) or not isinstance(path, str):
+            self._queue({"type": "error", "message": "A file_action message needs an action and a path"})
+            return
+
+        if not self._mindspace.has_mindspace():
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        try:
+            self._file_actions.act(action, path, data)
+
+        except (MindspaceError, OSError, ValueError) as e:
+            self._queue({"type": "error", "message": str(e)})
+            return
+
+        # The folders are sent at once, rather than when the file watcher next looks.
+        for folder in list(self._folders):
+            self._send_folder(folder)
+
+    def _quick_switcher_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """Offer the Quick Switcher's entries for a query, or open the one the user picked."""
+        if not self._mindspace.has_mindspace():
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        if message_type == "quick_switcher_pick":
+            entry_id = data.get("id")
+            if not isinstance(entry_id, str):
+                self._queue({"type": "error", "message": "A quick_switcher_pick message needs an id"})
+                return
+
+            try:
+                self._quick_switch.pick(entry_id, data.get("as_diff") is True)
+
+            except (MindspaceError, ValueError) as e:
+                self._queue({"type": "error", "message": str(e)})
+
+            return
+
+        query, commands, goto_line, fresh = data.get("query"), data.get("commands"), data.get("goto_line"), data.get("fresh")
+        files_only = data.get("files_only")
+        flags = (goto_line, fresh, files_only)
+        if (
+            not isinstance(query, str)
+            or not all(isinstance(flag, bool) for flag in flags)
+            or not isinstance(commands, list)
+            or not all(
+                isinstance(command, dict) and all(isinstance(command.get(key), str) for key in ("id", "title", "shortcut"))
+                for command in commands
+            )
+        ):
+            self._queue({"type": "error", "message": "A quick_switcher message needs a query, commands and flags"})
+            return
+
+        self._quick_switch.query(query, commands, goto_line is True, fresh is True, files_only is True)
+
     def _journal_action(self, data: dict[str, Any]) -> None:
         """Act on a journal entry, as the user asked from the Journal panel."""
         action, sequence = data.get("action"), data.get("sequence")
@@ -921,6 +1043,23 @@ class UIServer:
             self._journal_panel.act(action, sequence, data.get("confirmed") is True)
 
         except (MindspaceError, ValueError) as e:
+            self._queue({"type": "error", "message": str(e)})
+
+    def _trash_action(self, data: dict[str, Any]) -> None:
+        """Open, restore or destroy something in the trash, or empty it, as the user asked from the Trash panel."""
+        action, name = data.get("action"), data.get("name", "")
+        if not isinstance(action, str) or not isinstance(name, str):
+            self._queue({"type": "error", "message": "A trash_action message needs an action and a name"})
+            return
+
+        if not self._mindspace.has_mindspace():
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        try:
+            self._trash_panel.act(action, name, data.get("ephemeral") is True, data.get("confirmed") is True)
+
+        except (MindspaceError, OSError, ValueError) as e:
             self._queue({"type": "error", "message": str(e)})
 
     def _search(self, data: dict[str, Any]) -> None:
@@ -1066,6 +1205,10 @@ class UIServer:
                     self._tabs.new_terminal()
                     return
 
+                if kind == "editor":
+                    self._tabs.new_editor()
+                    return
+
             else:
                 context_id = data.get("context_id")
                 if isinstance(context_id, str) and self._registry.get(context_id) is not None:
@@ -1134,6 +1277,92 @@ class UIServer:
             conversation.cancel()
 
         self._registry.close(context_id)
+
+    def _quit_message(self, choice: Any) -> None:
+        """
+        Quit, asking the window to confirm first if that would lose unsaved changes or stop a turn.
+
+        The window is sent `confirm_quit` naming the editors with unsaved
+        changes and the conversations that are responding, and asks again with
+        the user's answer: "save" saves every editor with unsaved changes,
+        "discard" leaves them unsaved; either stops the conversations that are
+        responding.  A save that fails stops the quit.
+
+        Args:
+            choice: The user's answer, or None if they have not been asked.
+        """
+        unsaved, responding = [], []
+        for info in self._registry.list_all():
+            conversation = self._registry.get_model(info.context_id, ConversationContext)
+            if self._registry.get_model(info.context_id, EditorContext) is not None and info.is_modified:
+                unsaved.append(info.title)
+
+            elif conversation is not None and conversation.is_busy():
+                responding.append(info.title)
+
+        if (unsaved or responding) and choice not in ("save", "discard"):
+            self._queue({"type": "confirm_quit", "unsaved": unsaved, "responding": responding})
+            return
+
+        for info in self._registry.list_all():
+            editor = self._registry.get_model(info.context_id, EditorContext)
+            if choice == "save" and editor is not None and info.is_modified:
+                problem = self._save_editor(info.context_id, editor)
+                if problem is not None:
+                    self._queue({"type": "error", "message": f"Humbug did not quit. {problem}"})
+                    return
+
+        for info in self._registry.list_all():
+            conversation = self._registry.get_model(info.context_id, ConversationContext)
+            if conversation is not None and conversation.is_busy():
+                conversation.cancel()
+
+        self._quit.set()
+
+    def _save_editor_as(self, context_id: str, view: RemoteEditorView, path: str, confirmed: bool) -> str | None:
+        """
+        Save an editor as the user to another file in the mindspace, which the tab then shows.
+
+        Replacing a file that is already there is confirmed by the window first
+        (`save_as_confirm`).
+
+        Args:
+            context_id: The editor's context.
+            view: The editor, as the window shows it.
+            path: The file, relative to the mindspace.
+            confirmed: Whether the user has agreed to replace a file already there.
+
+        Returns:
+            Why it could not be saved, or None if it was, or if the window has been asked to confirm.
+
+        Raises:
+            MindspaceError: If the path is outside the mindspace or inside .humbug.
+        """
+        editor = self._registry.get_model(context_id, EditorContext)
+        if editor is None:
+            return "That editor is no longer open"
+
+        absolute, _relative = self._mindspace.resolve_tool_path(os.path.join(self._mindspace.mindspace_path(), path))
+        if os.path.isdir(absolute):
+            return f"{path} is a folder"
+
+        if not os.path.isdir(os.path.dirname(absolute)):
+            return f"There is no folder {os.path.dirname(path) or '.'} to save {os.path.basename(path)} in"
+
+        previous = editor.document().path()
+        if os.path.lexists(absolute) and absolute != previous and not confirmed:
+            self._queue({"type": "save_as_confirm", "context_id": context_id, "path": path})
+            return None
+
+        editor.document().set_path(absolute)
+        problem = view.save()
+        if problem is not None:
+            editor.document().set_path(previous)
+            return problem
+
+        self._registry.update(context_id, path=absolute, title=os.path.basename(absolute))
+        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"Human saved file as: '{absolute}'")
+        return None
 
     def _save_editor(self, context_id: str, editor: EditorContext) -> str | None:
         """Save an editor as the user, returning why it could not be saved, or None."""

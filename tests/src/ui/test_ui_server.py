@@ -1008,6 +1008,56 @@ class TestEditors:
         with open(path, encoding="utf-8") as f:
             assert f.read() == "bye\n"
 
+    def test_save_as_writes_another_file_which_the_tab_then_shows(self, open_mindspace):
+        """Save As writes the editor's text to a new file, confirming first before replacing one already there."""
+        context_id, path = self._open(open_mindspace)
+        other = os.path.join(open_mindspace.mindspace_path(), "b.txt")
+        with open(other, "w", encoding="utf-8") as f:
+            f.write("old\n")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "editor")
+            await client.send(json.dumps({"type": "editor_save_as", "context_id": context_id, "path": "b.txt"}))
+            confirm = await _receive_type(client, "save_as_confirm")
+            await client.send(json.dumps(
+                {"type": "editor_save_as", "context_id": context_id, "path": "b.txt", "confirmed": True}
+            ))
+            layout = await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "editor_save_as", "context_id": context_id, "path": "../x.txt"}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return confirm, layout, error
+
+        confirm, layout, error = _run(test, open_mindspace)
+        assert confirm == {"type": "save_as_confirm", "context_id": context_id, "path": "b.txt"}
+        [shown] = layout["contexts"]
+        assert (shown["title"], shown["path"]) == ("b.txt", other)
+        with open(other, encoding="utf-8") as f:
+            assert f.read() == "hello\n"
+
+        assert error["type"] == "error"
+        assert not os.path.exists(os.path.join(os.path.dirname(open_mindspace.mindspace_path()), "x.txt"))
+
+    def test_a_new_file_is_an_untitled_editor(self, open_mindspace):
+        """New File opens an empty editor named Untitled, numbered past those already open."""
+        self._open(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "new_tab", "context_type": "editor"}))
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "new_tab", "context_type": "editor"}))
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        titles = [context["title"] for context in _run(test, open_mindspace)["contexts"]]
+        assert sorted(titles) == ["Untitled-1", "Untitled-2", "a.txt"]
+
     def test_a_malformed_edit_is_answered_with_an_error(self, open_mindspace):
         """An edit without its version and range is refused."""
         context_id, _ = self._open(open_mindspace)
@@ -1205,19 +1255,21 @@ class TestTabs:
         assert _run(test, open_mindspace) == {0: shown}
 
 
+def _modified_editor(mindspace: Mindspace, name: str = "a.txt") -> tuple[str, str]:
+    """Open an editor on a file holding "one", changed to "two" and not saved."""
+    mindspace.contexts().register_model_factory(
+        "editor", lambda info, parameters: create_editor_context(info, parameters, mindspace)
+    )
+    path = _write_file(mindspace, name, b"one\n") if name else ""
+    context_id = mindspace.contexts().open("editor", path=path, title=name or "Untitled-1")
+    editor = mindspace.contexts().get_model(context_id, EditorContext)
+    editor.document().set_text("two\n")
+    mindspace.contexts().update(context_id, is_modified=True)
+    return context_id, path
+
+
 class TestClosingTabs:
     """Closing tabs, and what is asked first."""
-
-    def _modified_editor(self, mindspace: Mindspace, name: str = "a.txt") -> tuple[str, str]:
-        mindspace.contexts().register_model_factory(
-            "editor", lambda info, parameters: create_editor_context(info, parameters, mindspace)
-        )
-        path = _write_file(mindspace, name, b"one\n") if name else ""
-        context_id = mindspace.contexts().open("editor", path=path, title=name or "Untitled-1")
-        editor = mindspace.contexts().get_model(context_id, EditorContext)
-        editor.document().set_text("two\n")
-        mindspace.contexts().update(context_id, is_modified=True)
-        return context_id, path
 
     def test_a_tab_without_unsaved_work_closes(self, open_mindspace):
         """A tab with nothing to lose closes straight away."""
@@ -1228,7 +1280,7 @@ class TestClosingTabs:
 
     def test_unsaved_changes_are_confirmed_then_saved(self, open_mindspace):
         """Closing an editor with unsaved changes asks first, and saving then writes the file and closes it."""
-        context_id, path = self._modified_editor(open_mindspace)
+        context_id, path = _modified_editor(open_mindspace)
         asked, closed = _session(open_mindspace, [
             {"type": "close_tab", "context_id": context_id},
             {"type": "close_tab", "context_id": context_id, "confirmed": "save"},
@@ -1243,7 +1295,7 @@ class TestClosingTabs:
 
     def test_unsaved_changes_can_be_discarded(self, open_mindspace):
         """Discarding closes the editor and leaves the file as it was."""
-        context_id, path = self._modified_editor(open_mindspace)
+        context_id, path = _modified_editor(open_mindspace)
         _session(open_mindspace, [{"type": "close_tab", "context_id": context_id, "confirmed": "discard"}], ["layout"])
 
         with open(path, encoding="utf-8") as f:
@@ -1251,7 +1303,7 @@ class TestClosingTabs:
 
     def test_a_save_that_cannot_be_made_leaves_the_tab_open(self, open_mindspace):
         """An editor that cannot be saved stays open, and the window is told why."""
-        context_id, _ = self._modified_editor(open_mindspace, name="")
+        context_id, _ = _modified_editor(open_mindspace, name="")
         reply = _session(
             open_mindspace, [{"type": "close_tab", "context_id": context_id, "confirmed": "save"}], ["error"]
         )[0]
@@ -1272,6 +1324,75 @@ class TestClosingTabs:
 
         assert asked["reason"] == "busy"
         assert closed["contexts"] == []
+        assert conversation.is_busy() is False
+
+
+def _quit(mindspace: Mindspace, messages: list[dict], wanted: str | None) -> tuple[dict | None, bool]:
+    """Send messages, and return the first reply of the wanted type and whether the server then quit."""
+    async def test(server, port):
+        client = await _connect(port)
+        await client.receive()
+        for message in messages:
+            await client.send(json.dumps(message))
+
+        reply = await _receive_type(client, wanted) if wanted else None
+        try:
+            await asyncio.wait_for(server.wait_for_quit(), 0.5)
+            quit_now = True
+
+        except TimeoutError:
+            quit_now = False
+
+        await client.close()
+        return reply, quit_now
+
+    return _run(test, mindspace)
+
+
+class TestQuitting:
+    """Quitting, and what is asked first."""
+
+    def test_with_nothing_to_lose_quitting_is_at_once(self, open_mindspace):
+        """Quitting with no unsaved changes and no responding conversation quits straight away."""
+        assert _quit(open_mindspace, [{"type": "quit"}], None) == (None, True)
+
+    def test_unsaved_changes_are_confirmed_then_saved(self, open_mindspace):
+        """Quitting with unsaved changes asks first, naming them; saving then writes the file and quits."""
+        _, path = _modified_editor(open_mindspace)
+        asked, quit_now = _quit(open_mindspace, [{"type": "quit"}], "confirm_quit")
+
+        assert asked == {"type": "confirm_quit", "unsaved": ["a.txt"], "responding": []}
+        assert quit_now is False
+        assert _quit(open_mindspace, [{"type": "quit", "choice": "save"}], None) == (None, True)
+        with open(path, encoding="utf-8") as f:
+            assert f.read() == "two\n"
+
+    def test_unsaved_changes_can_be_discarded(self, open_mindspace):
+        """Quitting without saving leaves the file as it was."""
+        _, path = _modified_editor(open_mindspace)
+
+        assert _quit(open_mindspace, [{"type": "quit", "choice": "discard"}], None) == (None, True)
+        with open(path, encoding="utf-8") as f:
+            assert f.read() == "one\n"
+
+    def test_a_save_that_cannot_be_made_stops_the_quit(self, open_mindspace):
+        """If an editor cannot be saved, Humbug does not quit, and the window is told why."""
+        _modified_editor(open_mindspace, name="")
+        reply, quit_now = _quit(open_mindspace, [{"type": "quit", "choice": "save"}], "error")
+
+        assert reply["message"] == "Humbug did not quit. This window cannot save a file that has no name yet"
+        assert quit_now is False
+
+    def test_a_responding_conversation_is_named_then_stopped(self, open_mindspace):
+        """Quitting while a conversation responds asks first, then stops the turn."""
+        path = os.path.join(open_mindspace.conversations_dir(), "c.conv")
+        context_id = open_mindspace.contexts().open("conversation", path=path, title="c")
+        conversation = open_mindspace.contexts().get_model(context_id, ConversationContext)
+        conversation._busy = True  # pylint: disable=protected-access
+        asked, _ = _quit(open_mindspace, [{"type": "quit"}], "confirm_quit")
+
+        assert asked["responding"] == ["c"]
+        assert _quit(open_mindspace, [{"type": "quit", "choice": "discard"}], None) == (None, True)
         assert conversation.is_busy() is False
 
 
@@ -1392,7 +1513,7 @@ class TestMindspaces:
     def test_unsaved_work_stops_a_switch(self, open_mindspace, tmp_path):
         """A mindspace is not closed while an editor has unsaved changes."""
         other = self._folder(tmp_path, "other", mindspace=True)
-        TestClosingTabs()._modified_editor(open_mindspace)  # pylint: disable=protected-access
+        _modified_editor(open_mindspace)
         reply = _session(open_mindspace, [{"type": "open_mindspace", "path": other}], ["error"])[0]
 
         assert reply["message"] == "Save or close these tabs first: a.txt"
@@ -1474,6 +1595,18 @@ class TestPanels:
         )[0]
 
         assert reply["message"] == "That change is no longer in the journal"
+
+    def test_the_trash_panel_is_sent_and_acted_on(self, open_mindspace):
+        """Showing the Trash panel sends what is in the trash; emptying it is confirmed first, and a bad name refused."""
+        listing, confirm, error = _session(open_mindspace, [
+            {"type": "panel", "name": "trash"},
+            {"type": "trash_action", "action": "empty"},
+            {"type": "trash_action", "action": "restore", "name": "../settings.json"},
+        ], ["trash", "trash_confirm", "error"])
+
+        assert listing["entries"] == []
+        assert confirm["action"] == "empty"
+        assert error["message"] == "There is nothing called '../settings.json' in the trash"
 
     def test_a_search_sends_its_results_with_its_request_id(self, open_mindspace):
         """A search is answered with what it found, tagged with the window's number for it."""
@@ -1575,3 +1708,78 @@ class TestUserSettings:
         reply = _session(open_mindspace, [{"type": "set_user_settings", "settings": {"theme": "NEON"}}], ["error"])[0]
 
         assert reply["message"].startswith("The settings were not saved: Unknown theme")
+
+
+class TestTheme:
+    """Changing the theme from the window's View menu."""
+
+    def test_a_theme_is_set_and_an_unknown_one_refused(self, open_mindspace):
+        """A theme from the menu becomes the user's theme; a name that is not a theme is refused."""
+        host = _Host(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "set_theme", "theme": "DARK"}))
+            await client.send(json.dumps({"type": "set_theme", "theme": "NEON"}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return error
+
+        error = _run(test, host=host)
+        assert host.settings.theme == ColorTheme.DARK
+        assert error["message"] == "There is no 'NEON' theme"
+
+
+class TestFileActions:
+    """The Files panel's actions, through the server."""
+
+    def test_a_new_file_is_listed_at_once_and_a_bad_request_refused(self, open_mindspace):
+        """Making a file sends the open folders again with it; a malformed request is refused."""
+        open_mindspace.contexts().register_model_factory(
+            "editor", lambda info, parameters: create_editor_context(info, parameters, open_mindspace)
+        )
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "list_folders", "paths": [""]}))
+            await _receive_type(client, "folder")
+            await client.send(json.dumps({"type": "file_action", "action": "new_file", "path": "", "name": "a.md"}))
+            listing = await _receive_type(client, "folder")
+            await client.send(json.dumps({"type": "file_action", "action": "delete"}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return listing, error
+
+        listing, error = _run(test, open_mindspace)
+        assert "a.md" in [entry["name"] for entry in listing["entries"]]
+        assert error["message"] == "A file_action message needs an action and a path"
+
+
+class TestQuickSwitcher:
+    """The Quick Switcher, through the server."""
+
+    def test_a_query_is_answered_and_a_malformed_one_refused(self, open_mindspace):
+        """A query gets the matching entries; one without its flags is refused."""
+        with open(os.path.join(open_mindspace.mindspace_path(), "notes.md"), "w", encoding="utf-8") as f:
+            f.write("x")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps(
+                {
+                    "type": "quick_switcher", "query": "notes", "commands": [],
+                    "goto_line": False, "fresh": True, "files_only": False,
+                }
+            ))
+            results = await _receive_type(client, "quick_switcher_results")
+            await client.send(json.dumps({"type": "quick_switcher", "query": "notes"}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return results, error
+
+        results, error = _run(test, open_mindspace)
+        assert results["entries"][0]["title"] == "notes.md"
+        assert error["message"] == "A quick_switcher message needs a query, commands and flags"

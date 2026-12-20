@@ -99,3 +99,25 @@ export class SearchRequests {
     return requestId === this.latest;
   }
 }
+
+/**
+ * Say how long ago something was deleted, as the Trash panel shows it, or give the time as sent if it cannot be read.
+ */
+export function deletedAgo(deletedAt: string, now: Date): string {
+  const deleted = new Date(deletedAt);
+  if (Number.isNaN(deleted.getTime())) {
+    return deletedAt;
+  }
+
+  const minutes = Math.floor((now.getTime() - deleted.getTime()) / 60000);
+  if (minutes < 1) {
+    return "Just now";
+  }
+
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}

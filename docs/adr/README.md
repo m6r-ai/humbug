@@ -97,3 +97,4 @@ What costs, risks, or constraints does this decision impose?
 | [0025](0025-editor-writes-are-file-writes.md) | An editor write is a file write | Accepted |
 | [0026](0026-backend-creates-context-models.md) | The backend creates context models; a frontend attaches views to them | Accepted |
 | [0027](0027-backend-server-web-client-tauri.md) | A second frontend — a backend server, one web client, and a Tauri shell | Proposed |
+| [0028](0028-electron-desktop-shell.md) | Electron as the desktop shell for the second frontend | Proposed |

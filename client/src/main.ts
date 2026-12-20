@@ -1,16 +1,27 @@
 import { lastAtOrBefore } from "./address.ts";
-import { ask, confirmClose } from "./confirm.ts";
+import { ask, askText, confirmClose } from "./confirm.ts";
+import type { Choice } from "./confirm.ts";
 import { ConversationPane } from "./conversation.ts";
 import { EditorPane } from "./editor.ts";
+import { lineCount, positionAt } from "./editing.ts";
+import { FindBar, TextFindTarget } from "./find-bar.ts";
+import type { FindTarget } from "./find-bar.ts";
 import { TerminalPane } from "./terminal.ts";
 import { firstChangeRow, rowForLine } from "./diff.ts";
-import { button } from "./dom.ts";
+import { IS_MAC, button } from "./dom.ts";
 import { ConversationsPanel } from "./conversations-panel.ts";
 import { FilesPanel } from "./files-panel.ts";
 import { JournalPanel } from "./journal-panel.ts";
 import { SearchPanel } from "./search-panel.ts";
 import { VCSPanel } from "./vcs-panel.ts";
 import { showMenu } from "./menu.ts";
+import { Notifications } from "./ui/notifications.ts";
+import { makeButton } from "./ui/button.ts";
+import { icon } from "./ui/icons.ts";
+import type { IconName } from "./ui/icons.ts";
+import { makeSash } from "./ui/sash.ts";
+import { StatusBar } from "./workbench/status-bar.ts";
+import { SIDEBAR_DEFAULT, clampSidebar, dragBoundary, sharesFor } from "./workbench/sizes.ts";
 import type { MenuItem } from "./menu.ts";
 import { tabMoves } from "./tab-moves.ts";
 import { arrangeColumns, contextsToShow } from "./layout.ts";
@@ -18,6 +29,11 @@ import type { Column } from "./layout.ts";
 import { MindspacePicker, folderName } from "./picker.ts";
 import { normalizeAnchor, renderPreview } from "./preview.ts";
 import { resolveTheme } from "./theme.ts";
+import { TrashPanel } from "./trash-panel.ts";
+import { COMMANDS, CommandRunner, commandFor, shortcutLabel } from "./commands.ts";
+import { QuickSwitcher } from "./quick-switcher.ts";
+import type { SwitcherPurpose } from "./quick-switcher.ts";
+import type { QuickSwitcherEntry } from "./protocol.ts";
 import { UserSettingsScreen } from "./user-settings-screen.ts";
 import { parseServerMessage } from "./protocol.ts";
 import type {
@@ -60,6 +76,38 @@ interface ContentView {
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const picked = new Map<number, string>();
 const views = new Map<string, ContentView>();
+const findBar = new FindBar(() => {
+  const view = findReturn === null ? undefined : views.get(findReturn);
+  findReturn = null;
+  view?.scroller.focus({ preventScroll: true });
+});
+let findReturn: string | null = null;
+let switcherReturn: HTMLElement | null = null;
+const quickSwitcher = new QuickSwitcher({
+  query: (query, fresh, purpose) => {
+    const tab = focusedTab();
+    send({
+      type: "quick_switcher",
+      query,
+      fresh,
+      files_only: purpose !== "any",
+      goto_line: tab !== undefined && editors.has(tab.context_id),
+      commands: COMMANDS.filter(({ id }) => id !== "quickSwitcher" && commandAction(id) !== null).map((command) => ({
+        id: command.id,
+        title: command.label,
+        shortcut: shortcutLabel(command, IS_MAC),
+      })),
+    });
+  },
+  pick: pickFromSwitcher,
+  closed: () => {
+    if (switcherReturn !== null && switcherReturn.isConnected) {
+      switcherReturn.focus({ preventScroll: true });
+    }
+
+    switcherReturn = null;
+  },
+});
 const conversations = new Map<string, ConversationPane>();
 const editors = new Map<string, EditorPane>();
 const terminals = new Map<string, TerminalPane>();
@@ -67,11 +115,11 @@ let layout: LayoutMessage | null = null;
 let socket: WebSocket | null = null;
 let socketUrl = "";
 let shownIds = "";
-let errorTimer: number | undefined;
 
 const filesPanel = new FilesPanel({
   listFolders: (paths) => send({ type: "list_folders", paths }),
   open: (path, contextType, ephemeral) => send({ type: "open_path", path, context_type: contextType, ephemeral }),
+  act: (action, path, name) => send({ type: "file_action", action, path, name }),
 });
 const conversationsPanel = new ConversationsPanel({
   open: (path, ephemeral) => send({ type: "open_conversation", path, ephemeral }),
@@ -83,6 +131,9 @@ const vcsPanel = new VCSPanel({
 });
 const journalPanel = new JournalPanel({
   act: (action, sequence) => send({ type: "journal_action", action, sequence }),
+});
+const trashPanel = new TrashPanel({
+  act: (action, name, ephemeral = false) => send({ type: "trash_action", action, name, ephemeral }),
 });
 const searchPanel = new SearchPanel({
   search: (requestId, query, options) => send({ type: "search", request_id: requestId, query, ...options }),
@@ -103,18 +154,100 @@ const searchPanel = new SearchPanel({
  * The sidebar's panels: each one's name, what it shows, and the name Humbug keeps it current by, if it does.
  */
 const PANELS = [
-  { label: "Files", element: filesPanel.element, server: null },
-  { label: "Conversations", element: conversationsPanel.element, server: "conversations" },
-  { label: "Version Control", element: vcsPanel.element, server: "vcs" },
-  { label: "Journal", element: journalPanel.element, server: "journal" },
-  { label: "Search", element: searchPanel.element, server: null },
+  { label: "Files", icon: "files", element: filesPanel.element, server: null },
+  { label: "Conversations", icon: "conversations", element: conversationsPanel.element, server: "conversations" },
+  { label: "Version Control", icon: "branch", element: vcsPanel.element, server: "vcs" },
+  { label: "Journal", icon: "journal", element: journalPanel.element, server: "journal" },
+  { label: "Trash", icon: "trash", element: trashPanel.element, server: "trash" },
+  { label: "Search", icon: "search", element: searchPanel.element, server: null },
 ] as const;
 let panelIndex = 0;
-const panelHost = document.createElement("div");
-panelHost.className = "panel-host";
-const panelTabs = document.createElement("div");
-panelTabs.className = "panel-tabs";
-panelTabs.setAttribute("role", "tablist");
+const panelHost = element("div", "panel-host");
+panelHost.id = "hb-panel-host";
+panelHost.setAttribute("role", "tabpanel");
+const panelTitle = element("div", "hb-sidebar-title");
+const sidebarMindspace = element("span", "hb-sidebar-mindspace");
+const sidebar = element("aside", "sidebar hb-sidebar");
+sidebar.append(
+  element("header", "hb-sidebar-header hb-chrome"),
+  panelHost,
+);
+sidebar.firstElementChild?.append(panelTitle, sidebarMindspace);
+const rail = element("nav", "hb-rail hb-chrome");
+rail.setAttribute("aria-label", "Sidebar panels");
+const railTabs = element("div", "hb-rail-tabs");
+railTabs.setAttribute("role", "tablist");
+railTabs.setAttribute("aria-orientation", "vertical");
+const railButtons = PANELS.map((panel, index) => {
+  const tab = element("button", "hb-rail-tab");
+  tab.type = "button";
+  tab.title = panel.label;
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-label", panel.label);
+  tab.setAttribute("aria-controls", panelHost.id);
+  tab.append(icon(panel.icon, 22));
+  tab.addEventListener("click", () => {
+    if (index === panelIndex && !sidebarHidden) {
+      setSidebarHidden(true);
+    } else {
+      showPanel(index);
+    }
+  });
+  tab.addEventListener("keydown", (event) => {
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (step !== 0) {
+      event.preventDefault();
+      const next = (index + step + PANELS.length) % PANELS.length;
+      railButtons[next].focus();
+    }
+  });
+  return tab;
+});
+railTabs.append(...railButtons);
+const settingsButton = makeButton({ label: "Settings", icon: "settings", iconOnly: true, kind: "ghost", onClick: () => showSettings() });
+settingsButton.classList.add("hb-rail-action");
+rail.append(railTabs, element("div", "hb-rail-spacer"), settingsButton);
+
+const SIDEBAR_WIDTH_KEY = "humbug.sidebar.width";
+const SIDEBAR_HIDDEN_KEY = "humbug.sidebar.hidden";
+let sidebarWidth = clampSidebar(Number(localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? SIDEBAR_DEFAULT) || SIDEBAR_DEFAULT, window.innerWidth);
+let sidebarHidden = localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "true";
+let dragStartWidth = sidebarWidth;
+const sidebarSash = makeSash({
+  label: "Resize the sidebar",
+  start: () => (dragStartWidth = sidebarWidth),
+  drag: (delta) => {
+    sidebarWidth = clampSidebar(dragStartWidth + delta, window.innerWidth);
+    sidebar.style.width = `${sidebarWidth}px`;
+  },
+  end: () => localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth)),
+  reset: () => {
+    sidebarWidth = SIDEBAR_DEFAULT;
+    sidebar.style.width = `${sidebarWidth}px`;
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+  },
+});
+sidebar.style.width = `${sidebarWidth}px`;
+
+/**
+ * Hide the sidebar, giving its width to the columns, or show it again.
+ */
+function setSidebarHidden(hidden: boolean): void {
+  sidebarHidden = hidden;
+  localStorage.setItem(SIDEBAR_HIDDEN_KEY, String(hidden));
+  sidebar.hidden = hidden;
+  sidebarSash.hidden = hidden;
+  drawRail();
+}
+
+function drawRail(): void {
+  railButtons.forEach((tab, index) => {
+    const selected = index === panelIndex && !sidebarHidden;
+    tab.classList.toggle("active", selected);
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = index === panelIndex ? 0 : -1;
+  });
+}
 
 /**
  * Show one of the sidebar's panels, and tell Humbug which one to keep current.
@@ -123,14 +256,14 @@ function showPanel(index: number): void {
   panelIndex = index;
   const panel = PANELS[index];
   panelHost.replaceChildren(panel.element);
-  panelTabs.replaceChildren(
-    ...PANELS.map((each, eachIndex) => {
-      const tab = button(each.label, eachIndex === index ? "panel-tab active" : "panel-tab", () => showPanel(eachIndex));
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-selected", String(eachIndex === index));
-      return tab;
-    }),
-  );
+  panelHost.setAttribute("aria-label", panel.label);
+  panelTitle.textContent = panel.label;
+  if (sidebarHidden) {
+    setSidebarHidden(false);
+  } else {
+    drawRail();
+  }
+
   send({ type: "panel", name: panel.server });
   if (panel.element === searchPanel.element) {
     searchPanel.focus();
@@ -157,7 +290,7 @@ const settingsScreen = new UserSettingsScreen({
  * Show the settings screen in place of the open mindspace, asking Humbug for the settings.
  */
 function showSettings(): void {
-  app.replaceChildren(settingsScreen.element, notice);
+  app.replaceChildren(settingsScreen.element);
   savingSettings = false;
   send({ type: "get_user_settings" });
 }
@@ -180,9 +313,14 @@ const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 let theme: WindowTheme = "system";
 const workspace = document.createElement("div");
 workspace.className = "workspace";
-const notice = document.createElement("div");
-notice.className = "notice";
-notice.setAttribute("role", "alert");
+const statusBar = new StatusBar();
+const notifications = new Notifications();
+document.body.append(notifications.element);
+// A failure nothing else caught is shown, rather than leaving the window silently broken.
+window.addEventListener("error", (event) => notifications.show("error", event.message));
+window.addEventListener("unhandledrejection", (event) =>
+  notifications.show("error", event.reason instanceof Error ? event.reason.message : String(event.reason)),
+);
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -209,7 +347,7 @@ applyTheme();
  * Show the mindspace picker, in place of the open mindspace if there is one.
  */
 function showPicker(): void {
-  app.replaceChildren(picker.element, notice);
+  app.replaceChildren(picker.element);
   picker.start(layout !== null && layout.mindspace !== "");
 }
 
@@ -227,38 +365,330 @@ function forgetMindspace(): void {
 }
 
 /**
- * Show the window's parts: the sidebar, with the mindspace, its actions and the Files panel, beside the columns of tabs.
+ * Show the window's parts: the sidebar, with the mindspace's name and its panels, beside the columns of tabs.
  */
 function showWorkspace(mindspace: string): void {
-  const sidebar = element("div", "sidebar");
-  const header = element("div", "sidebar-mindspace");
-  const name = element("span", "sidebar-mindspace-name", folderName(mindspace));
-  name.title = mindspace;
-  header.append(
-    name,
-    button("Switch…", "", showPicker),
-    button("Settings", "", showSettings),
-    button("Close", "", () => send({ type: "close_mindspace" })),
-  );
-  const actions = element("div", "sidebar-actions");
-  actions.append(
-    button("New Conversation", "", () => send({ type: "new_tab", context_type: "conversation" })),
-    button("New Terminal", "", () => send({ type: "new_tab", context_type: "terminal" })),
-  );
-  sidebar.append(header, actions, panelTabs, panelHost);
-  app.replaceChildren(sidebar, workspace, notice);
+  sidebarMindspace.textContent = folderName(mindspace);
+  sidebarMindspace.title = mindspace;
+  statusBar.setMindspace(mindspace);
+  sidebar.hidden = sidebarHidden;
+  sidebarSash.hidden = sidebarHidden;
+  const body = element("div", "hb-workbench-body");
+  body.append(rail, sidebar, sidebarSash, workspace);
+  app.replaceChildren(body, statusBar.element);
   showPanel(panelIndex);
+  if (sidebarHidden) {
+    setSidebarHidden(true);
+  }
 }
+
+const TAB_ICONS: Record<string, IconName> = {
+  conversation: "conversations",
+  editor: "editor",
+  terminal: "terminal",
+  preview: "preview",
+  diff: "diff",
+};
+
+/**
+ * Show the focused tab in the status bar: its kind, where it is, and whether it has unsaved changes or cannot be changed.
+ */
+function drawFocusedStatus(): void {
+  const tab = focusedTab();
+  if (tab === undefined) {
+    statusBar.setFocused(null, "", "");
+    return;
+  }
+
+  const root = layout?.mindspace ?? "";
+  const where = tab.path !== "" && root !== "" && tab.path.startsWith(root) ? tab.path.slice(root.length).replace(/^[\\/]/, "") : tab.title;
+  const state = tab.read_only ? "Read-only" : tab.is_modified ? "Unsaved changes" : "";
+  statusBar.setFocused(TAB_ICONS[tab.context_type] ?? "editor", where, state);
+}
+
+/**
+ * Return the focused tab, if the open mindspace's tabs are shown.
+ */
+function focusedTab(): ContextSummary | undefined {
+  if (layout === null || !workspace.isConnected) {
+    return undefined;
+  }
+
+  return layout.contexts.find((context) => context.context_id === layout?.focused_id);
+}
+
+/**
+ * Return what a command does now, or null if it cannot be done now.
+ */
+function commandAction(id: string): (() => void) | null {
+  const open = layout !== null && layout.mindspace !== "";
+  const showing = open && workspace.isConnected;
+  const tab = focusedTab();
+  switch (id) {
+    case "settings":
+      return showSettings;
+
+    case "openMindspace":
+      return showPicker;
+
+    case "closeMindspace":
+      return open ? () => send({ type: "close_mindspace" }) : null;
+
+    case "newConversation":
+    case "newTerminal": {
+      const contextType = id === "newConversation" ? "conversation" : "terminal";
+      return showing ? () => send({ type: "new_tab", context_type: contextType }) : null;
+    }
+
+    case "save": {
+      const pane = tab !== undefined && !tab.read_only ? editors.get(tab.context_id) : undefined;
+      if (pane === undefined || tab === undefined) {
+        return null;
+      }
+
+      // A file with no name yet is saved as one, as the Qt desktop does.
+      return tab.path === "" ? () => askSaveAs(tab.context_id, tab.path, tab.title) : () => pane.save();
+    }
+
+    case "closeTab":
+      return tab !== undefined ? () => closeTab(tab.context_id) : null;
+
+    case "quickSwitcher":
+    case "openFile":
+    case "openConversation":
+    case "openDiff": {
+      const purposes: Record<string, [SwitcherPurpose, string]> = {
+        quickSwitcher: ["any", ""],
+        openFile: ["file", ""],
+        openConversation: ["any", "@"],
+        openDiff: ["diff", ""],
+      };
+      const [purpose, text] = purposes[id];
+      return showing ? () => openSwitcher(purpose, text) : null;
+    }
+
+    case "newFile":
+      return showing ? () => send({ type: "new_tab", context_type: "editor" }) : null;
+
+    case "openPreview":
+      return showing ? () => send({ type: "open_path", path: "", context_type: "preview", ephemeral: false }) : null;
+
+    case "saveAs": {
+      const pane = tab !== undefined && !tab.read_only ? editors.get(tab.context_id) : undefined;
+      return pane !== undefined && tab !== undefined ? () => askSaveAs(tab.context_id, tab.path, tab.title) : null;
+    }
+
+    case "searchMindspace": {
+      const index = PANELS.findIndex((panel) => panel.element === searchPanel.element);
+      return showing ? () => showPanel(index) : null;
+    }
+
+    case "quit":
+      return socket !== null && socket.readyState === WebSocket.OPEN ? requestQuit : null;
+
+    case "find":
+    case "findReplace": {
+      const target = tab === undefined ? null : findTarget(tab.context_id);
+      return target === null || tab === undefined ? null : () => openFind(tab.context_id, target, id === "findReplace");
+    }
+
+    case "gotoLine": {
+      const pane = tab !== undefined ? editors.get(tab.context_id) : undefined;
+      return pane !== undefined ? () => askLine(pane) : null;
+    }
+
+    case "submitMessage": {
+      const pane = tab !== undefined ? conversations.get(tab.context_id) : undefined;
+      return pane !== undefined ? () => pane.submit() : null;
+    }
+
+    case "moveTabLeft":
+    case "moveTabRight": {
+      if (tab === undefined || layout === null) {
+        return null;
+      }
+
+      const inColumn = layout.contexts.filter((context) => context.column === tab.column).length;
+      const moves = tabMoves(tab.column, layout.num_columns, inColumn);
+      const target = id === "moveTabLeft" ? moves.left : (moves.right ?? moves.newColumn);
+      return target === null ? null : () => send({ type: "move_tab", context_id: tab.context_id, column: target });
+    }
+
+    default:
+      return id.startsWith("theme:") ? () => send({ type: "set_theme", theme: id.slice("theme:".length) }) : null;
+  }
+}
+
+/**
+ * Return what a find in a tab searches: an editor's text, or the text another tab shows.
+ */
+function findTarget(contextId: string): FindTarget | null {
+  const editor = editors.get(contextId);
+  if (editor !== undefined) {
+    return editor;
+  }
+
+  return views.has(contextId) ? new TextFindTarget(() => views.get(contextId)) : null;
+}
+
+/**
+ * Open the find bar on a tab, looking for the text selected in it if there is one on a single line.
+ */
+function openFind(contextId: string, target: FindTarget, replacing: boolean): void {
+  const editor = editors.get(contextId);
+  const selected = editor !== undefined
+    ? editor.scroller.value.slice(editor.scroller.selectionStart, editor.scroller.selectionEnd)
+    : (window.getSelection()?.toString() ?? "");
+  findReturn = contextId;
+  findBar.open(contextId, target, replacing, selected.includes("\n") ? "" : selected);
+  render();
+  findBar.focus();
+}
+
+/**
+ * Open the Quick Switcher, remembering what to give the keyboard back to when it closes.
+ */
+function openSwitcher(purpose: SwitcherPurpose, text: string): void {
+  const active = document.activeElement;
+  switcherReturn = active instanceof HTMLElement && !quickSwitcher.isOpen() ? active : switcherReturn;
+  quickSwitcher.open(purpose, text);
+}
+
+/**
+ * Ask for the file, in the mindspace, to save an editor as, and ask Humbug to save it there.
+ */
+function askSaveAs(contextId: string, path: string, title: string): void {
+  const root = layout?.mindspace ?? "";
+  const relative = path !== "" && root !== "" && path.startsWith(root + "/") ? path.slice(root.length + 1) : `${title}.txt`;
+  const editor = editors.get(contextId);
+  editor?.sendEdit();
+  askText("Save as (a path in the mindspace):", relative, "Save", (answer) => {
+    if (answer !== null && answer.trim() !== "") {
+      send({ type: "editor_save_as", context_id: contextId, path: answer.trim() });
+    }
+
+    editor?.scroller.focus({ preventScroll: true });
+  });
+}
+
+/**
+ * Do what the user picked in the Quick Switcher: run a command or go to a line here, or ask Humbug to open the rest.
+ */
+function pickFromSwitcher(entry: QuickSwitcherEntry, purpose: SwitcherPurpose): void {
+  const [kind, value] = [entry.id.slice(0, entry.id.indexOf(":")), entry.id.slice(entry.id.indexOf(":") + 1)];
+  if (kind === "command") {
+    commandAction(value)?.();
+    return;
+  }
+
+  if (kind === "goto") {
+    const tab = focusedTab();
+    const pane = tab !== undefined ? editors.get(tab.context_id) : undefined;
+    if (pane !== undefined) {
+      pane.goto(Math.min(Number(value), lineCount(pane.scroller.value)), 1);
+      pane.scroller.focus({ preventScroll: true });
+    }
+
+    return;
+  }
+
+  switcherReturn = null;
+  send({ type: "quick_switcher_pick", id: entry.id, as_diff: purpose === "diff" });
+}
+
+/**
+ * Find again in a tab whose text has changed, if the find bar is open on it.
+ */
+function refreshFind(contextId: string): void {
+  if (findBar.contextId() === contextId) {
+    findBar.refresh();
+  }
+}
+
+/**
+ * Ask for a line to move an editor's cursor to.
+ */
+function askLine(pane: EditorPane): void {
+  const text = pane.scroller.value;
+  const lines = lineCount(text);
+  const current = positionAt(text, pane.scroller.selectionStart).line;
+  askText(`Go to line (1–${lines}):`, String(current), "Go", (answer) => {
+    const line = answer === null ? NaN : Number(answer.trim());
+    if (Number.isInteger(line) && line > 0) {
+      pane.goto(Math.min(line, lines), 1);
+    }
+
+    pane.scroller.focus({ preventScroll: true });
+  });
+}
+
+/**
+ * Ask Humbug to quit, sending any edits not yet sent first, so it knows what is unsaved.
+ */
+function requestQuit(): void {
+  for (const pane of editors.values()) {
+    pane.sendEdit();
+  }
+
+  send({ type: "quit" });
+}
+
+declare global {
+  interface Window {
+    /** Called by the window's shell when the user closes the window or quits: true if Humbug was asked. */
+    __humbugQuitRequested?: () => boolean;
+    /** Called by the window's shell when the user chooses a command from the menu bar. */
+    __humbugCommand?: (id: string) => void;
+  }
+}
+
+window.__humbugCommand = (id: string): void => {
+  if (runner.isNewChoice(id, performance.now())) {
+    commandAction(id)?.();
+  }
+};
+
+window.__humbugQuitRequested = (): boolean => {
+  if (socket === null || socket.readyState !== WebSocket.OPEN) {
+    return false;
+  }
+
+  // A quit the page's own shortcut has just asked for is not asked again.
+  if (runner.isNewChoice("quit", performance.now())) {
+    requestQuit();
+  }
+
+  return true;
+};
+
+const runner = new CommandRunner();
+
+// The window's shortcuts come before any tab's own keys, as the Qt desktop's
+// do, but a shortcut for something that cannot be done now is left to the tab.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.isComposing) {
+      return;
+    }
+
+    const command = commandFor(event, IS_MAC);
+    const action = command === undefined ? null : commandAction(command.id);
+    if (command !== undefined && action !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      runner.ranShortcut(command.id, performance.now());
+      action();
+    }
+  },
+  true,
+);
 
 /**
  * Tell the user something Humbug could not do, for a few seconds.
  */
 function showError(text: string, error = true): void {
-  notice.textContent = text;
-  notice.classList.toggle("error", error);
-  notice.classList.add("shown");
-  window.clearTimeout(errorTimer);
-  errorTimer = window.setTimeout(() => notice.classList.remove("shown"), 6000);
+  notifications.show(error ? "error" : "info", text);
 }
 
 function closeTab(contextId: string): void {
@@ -436,10 +866,12 @@ function onEditor(message: EditorMessage): void {
   if (existing !== undefined) {
     // Shown again: the pane, its cursor and its place in the text are kept.
     existing.replaceText(message.text, message.version);
+    refreshFind(contextId);
     return;
   }
 
   const pane = new EditorPane(message, { send });
+  pane.element.addEventListener("input", () => refreshFind(contextId));
   editors.set(contextId, pane);
   const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
   const { line, column } = message;
@@ -541,16 +973,70 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
     bar.append(item);
   }
 
+  // Working in a tab's content makes it the focused tab, so the window's
+  // commands act on the tab the user is working in.
+  const report = (event: Event): void => {
+    if (!bar.contains(event.target as Node)) {
+      reportFocus(column.visibleId);
+    }
+  };
+  node.addEventListener("pointerdown", report);
+  node.addEventListener("focusin", report);
   node.append(bar);
+  if (column.visibleId !== null && findBar.contextId() === column.visibleId) {
+    node.append(findBar.element);
+  }
+
   const visible = column.tabs.find((tab) => tab.context_id === column.visibleId);
   node.append(visible ? renderTabContent(visible) : element("div", "empty-column", "No tabs open"));
   return node;
+}
+
+/**
+ * Make a tab the focused one, if it is not already.
+ */
+function reportFocus(contextId: string | null): void {
+  if (layout !== null && contextId !== null && layout.focused_id !== contextId) {
+    layout.focused_id = contextId;
+    send({ type: "focus_tab", context_id: contextId });
+  }
+}
+
+let columnShares: number[] = [];
+
+/**
+ * Make the boundary between two columns, which the user drags to share the width between them.
+ */
+function columnSash(nodes: HTMLElement[], boundary: number): HTMLElement {
+  let startShares = columnShares;
+  let total = 0;
+  return makeSash({
+    label: `Resize columns ${boundary + 1} and ${boundary + 2}`,
+    start: () => {
+      startShares = columnShares;
+      total = nodes.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0);
+    },
+    drag: (delta) => {
+      columnShares = dragBoundary(startShares, boundary, delta, total);
+      nodes.forEach((node, index) => (node.style.flexGrow = String(columnShares[index])));
+    },
+    end: () => undefined,
+    reset: () => {
+      columnShares = columnShares.map(() => 1);
+      nodes.forEach((node) => (node.style.flexGrow = "1"));
+    },
+  });
 }
 
 function render(): void {
   if (layout === null) {
     return;
   }
+
+  // The columns are drawn again, which takes the keyboard focus from what
+  // the user was typing in; it is given back once they are.
+  const active = document.activeElement;
+  const typingIn = active instanceof HTMLElement && workspace.contains(active) ? active : null;
 
   for (const view of views.values()) {
     if (view.scroller.isConnected) {
@@ -560,8 +1046,21 @@ function render(): void {
 
   const columns = arrangeColumns(layout, picked);
   const main = element("main", "columns");
-  main.append(...columns.map((column) => renderColumn(column, columns.length)));
+  columnShares = sharesFor(columnShares, columns.length);
+  const nodes = columns.map((column) => renderColumn(column, columns.length));
+  nodes.forEach((node, index) => {
+    node.style.flexGrow = String(columnShares[index]);
+    if (index > 0) {
+      main.append(columnSash(nodes, index - 1));
+    }
+
+    main.append(node);
+  });
   workspace.replaceChildren(main);
+  if (typingIn !== null && typingIn.isConnected && document.activeElement !== typingIn) {
+    typingIn.focus({ preventScroll: true });
+  }
+
   for (const view of views.values()) {
     if (!view.scroller.isConnected) {
       continue;
@@ -590,6 +1089,12 @@ function onLayout(message: LayoutMessage): void {
   const previous = layout;
   layout = message;
   const open = new Set(message.contexts.map((context) => context.context_id));
+  const finding = findBar.contextId();
+  if (finding !== null && !open.has(finding)) {
+    findReturn = null;
+    findBar.close();
+  }
+
   for (const id of [...views.keys()]) {
     if (!open.has(id)) {
       views.delete(id);
@@ -639,12 +1144,14 @@ function connect(url: string): void {
           conversationsPanel.reset();
           vcsPanel.reset();
           journalPanel.reset();
+          trashPanel.reset();
           searchPanel.reset();
           showWorkspace(message.mindspace);
           filesPanel.start();
         }
 
         onLayout(message);
+        drawFocusedStatus();
         return;
 
       case "mindspaces":
@@ -655,7 +1162,7 @@ function connect(url: string): void {
         settingsScreen.show(message.settings);
         if (savingSettings) {
           savingSettings = false;
-          showError("Settings saved.", false);
+          notifications.show("success", "Settings saved.");
         }
 
         return;
@@ -701,6 +1208,94 @@ function connect(url: string): void {
         ask(question, [[action === "revert" ? "Revert" : "Restore", action, true], ["Cancel", null, false]], (choice) => {
           if (choice !== null) {
             send({ type: "journal_action", action, sequence, confirmed: true });
+          }
+        });
+        return;
+      }
+
+      case "trash":
+        trashPanel.receive(message);
+        return;
+
+      case "quick_switcher_results":
+        quickSwitcher.receive(message);
+        return;
+
+      case "save_as_confirm": {
+        const { context_id: contextId, path } = message;
+        ask(
+          `${path} already exists. Replace it?`,
+          [["Replace", "replace", true], ["Cancel", null, false]],
+          (choice) => {
+            if (choice !== null) {
+              send({ type: "editor_save_as", context_id: contextId, path, confirmed: true });
+            }
+          },
+        );
+        return;
+      }
+
+      case "file_confirm": {
+        if (message.action === "delete") {
+          const { path, name } = message;
+          ask(
+            `Delete ${name}? Any open tab for it will be closed without saving. ` +
+              "It is recorded first, so the deletion can be undone from the Journal panel.",
+            [["Delete", "delete", true], ["Cancel", null, false]],
+            (choice) => {
+              if (choice !== null) {
+                send({ type: "file_action", action: "delete", path, confirmed: true });
+              }
+            },
+          );
+        } else {
+          const { path, name, old_extension: from, new_extension: to } = message;
+          ask(
+            `You are changing the file extension from '${from || "none"}' to '${to || "none"}'. Rename anyway?`,
+            [["Rename", "rename", true], ["Cancel", null, false]],
+            (choice) => {
+              if (choice !== null) {
+                send({ type: "file_action", action: "rename", path, name, confirmed: true });
+              }
+            },
+          );
+        }
+
+        return;
+      }
+
+      case "confirm_quit": {
+        const { unsaved, responding } = message;
+        const lines = ["Quit Humbug?"];
+        if (unsaved.length > 0) {
+          lines.push(`Unsaved changes: ${unsaved.join(", ")}.`);
+        }
+
+        if (responding.length > 0) {
+          lines.push(`Still responding, and will be stopped: ${responding.join(", ")}.`);
+        }
+
+        const choices: Choice[] =
+          unsaved.length > 0
+            ? [["Save and Quit", "save", true], ["Quit Without Saving", "discard", false], ["Cancel", null, false]]
+            : [["Quit", "discard", true], ["Cancel", null, false]];
+        ask(lines.join("\n\n"), choices, (choice) => {
+          if (choice !== null) {
+            send({ type: "quit", choice });
+          }
+        });
+        return;
+      }
+
+      case "trash_confirm": {
+        const { action, name, title } = message;
+        const question =
+          action === "empty"
+            ? "Delete everything in the trash forever? This cannot be undone."
+            : `Delete ${title} forever? This cannot be undone.`;
+        ask(question, [[action === "empty" ? "Empty Trash" : "Delete Forever", action, true], ["Cancel", null, false]], (choice) => {
+          if (choice !== null) {
+            send({ type: "trash_action", action, name, confirmed: true });
           }
         });
         return;
@@ -784,6 +1379,7 @@ function connect(url: string): void {
 
       case "editor_text":
         editors.get(message.context_id)?.replaceText(message.text, message.version);
+        refreshFind(message.context_id);
         return;
 
       case "editor_select": {

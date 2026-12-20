@@ -1,4 +1,7 @@
 import { lineCount, offsetAt, positionAt, textEdit } from "./editing.ts";
+import { findMatches, markRuns, replaceMatches } from "./find.ts";
+import type { FindOptions, FindResult } from "./find.ts";
+import type { FindTarget } from "./find-bar.ts";
 import { applyHighlight, colourLine } from "./highlight.ts";
 import type { CodeSpan, EditorHighlightMessage, EditorMessage } from "./protocol.ts";
 
@@ -29,9 +32,9 @@ const LEFT_PADDING = 10;
  * They are drawn in a layer under the textarea, whose own text is then
  * transparent, and only for the lines in view.  A line whose colours were made
  * for different text, because the user has typed in it since, is drawn plain
- * until its new colours arrive.
+ * until its new colours arrive.  A find's matches are marked in the same layer.
  */
-export class EditorPane {
+export class EditorPane implements FindTarget {
   readonly element: HTMLElement;
   readonly scroller: HTMLTextAreaElement;
   private readonly gutter: HTMLElement;
@@ -49,6 +52,8 @@ export class EditorPane {
   private shownLines = 0;
   private editTimer: number | null = null;
   private cursorTimer: number | null = null;
+  private found: [number, number][] = [];
+  private current = -1;
 
   constructor(message: EditorMessage, actions: EditorActions) {
     this.contextId = message.context_id;
@@ -153,6 +158,77 @@ export class EditorPane {
     this.onCursorMoved();
   }
 
+  /** Find a query in the text, marking every match. */
+  search(query: string, options: FindOptions): FindResult {
+    const result = findMatches(this.scroller.value, query, options);
+    this.found = result.matches;
+    this.current = -1;
+    this.scheduleColours();
+    return result;
+  }
+
+  /** Return where a find starts from: the start of the selection. */
+  position(): number {
+    return this.scroller.selectionStart;
+  }
+
+  /** Make a match the current one: select it, and bring it into the middle of the view. */
+  show(index: number): void {
+    const [start, end] = this.found[index];
+    this.current = index;
+    this.scroller.setSelectionRange(start, end);
+    const text = this.scroller.value;
+    const { line, column } = positionAt(text, start);
+    this.scroller.scrollTop = Math.max(0, TOP_PADDING + (line - 1) * LINE_HEIGHT - this.scroller.clientHeight / 2);
+    const left = LEFT_PADDING + (column - 1) * this.characterWidth();
+    if (left < this.scroller.scrollLeft || left > this.scroller.scrollLeft + this.scroller.clientWidth - 40) {
+      this.scroller.scrollLeft = Math.max(0, left - this.scroller.clientWidth / 2);
+    }
+
+    this.gutter.scrollTop = this.scroller.scrollTop;
+    this.drawStatus();
+    this.scheduleColours();
+  }
+
+  /** Stop marking a find's matches. */
+  clear(): void {
+    this.found = [];
+    this.current = -1;
+    this.scheduleColours();
+  }
+
+  /** Return whether matches can be replaced: not in a read-only editor. */
+  canReplace(): boolean {
+    return !this.scroller.readOnly;
+  }
+
+  /**
+   * Replace one match, or every match, as typing would, so the change can be undone and reaches Humbug.
+   */
+  replace(index: number | "all", replacement: string): void {
+    const text = this.scroller.value;
+    const [start, end, inserted] =
+      index === "all" ? [0, text.length, replaceMatches(text, this.found, replacement)] : [...this.found[index], replacement];
+    this.scroller.focus();
+    this.scroller.setSelectionRange(start, end);
+    // Inserting as the user would is what puts the change in the undo history.
+    if (!document.execCommand("insertText", false, inserted)) {
+      this.scroller.setRangeText(inserted, start, end, "end");
+    }
+
+    this.onInput();
+  }
+
+  private characterWidth(): number {
+    const context = document.createElement("canvas").getContext("2d");
+    if (context === null) {
+      return 8;
+    }
+
+    context.font = getComputedStyle(this.scroller).font;
+    return context.measureText("0").width || 8;
+  }
+
   private onInput(): void {
     this.drawLineNumbers();
     this.drawStatus();
@@ -181,15 +257,16 @@ export class EditorPane {
     this.actions.send({ type: "editor_edit", context_id: this.contextId, version: this.version, ...edit });
   }
 
-  private onKeyDown(event: KeyboardEvent): void {
-    if (event.key === "s" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      // Edits not yet sent go first, so what is saved is what the user sees.
-      this.sendEdit();
-      this.actions.send({ type: "editor_save", context_id: this.contextId });
-      return;
-    }
+  /**
+   * Save the file.
+   */
+  save(): void {
+    // Edits not yet sent go first, so what is saved is what the user sees.
+    this.sendEdit();
+    this.actions.send({ type: "editor_save", context_id: this.contextId });
+  }
 
+  private onKeyDown(event: KeyboardEvent): void {
     if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !this.scroller.readOnly) {
       event.preventDefault();
       this.scroller.setRangeText(this.indent, this.scroller.selectionStart, this.scroller.selectionEnd, "end");
@@ -238,33 +315,51 @@ export class EditorPane {
   }
 
   private drawColours(): void {
-    if (this.colourSpans.length === 0) {
+    const coloured = this.colourSpans.length > 0;
+    if (!coloured && this.found.length === 0) {
       this.colours.replaceChildren();
       return;
     }
 
+    // Without colours, the layer draws only the matches, under the textarea's own text.
+    this.colours.classList.toggle("marks-only", !coloured);
     const { scrollTop, scrollLeft, clientHeight } = this.scroller;
     const lines = this.scroller.value.split("\n");
     const first = Math.max(0, Math.floor((scrollTop - TOP_PADDING) / LINE_HEIGHT));
     const last = Math.min(lines.length, first + Math.ceil(clientHeight / LINE_HEIGHT) + 2);
+    let lineStart = 0;
+    for (let index = 0; index < first; index++) {
+      lineStart += lines[index].length + 1;
+    }
+
+    let match = 0;
     const rows: HTMLElement[] = [];
     for (let index = first; index < last; index++) {
+      const line = lines[index];
+      const lineEnd = lineStart + line.length;
+      while (match < this.found.length && this.found[match][1] <= lineStart) {
+        match++;
+      }
+
+      const marks: [number, number, "match" | "current"][] = [];
+      for (let next = match; next < this.found.length && this.found[next][0] <= lineEnd; next++) {
+        const [start, end] = this.found[next];
+        marks.push([start - lineStart, end - lineStart, next === this.current ? "current" : "match"]);
+      }
+
       const row = document.createElement("div");
       row.style.top = `${TOP_PADDING + index * LINE_HEIGHT - scrollTop}px`;
       row.style.left = `${LEFT_PADDING - scrollLeft}px`;
-      const runs = colourLine(lines[index], this.colourSpans[index]);
-      if (runs === null) {
-        row.textContent = lines[index];
-      } else {
-        for (const [text, style] of runs) {
-          const run = document.createElement("span");
-          run.className = `syntax-${style}`;
-          run.textContent = text;
-          row.append(run);
-        }
+      const runs: [string, number | null][] = (coloured ? colourLine(line, this.colourSpans[index]) : null) ?? [[line, null]];
+      for (const [text, style, mark] of markRuns(runs, marks)) {
+        const run = document.createElement("span");
+        run.className = [style === null ? "" : `syntax-${style}`, mark === null ? "" : `find-${mark}`].join(" ").trim();
+        run.textContent = text;
+        row.append(run);
       }
 
       rows.push(row);
+      lineStart = lineEnd + 1;
     }
 
     this.colours.replaceChildren(...rows);

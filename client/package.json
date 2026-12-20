@@ -3,15 +3,20 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test \"src/**/*.test.ts\"",
-    "tauri": "tauri",
-    "app:build": "tauri build --no-bundle"
+    "shell:build": "tsc -p tsconfig.electron.json",
+    "test": "node --test \"src/**/*.test.ts\" \"electron/**/*.test.ts\"",
+    "app:build": "npm run build && npm run shell:build && electron-packager . Humbug --out=out --overwrite --icon=icons/icon --app-bundle-id=ai.m6r.humbug.ui --executable-name=humbug --ignore=\"^/(node_modules|src/(?!menu\\.json$)|electron|out|icons/(?!128x128\\.png$)|index\\.html$|tsconfig|package-lock\\.json$|\\.gitignore$)\"",
+    "e2e": "npm run build && npm run shell:build && tsc -p tsconfig.e2e.json && node --test --test-concurrency=1 \"e2e/**/*.e2e.ts\"",
+    "screenshots": "npm run build && npm run shell:build && node e2e/screenshot.ts"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.13.1",
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "playwright": "1.66.1",
     "typescript": "7.1.2",
     "vite": "8.4.4"
   }

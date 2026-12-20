@@ -141,6 +141,73 @@ export interface JournalRow {
 }
 
 /**
+ * Something in the trash.
+ */
+export interface TrashRow {
+  /** Its name in the trash, which names it in a trash_action. */
+  name: string;
+  /** Its name before it was deleted. */
+  title: string;
+  /** The folder it was deleted from, relative to the mindspace, or null if that is not known. */
+  location: string | null;
+  deleted_at: string;
+  is_dir: boolean;
+  is_conversation: boolean;
+  /** The opening of a conversation's first prompt, or "". */
+  prompt: string;
+}
+
+/**
+ * What is in the trash, newest first.
+ */
+export interface TrashMessage {
+  type: "trash";
+  entries: TrashRow[];
+}
+
+/**
+ * One thing the Quick Switcher offers: a tab, conversation, file, file at a line, command or line.
+ */
+export interface QuickSwitcherEntry {
+  /** What picking it does: "tab:", "conversation:", "file:", "file-line:", "command:" or "goto:" and what it names. */
+  id: string;
+  kind: string;
+  title: string;
+  /** The folder it is in, or a command's shortcut. */
+  subtitle: string;
+}
+
+/**
+ * A request to confirm replacing a file an editor is being saved as.
+ */
+export interface SaveAsConfirmMessage {
+  type: "save_as_confirm";
+  context_id: string;
+  path: string;
+}
+
+/**
+ * What the Quick Switcher offers for a query, best first.
+ */
+export interface QuickSwitcherResultsMessage {
+  type: "quick_switcher_results";
+  query: string;
+  notice: string;
+  entries: QuickSwitcherEntry[];
+}
+
+/**
+ * A request to confirm deleting something in the trash forever, or emptying it.
+ */
+export interface TrashConfirmMessage {
+  type: "trash_confirm";
+  action: "delete" | "empty";
+  /** The item's name in the trash, or "" for emptying it. */
+  name: string;
+  title: string;
+}
+
+/**
  * The newest recorded changes, newest first, sent while the Journal panel is shown and whenever they change.
  */
 export interface JournalMessage {
@@ -269,6 +336,31 @@ export interface FolderMessage {
   entries: FolderEntry[];
   /** True if the folder no longer exists or cannot be read. */
   missing: boolean;
+}
+
+/**
+ * A request to confirm deleting a file or folder, or a rename that changes a file's extension.
+ */
+export type FileConfirmMessage =
+  | { type: "file_confirm"; action: "delete"; path: string; name: string }
+  | {
+      type: "file_confirm";
+      action: "rename";
+      path: string;
+      name: string;
+      old_extension: string;
+      new_extension: string;
+    };
+
+/**
+ * A request to ask the user before quitting, naming what quitting would lose.
+ */
+export interface ConfirmQuitMessage {
+  type: "confirm_quit";
+  /** The editors with unsaved changes. */
+  unsaved: string[];
+  /** The conversations that are responding. */
+  responding: string[];
 }
 
 /**
@@ -596,12 +688,18 @@ export type ServerMessage =
   | ErrorMessage
   | FolderMessage
   | ConfirmCloseMessage
+  | ConfirmQuitMessage
+  | FileConfirmMessage
   | MindspacesMessage
   | ConversationsMessage
   | ConversationConfirmMessage
   | UserSettingsMessage
   | VCSMessage
   | JournalMessage
+  | TrashMessage
+  | TrashConfirmMessage
+  | QuickSwitcherResultsMessage
+  | SaveAsConfirmMessage
   | JournalConfirmMessage
   | JournalResultMessage
   | SearchResultsMessage
@@ -843,6 +941,19 @@ function parseConversationState(value: Record<string, unknown>): ConversationSta
 
 function isFolderEntry(value: unknown): value is FolderEntry {
   return isRecord(value) && typeof value.name === "string" && value.name !== "" && typeof value.is_dir === "boolean";
+}
+
+function isTrashRow(value: unknown): value is TrashRow {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.title === "string" &&
+    (value.location === null || typeof value.location === "string") &&
+    typeof value.deleted_at === "string" &&
+    typeof value.is_dir === "boolean" &&
+    typeof value.is_conversation === "boolean" &&
+    typeof value.prompt === "string"
+  );
 }
 
 function isCount(value: unknown, least: number): boolean {
@@ -1229,6 +1340,46 @@ export function parseServerMessage(text: string): ServerMessage | null {
       : null;
   }
 
+  if (value.type === "trash") {
+    return Array.isArray(value.entries) && value.entries.every(isTrashRow) ? { type: "trash", entries: value.entries } : null;
+  }
+
+  if (value.type === "save_as_confirm") {
+    const { context_id, path } = value;
+    return typeof context_id === "string" && typeof path === "string" ? { type: "save_as_confirm", context_id, path } : null;
+  }
+
+  if (value.type === "quick_switcher_results") {
+    const { query, notice, entries } = value;
+    const valid =
+      typeof query === "string" &&
+      typeof notice === "string" &&
+      Array.isArray(entries) &&
+      entries.every(
+        (entry) =>
+          isRecord(entry) &&
+          typeof entry.id === "string" &&
+          typeof entry.kind === "string" &&
+          typeof entry.title === "string" &&
+          typeof entry.subtitle === "string",
+      );
+    return valid
+      ? {
+          type: "quick_switcher_results",
+          query,
+          notice,
+          entries: (entries as Record<string, string>[]).map(({ id, kind, title, subtitle }) => ({ id, kind, title, subtitle })),
+        }
+      : null;
+  }
+
+  if (value.type === "trash_confirm") {
+    const { action, name, title } = value;
+    return (action === "delete" || action === "empty") && typeof name === "string" && typeof title === "string"
+      ? { type: "trash_confirm", action, name, title }
+      : null;
+  }
+
   if (value.type === "journal_confirm") {
     const { action, sequence, path, count } = value;
     return (action === "revert" || action === "restore") &&
@@ -1256,6 +1407,26 @@ export function parseServerMessage(text: string): ServerMessage | null {
 
   if (value.type === "not_a_mindspace") {
     return typeof value.path === "string" ? { type: "not_a_mindspace", path: value.path } : null;
+  }
+
+  if (value.type === "file_confirm") {
+    const { action, path, name, old_extension, new_extension } = value;
+    if (typeof path !== "string" || typeof name !== "string") {
+      return null;
+    }
+
+    if (action === "delete") {
+      return { type: "file_confirm", action, path, name };
+    }
+
+    return action === "rename" && typeof old_extension === "string" && typeof new_extension === "string"
+      ? { type: "file_confirm", action, path, name, old_extension, new_extension }
+      : null;
+  }
+
+  if (value.type === "confirm_quit") {
+    const { unsaved, responding } = value;
+    return isStringList(unsaved) && isStringList(responding) ? { type: "confirm_quit", unsaved, responding } : null;
   }
 
   if (value.type === "confirm_close") {

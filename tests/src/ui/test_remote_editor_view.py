@@ -202,6 +202,22 @@ class TestServerChanges:
 
         assert shown.text() == "my one\n"
 
+    def test_a_renamed_file_keeps_its_text_and_is_watched_where_it_is_now(self, mindspace):
+        """When the file is renamed, the editor keeps its text and edits, watches the new path, and saves there."""
+        path = _write(mindspace, "a.py", "one\n")
+        shown = _Shown(mindspace, path)
+        shown.view.edit(0, 0, 0, "my ")
+        new_path = os.path.join(mindspace.mindspace_path(), "b.py")
+        os.rename(path, new_path)
+        shown.model.document().set_path(new_path)
+        shown.watcher.watched[path](path)
+
+        assert shown.text() == "my one\n"
+        assert list(shown.watcher.watched) == [new_path]
+        assert shown.view.save() is None
+        assert _read(new_path) == "my one\n"
+        assert not os.path.exists(path)
+
     def test_the_cursor_is_moved_in_the_window(self, mindspace):
         """Moving to a line asks the window to move its cursor there."""
         shown = _Shown(mindspace, _write(mindspace, "a.py", "a\nb\n"))

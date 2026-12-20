@@ -1,0 +1,83 @@
+[
+  {
+    "title": "Humbug",
+    "items": [
+      "app",
+      { "id": "settings", "label": "Settings…", "shortcut": { "code": "Comma" } },
+      "separator",
+      { "id": "quit", "label": "Quit Humbug", "shortcut": { "code": "KeyQ" } }
+    ]
+  },
+  {
+    "title": "Mindspace",
+    "items": [
+      { "id": "openMindspace", "label": "Open Mindspace…", "shortcut": { "code": "KeyO", "alt": true } },
+      { "id": "closeMindspace", "label": "Close Mindspace", "shortcut": { "code": "KeyW", "alt": true } },
+      "separator",
+      { "id": "quickSwitcher", "label": "Quick Switcher", "shortcut": { "code": "KeyP" } },
+      { "id": "searchMindspace", "label": "Search Mindspace", "shortcut": { "code": "KeyF", "shift": true } }
+    ]
+  },
+  {
+    "title": "File",
+    "items": [
+      { "id": "newConversation", "label": "New Conversation", "shortcut": { "code": "KeyN", "shift": true } },
+      { "id": "newFile", "label": "New File", "shortcut": { "code": "KeyN" } },
+      { "id": "newTerminal", "label": "New Terminal", "shortcut": { "code": "KeyT", "alt": true } },
+      "separator",
+      { "id": "openPreview", "label": "Open Preview", "shortcut": { "code": "KeyW", "shift": true } },
+      { "id": "openDiff", "label": "Open Diff…", "shortcut": { "code": "KeyD", "shift": true } },
+      { "id": "openConversation", "label": "Open Conversation…", "shortcut": { "code": "KeyO", "shift": true } },
+      { "id": "openFile", "label": "Open File…", "shortcut": { "code": "KeyO" } },
+      "separator",
+      { "id": "save", "label": "Save", "shortcut": { "code": "KeyS" } },
+      { "id": "saveAs", "label": "Save As…", "shortcut": { "code": "KeyS", "shift": true } },
+      "separator",
+      { "id": "closeTab", "label": "Close Tab", "shortcut": { "code": "KeyW" } }
+    ]
+  },
+  {
+    "title": "Edit",
+    "items": [
+      { "id": "submitMessage", "label": "Submit Message", "shortcut": { "code": "Enter" } },
+      "separator",
+      { "id": "find", "label": "Find…", "shortcut": { "code": "KeyF" } },
+      {
+        "id": "findReplace",
+        "label": "Find and Replace…",
+        "shortcut": { "code": "KeyH" },
+        "macShortcut": { "code": "KeyF", "alt": true }
+      },
+      {
+        "id": "gotoLine",
+        "label": "Go to Line…",
+        "shortcut": { "code": "KeyG" },
+        "macShortcut": { "code": "KeyG", "control": true }
+      },
+      "edit"
+    ]
+  },
+  {
+    "title": "View",
+    "items": [
+      {
+        "title": "Theme",
+        "items": [
+          { "id": "theme:SYSTEM", "label": "Follow System" },
+          { "id": "theme:LIGHT", "label": "Light" },
+          { "id": "theme:DARK", "label": "Dark" },
+          { "id": "theme:OCEAN_LIGHT", "label": "Ocean Light" },
+          { "id": "theme:COLOR_BLIND", "label": "Colour-Blind" }
+        ]
+      },
+      "fullscreen",
+      "separator",
+      { "id": "moveTabLeft", "label": "Move Tab to Left Column", "shortcut": { "code": "ArrowLeft", "alt": true } },
+      { "id": "moveTabRight", "label": "Move Tab to Right Column", "shortcut": { "code": "ArrowRight", "alt": true } }
+    ]
+  },
+  {
+    "title": "Window",
+    "items": ["window"]
+  }
+]

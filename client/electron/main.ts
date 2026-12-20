@@ -1,0 +1,190 @@
+import { fstatSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { BrowserWindow, Menu, app, ipcMain, net, protocol, session } from "electron";
+
+import { QUIT_ID, isPlainUrl, menuTemplate, pageFile } from "./shell.ts";
+import type { MenuGroup } from "./shell.ts";
+
+/**
+ * Return whether the window's input is a pipe, as it is when `python -m ui` starts it.
+ */
+function inputIsPipe(): boolean {
+  try {
+    const input = fstatSync(0);
+    return input.isFIFO() || input.isSocket();
+  } catch {
+    return false;
+  }
+}
+
+/** The environment variable `python -m ui` passes the backend's address in. */
+const URL_VARIABLE = "HUMBUG_UI_URL";
+
+/** The scheme the page is served under, so its modules load as they would from a web server. */
+const SCHEME = "humbug";
+
+/** The page may talk only to the backend on this machine, and load only its own files and the backend's images. */
+const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; connect-src ws://127.0.0.1:*; img-src 'self' data: http://127.0.0.1:*; style-src 'self'";
+
+/**
+ * The script that asks the page to quit, which is true if the page has taken charge of quitting.
+ *
+ * The page asks Humbug, which confirms with the user if quitting would lose
+ * work, and closes the window once it has quit.  A page that is not connected
+ * to Humbug cannot, so the window is closed at once.
+ */
+const QUIT_SCRIPT =
+  "typeof window.__humbugQuitRequested === 'function' && window.__humbugQuitRequested() === true";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = app.getAppPath();
+const mac = process.platform === "darwin";
+let window: BrowserWindow | null = null;
+let closing = false;
+
+/**
+ * Close the window without asking again: the page has said it cannot ask Humbug, or Humbug has quit.
+ */
+function close(): void {
+  closing = true;
+  if (window !== null && !window.isDestroyed()) {
+    window.destroy();
+  }
+}
+
+/**
+ * Ask the page to quit, and close the window if it cannot.
+ */
+function askToQuit(): void {
+  if (window === null || window.isDestroyed()) {
+    close();
+    return;
+  }
+
+  window.webContents.executeJavaScript(QUIT_SCRIPT).then(
+    (answer: unknown) => {
+      if (answer !== true) {
+        close();
+      }
+    },
+    () => close(),
+  );
+}
+
+/**
+ * Tell the page the user chose a command from the menu bar.
+ */
+function runCommand(id: string): void {
+  // The id is written as a JSON string, which is also a JavaScript string literal.
+  const script = `typeof window.__humbugCommand === 'function' && window.__humbugCommand(${JSON.stringify(id)})`;
+  window?.webContents.executeJavaScript(script).catch(() => undefined);
+}
+
+/**
+ * Serve the page's build under the window's own scheme, with the content security policy on the page itself.
+ */
+function servePage(): void {
+  const dist = path.join(root, "dist");
+  protocol.handle(SCHEME, async (request) => {
+    const file = pageFile(dist, new URL(request.url).pathname);
+    if (file === null) {
+      return new Response("Not found", { status: 404 });
+    }
+
+    const response = await net.fetch(pathToFileURL(file).toString());
+    const headers = new Headers(response.headers);
+    headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+    return new Response(response.body, { status: response.status, headers });
+  });
+}
+
+/**
+ * Open the window on the page, which connects to the backend at the address it is handed.
+ *
+ * The page runs with no access to Node or Electron: it is isolated and
+ * sandboxed, and the only thing its preload script gives it is the address.
+ * It cannot navigate away, open other windows, or be granted permissions.
+ */
+function openWindow(url: string): void {
+  const opened = new BrowserWindow({
+    title: "Humbug",
+    width: 1280,
+    height: 800,
+    minWidth: 480,
+    minHeight: 320,
+    show: false,
+    icon: path.join(root, "icons", "128x128.png"),
+    webPreferences: {
+      preload: path.join(here, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  window = opened;
+
+  ipcMain.on("humbug:url", (event) => {
+    event.returnValue = event.sender === opened.webContents ? url : null;
+  });
+  opened.webContents.on("will-navigate", (event) => event.preventDefault());
+  opened.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  opened.once("ready-to-show", () => opened.show());
+  opened.on("close", (event) => {
+    if (!closing) {
+      event.preventDefault();
+      askToQuit();
+    }
+  });
+  opened.on("closed", () => {
+    window = null;
+  });
+  void opened.loadURL(`${SCHEME}://app/`);
+}
+
+function main(): void {
+  const url = process.env[URL_VARIABLE] ?? "";
+  if (!isPlainUrl(url)) {
+    console.error("The Humbug window is opened by running: python -m ui");
+    app.exit(1);
+    return;
+  }
+
+  app.setName("Humbug");
+  protocol.registerSchemesAsPrivileged([
+    { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  ]);
+
+  // Humbug closes the window's input when it has quit or is stopping, so the
+  // window closes without asking it again.  Humbug's input is a pipe; a window
+  // run with any other input, a terminal or an empty one, keeps its own.
+  if (inputIsPipe()) {
+    process.stdin.on("end", () => {
+      closing = true;
+      app.exit(0);
+    });
+    process.stdin.resume();
+  }
+
+  app.on("before-quit", (event) => {
+    if (!closing && window !== null && !window.isDestroyed()) {
+      event.preventDefault();
+      askToQuit();
+    }
+  });
+  app.on("window-all-closed", () => app.quit());
+
+  void app.whenReady().then(() => {
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
+    const menus = JSON.parse(readFileSync(path.join(root, "src", "menu.json"), "utf-8")) as MenuGroup[];
+    const choose = (id: string): void => (id === QUIT_ID ? askToQuit() : runCommand(id));
+    Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(menus, mac, choose)));
+    servePage();
+    openWindow(url);
+  });
+}
+
+main();

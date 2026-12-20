@@ -10,6 +10,7 @@ from editor_context.editor_context import EditorContext
 from mindspace.mindspace import Mindspace
 from mindspace.mindspace_log_level import MindspaceLogLevel
 from preview_context.preview_content import IMAGE_EXTENSIONS
+from preview_context.preview_context import PreviewContext
 
 
 class UITabs:
@@ -122,6 +123,20 @@ class UITabs:
 
         return self._open_or_focus("conversation", absolute, os.path.basename(absolute), ephemeral)
 
+    def open_trashed_conversation(self, path: str, title: str, ephemeral: bool) -> str:
+        """
+        Open a conversation from the Trash panel, or bring forward the tab that already shows it.
+
+        Args:
+            path: The conversation's absolute path in the trash.
+            title: The conversation's name, without the trash's prefix.
+            ephemeral: Whether the tab closes when another opens in its column.
+
+        Returns:
+            The context showing the conversation.
+        """
+        return self._open_or_focus("conversation", path, title, ephemeral)
+
     def open_diff(self, path: str, ephemeral: bool, journal_sequence: int | None = None) -> str:
         """
         Open a diff of a file, or bring forward the tab that already shows it.
@@ -211,6 +226,22 @@ class UITabs:
         )
         return context_id
 
+    def new_editor(self) -> str:
+        """
+        Open an empty editor with no file yet, named as the Qt desktop names one.
+
+        Returns:
+            The new editor's context.
+        """
+        taken = {
+            info.title for info in self._registry.list_all() if info.context_type == "editor" and not info.path
+        }
+        number = 1
+        while f"Untitled-{number}" in taken:
+            number += 1
+
+        return self._open("editor", path="", title=f"Untitled-{number}")
+
     def new_terminal(self) -> str:
         """
         Start a terminal in a new tab.
@@ -236,14 +267,36 @@ class UITabs:
         return titles
 
     def follow_rename(self, old_path: str, new_path: str) -> None:
-        """Give the tabs showing a renamed file, or anything in a renamed folder, its new path and title."""
+        """
+        Give the tabs showing a renamed file, or anything in a renamed folder, its new path and title.
+
+        Each tab's model is given the new path too, so an editor saves, and a
+        conversation writes its transcript, where the file is now.
+        """
         prefix = old_path + os.sep
         for info in self._registry.list_all():
             if info.path == old_path:
-                self._registry.update(info.context_id, path=new_path, title=os.path.basename(new_path))
+                moved = new_path
+                self._registry.update(info.context_id, path=moved, title=os.path.basename(moved))
 
             elif info.path.startswith(prefix):
-                self._registry.update(info.context_id, path=os.path.join(new_path, info.path[len(prefix):]))
+                moved = os.path.join(new_path, info.path[len(prefix):])
+                self._registry.update(info.context_id, path=moved)
+
+            else:
+                continue
+
+            editor = self._registry.get_model(info.context_id, EditorContext)
+            conversation = self._registry.get_model(info.context_id, ConversationContext)
+            preview = self._registry.get_model(info.context_id, PreviewContext)
+            if editor is not None:
+                editor.document().set_path(moved)
+
+            elif conversation is not None:
+                conversation.ai_transcript_conversation().set_path(moved)
+
+            elif preview is not None:
+                preview.set_path(moved)
 
     def close_for_path(self, path: str) -> None:
         """Close the tabs showing a file that is being deleted, stopping a conversation that is responding."""

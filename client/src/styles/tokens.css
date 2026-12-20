@@ -1,0 +1,180 @@
+/*
+ * Humbug's design tokens.  Components use only the semantic tokens (--hb-*),
+ * never a colour or a size of their own, so a theme is a change of tokens.
+ * The colours follow the Qt desktop's palette roles, which are Humbug's
+ * visual identity: violet brand, a cyan-to-magenta gradient, warm headings in
+ * the dark theme and blue headings in the light one.
+ */
+
+:root {
+  /* Typography: Humbug's own faces where installed, then each system's. */
+  --hb-font-ui: "Noto Sans", system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
+  --hb-font-code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --hb-text-xs: 11px;
+  --hb-text-sm: 12px;
+  --hb-text-md: 13px;
+  --hb-text-lg: 15px;
+  --hb-text-xl: 18px;
+  --hb-text-2xl: 24px;
+  --hb-leading-tight: 1.25;
+  --hb-leading-normal: 1.5;
+  --hb-weight-regular: 400;
+  --hb-weight-medium: 500;
+  --hb-weight-bold: 650;
+
+  /* Spacing, on a 4px grid with 2px and 6px for dense controls. */
+  --hb-space-0: 2px;
+  --hb-space-1: 4px;
+  --hb-space-2: 6px;
+  --hb-space-3: 8px;
+  --hb-space-4: 12px;
+  --hb-space-5: 16px;
+  --hb-space-6: 20px;
+  --hb-space-7: 24px;
+  --hb-space-8: 32px;
+
+  /* Shape. */
+  --hb-radius-sm: 4px;
+  --hb-radius-md: 6px;
+  --hb-radius-lg: 10px;
+  --hb-radius-full: 999px;
+  --hb-border-width: 1px;
+
+  /* Sizes of the window's parts and controls. */
+  --hb-control-sm: 24px;
+  --hb-control-md: 28px;
+  --hb-control-lg: 34px;
+  --hb-rail-width: 48px;
+  --hb-tab-height: 34px;
+  --hb-status-height: 24px;
+  --hb-sash-size: 4px;
+  --hb-row-height: 24px;
+
+  /* Motion: short, and none at all when the system asks for less. */
+  --hb-duration-fast: 80ms;
+  --hb-duration-normal: 150ms;
+  --hb-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layers. */
+  --hb-z-sash: 10;
+  --hb-z-overlay: 100;
+  --hb-z-menu: 200;
+  --hb-z-dialog: 300;
+  --hb-z-toast: 400;
+  --hb-z-tooltip: 500;
+
+  --hb-brand-gradient: linear-gradient(135deg, #29c5ff, #c050ff);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --hb-duration-fast: 0ms;
+    --hb-duration-normal: 0ms;
+  }
+}
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --hb-brand: #9b87f5;
+  --hb-bg-canvas: #080808;
+  --hb-bg-sunken: #060606;
+  --hb-bg-surface: #121212;
+  --hb-bg-raised: #1e1e1e;
+  --hb-bg-overlay: #2d2d2d;
+  --hb-bg-chrome: #1c1c1c;
+  --hb-bg-rail: #181818;
+  --hb-bg-hover: #303030;
+  --hb-bg-pressed: #505050;
+  --hb-bg-selected: #404058;
+  --hb-bg-input: #1a1a2e;
+  --hb-bg-user-message: #282828;
+  --hb-border: #303030;
+  --hb-border-strong: #606060;
+  --hb-border-input: #6060c0;
+  --hb-text: #d8d8d8;
+  --hb-text-strong: #ffffff;
+  --hb-text-muted: #909090;
+  --hb-text-subtle: #707070;
+  --hb-text-heading: #ffe0a0;
+  --hb-text-link: #5080ff;
+  --hb-text-on-accent: #ffffff;
+  --hb-text-ephemeral: #e0a080;
+  --hb-accent: #2050c0;
+  --hb-accent-hover: #3060d0;
+  --hb-accent-pressed: #4070e0;
+  --hb-danger: #c03020;
+  --hb-danger-hover: #d04030;
+  --hb-danger-text: #e06050;
+  --hb-success: #4ade80;
+  --hb-warning: #e0a040;
+  --hb-ai: #80c080;
+  --hb-tab-active-border: #e03826;
+  --hb-focus-ring: #9b87f5;
+  --hb-found: #885050;
+  --hb-found-current: #b06030;
+  --hb-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --hb-shadow-2: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --hb-shadow-3: 0 16px 40px rgba(0, 0, 0, 0.6);
+  --hb-scrim: rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --hb-brand: #6248e8;
+  --hb-bg-canvas: #fbfcfe;
+  --hb-bg-sunken: #f4f6fa;
+  --hb-bg-surface: #ffffff;
+  --hb-bg-raised: #ffffff;
+  --hb-bg-overlay: #ffffff;
+  --hb-bg-chrome: #e6ebf3;
+  --hb-bg-rail: #eef1f6;
+  --hb-bg-hover: #e8edf4;
+  --hb-bg-pressed: #d6dde8;
+  --hb-bg-selected: #d4e2fb;
+  --hb-bg-input: #ffffff;
+  --hb-bg-user-message: #eef3fb;
+  --hb-border: #dde3ec;
+  --hb-border-strong: #c0cad8;
+  --hb-border-input: #c0cad8;
+  --hb-text: #1c2330;
+  --hb-text-strong: #0b1018;
+  --hb-text-muted: #5f6670;
+  --hb-text-subtle: #9aa3b2;
+  --hb-text-heading: #2540a0;
+  --hb-text-link: #2563eb;
+  --hb-text-on-accent: #ffffff;
+  --hb-text-ephemeral: #a0785c;
+  --hb-accent: #3b82f6;
+  --hb-accent-hover: #2563eb;
+  --hb-accent-pressed: #1d4ed8;
+  --hb-danger: #e0503c;
+  --hb-danger-hover: #c8402c;
+  --hb-danger-text: #c03020;
+  --hb-success: #16a34a;
+  --hb-warning: #b7791f;
+  --hb-ai: #2f855a;
+  --hb-tab-active-border: #2563eb;
+  --hb-focus-ring: #6248e8;
+  --hb-found: #e0b4b4;
+  --hb-found-current: #f0a060;
+  --hb-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.08);
+  --hb-shadow-2: 0 6px 16px rgba(16, 24, 40, 0.12);
+  --hb-shadow-3: 0 16px 40px rgba(16, 24, 40, 0.18);
+  --hb-scrim: rgba(16, 24, 40, 0.3);
+}
+
+/*
+ * The names the window's earlier styles use, kept as aliases of the tokens
+ * while those styles move to the tokens themselves.
+ */
+:root {
+  --background: var(--hb-bg-canvas);
+  --surface: var(--hb-bg-surface);
+  --border: var(--hb-border);
+  --text: var(--hb-text);
+  --text-muted: var(--hb-text-muted);
+  --accent: var(--hb-brand);
+  --terminal-background: var(--hb-bg-sunken);
+  --terminal-text: var(--hb-text);
+}
