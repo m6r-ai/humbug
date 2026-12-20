@@ -3,42 +3,55 @@ from typing import Any
 
 from diff_context.diff_context import DiffContext
 from diff_context.diff_loader import load_diff
-from diff_context.diff_row import DiffRow, DiffRowType, DiffViewMode
+from diff_context.diff_row import DiffRow, DiffViewMode
 from mindspace.mindspace import Mindspace
+from syntax.programming_language_utils import ProgrammingLanguageUtils
 
+from ui.code_highlighter import CodeHighlighter, Span
 from ui.ui_file_watcher import UIFileWatcher
 
 
-ROW_TYPE_NAMES = {
-    DiffRowType.CONTEXT: "context",
-    DiffRowType.REMOVED: "removed",
-    DiffRowType.ADDED: "added",
-    DiffRowType.CHANGED: "changed",
-}
-
-
-def encode_row(row: DiffRow) -> list[Any]:
+def diff_sides(rows: list[DiffRow]) -> tuple[str, str]:
     """
-    Encode a row as the client receives it.
+    Return the two versions a diff compares, from its rows.
 
-    Diffs can run to thousands of rows, so each is a list rather than an object:
-    its type, then the left and right text, then the left and right line numbers.
+    The rows carry every line of both versions, each side numbered where it has
+    a line, so each version is its side's lines in order.
 
     Args:
-        row: The row to encode.
+        rows: The diff's side-by-side rows.
 
     Returns:
-        The encoded row.
+        The old version's text and the new version's text.
     """
-    return [ROW_TYPE_NAMES[row.row_type], row.left_text, row.right_text, row.left_line_no, row.right_line_no]
+    old = [row.left_text for row in rows if row.left_line_no is not None]
+    new = [row.right_text for row in rows if row.right_line_no is not None]
+    return "\n".join(old), "\n".join(new)
+
+
+def colour(path: str, text: str) -> list[list[Span]]:
+    """
+    Return a text's colours as an editor of the file would show them.
+
+    Args:
+        path: The file the text is a version of, which says its language.
+        text: The text.
+
+    Returns:
+        Each line's runs of [length, style].
+    """
+    coloured = CodeHighlighter(ProgrammingLanguageUtils.from_file_extension(path)).update(text)
+    return [] if coloured is None else coloured[2]
 
 
 class RemoteDiffView:
     """
     A diff shown in the window, attached to its model as the model's view.
 
-    It sends the window the diff's rows when it is shown, and again whenever the
-    file changes, and passes the model's requests to scroll on to the window.
+    It sends the window the two versions the diff compares, each coloured as an
+    editor would colour it, when it is shown and again whenever the file changes,
+    and passes the model's requests to scroll on to the window.  The window works
+    out the differences between them itself, as it draws them.
     """
 
     def __init__(
@@ -82,13 +95,13 @@ class RemoteDiffView:
 
     def scroll_to_line(self, line: int) -> bool:
         """
-        Ask the window to scroll a working-tree line into view.
+        Ask the window to scroll a line of the new version into view.
 
         Args:
             line: 1-based working-tree line.
 
         Returns:
-            True if the diff has rows to scroll to, False if it shows a message instead.
+            True if the diff has versions to scroll, False if it shows a message instead.
         """
         if not self._has_rows:
             return False
@@ -110,10 +123,18 @@ class RemoteDiffView:
         """
         load = load_diff(self._path, self._model.journal_sequence(), self._mindspace, DiffViewMode.SIDE_BY_SIDE)
         self._has_rows = bool(load.rows)
+        old_text, new_text = diff_sides(load.rows)
+        language = ProgrammingLanguageUtils.from_file_extension(self._path)
+        settings = self._mindspace.settings()
         self._send({
             "type": "diff",
             "context_id": self._context_id,
-            "rows": [encode_row(row) for row in load.rows],
+            "language": ProgrammingLanguageUtils.get_display_name(language),
+            "old_text": old_text,
+            "new_text": new_text,
+            "old_colours": colour(self._path, old_text) if self._has_rows else [],
+            "new_colours": colour(self._path, new_text) if self._has_rows else [],
             "message": load.message,
             "initial_line": initial_line,
+            "side_by_side": settings.diff_side_by_side if settings is not None else False,
         })

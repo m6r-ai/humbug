@@ -5,9 +5,15 @@ export interface ContextSummary {
   context_id: string;
   context_type: string;
   path: string;
+  /** The file it is of, relative to the mindspace as the Files panel names it, or "" if none there. */
+  file: string;
+  /** A conversation's file, relative to the conversations folder as its panel names it, or "" if not one there. */
+  conversation: string;
   title: string;
   is_modified: boolean;
   is_ephemeral: boolean;
+  /** A conversation's turn: "responding", "approval" while a tool call waits for the user, or "" when idle. */
+  activity: "" | "responding" | "approval";
   read_only: boolean;
   column: number;
   position: number;
@@ -20,8 +26,16 @@ export interface LayoutMessage {
   type: "layout";
   /** The open mindspace's folder, or "" when none is open. */
   mindspace: string;
-  /** The colours to draw in, from the user's theme. */
+  /** Whether to draw light, dark or as the system does, from the user's theme. */
   theme: WindowTheme;
+  /** The user's theme by name, and the custom theme's colours, which the window's tokens take. */
+  palette: { theme: string; custom: Record<string, Record<string, string>> };
+  /** The user's font size in points, or null for the window's own. */
+  font_size: number | null;
+  /** Whether code is drawn with ligatures. */
+  font_ligatures: boolean;
+  /** Humbug's version, which About Humbug shows. */
+  version: number;
   contexts: ContextSummary[];
   focused_id: string | null;
   num_columns: number;
@@ -47,6 +61,15 @@ export interface BackendSettings {
 export interface UserSettingsValues {
   theme: string;
   themes: string[];
+  custom_colors: Record<string, Record<string, string>>;
+  saved_color_themes: Record<string, Record<string, Record<string, string>>>;
+  active_custom_theme_name: string | null;
+  language: string;
+  languages: string[];
+  font_size: number | null;
+  font_sizes: [number, number];
+  font_ligatures: boolean;
+  check_for_updates: boolean;
   file_sort_order: string;
   allow_external_file_access: boolean;
   allow_external_http_access: boolean;
@@ -55,6 +78,103 @@ export interface UserSettingsValues {
   external_http_allowlist: string[];
   external_http_denylist: string[];
   backends: BackendSettings[];
+}
+
+/**
+ * An AI tool, with whether the open mindspace lets the AI use it.
+ */
+export interface ToolSetting {
+  name: string;
+  label: string;
+  enabled: boolean;
+}
+
+/**
+ * The open mindspace's settings the window offers, and the limits of those that are numbers.
+ */
+export interface MindspaceSettingsValues {
+  /** The AI settings new conversations start with, and the models that can be chosen. */
+  ai: { settings: ConversationSettings; models: ModelChoice[] };
+  tools: ToolSetting[];
+  soft_tabs: boolean;
+  tab_size: number;
+  auto_backup: boolean;
+  /** Seconds between an editor's backups. */
+  auto_backup_interval: number;
+  prompt_markers_visible: boolean;
+  diff_side_by_side: boolean;
+  terminal_fixed_width_enabled: boolean;
+  terminal_fixed_width: number;
+  terminal_scrollback_enabled: boolean;
+  terminal_scrollback_lines: number;
+  terminal_close_on_exit: boolean;
+  journal_checkpoint_interval: number;
+  journal_pruned_paths: string[];
+  limits: Record<
+    "tab_size" | "auto_backup_interval" | "terminal_fixed_width" | "terminal_scrollback_lines" | "journal_checkpoint_interval",
+    [number, number]
+  >;
+}
+
+/**
+ * The open mindspace's settings, sent when asked for and after they are changed.
+ */
+export interface MindspaceSettingsMessage {
+  type: "mindspace_settings";
+  settings: MindspaceSettingsValues;
+}
+
+/** An entry in the mindspace's interaction log. */
+export interface LogEntry {
+  sequence: number;
+  /** "info", "warn" or "error", as Humbug records it. */
+  level: string;
+  timestamp: string;
+  content: string;
+  /** The conversation the entry belongs to, or "". */
+  conversation: string;
+}
+
+/**
+ * A page of the mindspace's interaction log, newest first.
+ */
+export interface LogMessage {
+  type: "log";
+  /** The sequence number the page is before, or null for the newest entries. */
+  before: number | null;
+  entries: LogEntry[];
+  has_older: boolean;
+}
+
+/** The tokens one model has used in the mindspace. */
+export interface ModelUsage {
+  provider: string;
+  model: string;
+  name: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_write_tokens: number;
+  cache_read_tokens: number;
+}
+
+/**
+ * The tokens the mindspace's conversations have used, by model, most used first.
+ */
+export interface UsageMessage {
+  type: "usage";
+  models: ModelUsage[];
+}
+
+/**
+ * How an action on an AI backend went, and the models fetched from it that can be removed.
+ */
+export interface BackendStatusMessage {
+  type: "backend_status";
+  backend: string;
+  action: "test" | "update_models" | "fetched_models" | "remove_model" | "pull";
+  state: "working" | "success" | "error";
+  message: string;
+  models: string[];
 }
 
 /**
@@ -95,6 +215,8 @@ export interface ConversationsMessage {
  */
 export interface ConversationConfirmMessage {
   type: "conversation_confirm";
+  /** What is being deleted: a conversation, or an empty folder of them. */
+  kind: "conversation" | "folder";
   path: string;
   /** Conversations delegated from it, which are deleted with it. */
   also: string[];
@@ -137,6 +259,8 @@ export interface JournalRow {
   timestamp: string;
   conversation: string;
   revertable: boolean;
+  /** Whether the change replaced content the journal still keeps, to view or compare. */
+  replaced: boolean;
   is_directory: boolean;
 }
 
@@ -222,7 +346,7 @@ export interface JournalMessage {
  */
 export interface JournalConfirmMessage {
   type: "journal_confirm";
-  action: "revert" | "restore";
+  action: "revert" | "restore" | "forget_through" | "forget_all";
   sequence: number;
   path: string;
   count: number;
@@ -342,7 +466,7 @@ export interface FolderMessage {
  * A request to confirm deleting a file or folder, or a rename that changes a file's extension.
  */
 export type FileConfirmMessage =
-  | { type: "file_confirm"; action: "delete"; path: string; name: string }
+  | { type: "file_confirm"; action: "delete"; kind: "file" | "folder"; path: string; name: string }
   | {
       type: "file_confirm";
       action: "rename";
@@ -374,23 +498,22 @@ export interface ConfirmCloseMessage {
   title: string;
 }
 
-export type DiffRowType = "context" | "removed" | "added" | "changed";
-
 /**
- * One row of a side-by-side diff: its type, the left and right text, and the
- * left and right line numbers (null on a side with no line).
- */
-export type DiffRow = [DiffRowType, string, string, number | null, number | null];
-
-/**
- * A diff's rows, or a message saying why it has none.
+ * The two versions a diff compares, each in Humbug's colours, or a message saying why there is no diff.
  */
 export interface DiffMessage {
   type: "diff";
   context_id: string;
-  rows: DiffRow[];
+  language: string;
+  old_text: string;
+  new_text: string;
+  old_colours: CodeSpan[][];
+  new_colours: CodeSpan[][];
   message: string | null;
+  /** The line of the new version to show first, or null to keep the place (or show the first change). */
   initial_line: number | null;
+  /** Whether the mindspace's settings lay a diff out side by side rather than inline. */
+  side_by_side: boolean;
 }
 
 /**
@@ -696,6 +819,10 @@ export type ServerMessage =
   | ConversationsMessage
   | ConversationConfirmMessage
   | UserSettingsMessage
+  | MindspaceSettingsMessage
+  | BackendStatusMessage
+  | LogMessage
+  | UsageMessage
   | VCSMessage
   | JournalMessage
   | TrashMessage
@@ -723,46 +850,43 @@ function isContextSummary(value: unknown): value is ContextSummary {
     typeof value.context_id === "string" &&
     typeof value.context_type === "string" &&
     typeof value.path === "string" &&
+    typeof value.file === "string" &&
+    typeof value.conversation === "string" &&
     typeof value.title === "string" &&
     typeof value.is_modified === "boolean" &&
     typeof value.is_ephemeral === "boolean" &&
+    (value.activity === "" || value.activity === "responding" || value.activity === "approval") &&
     typeof value.read_only === "boolean" &&
     Number.isInteger(value.column) &&
     Number.isInteger(value.position)
   );
 }
 
-const DIFF_ROW_TYPES: ReadonlySet<unknown> = new Set(["context", "removed", "added", "changed"]);
-
 function isLineNumber(value: unknown): value is number | null {
   return value === null || (Number.isInteger(value) && (value as number) > 0);
 }
 
-function isDiffRow(value: unknown): value is DiffRow {
-  return (
-    Array.isArray(value) &&
-    value.length === 5 &&
-    DIFF_ROW_TYPES.has(value[0]) &&
-    typeof value[1] === "string" &&
-    typeof value[2] === "string" &&
-    isLineNumber(value[3]) &&
-    isLineNumber(value[4])
-  );
+function isColourLines(value: unknown): value is CodeSpan[][] {
+  return Array.isArray(value) && value.every((line) => Array.isArray(line) && line.every(isCodeSpan));
 }
 
 function parseDiff(value: Record<string, unknown>): DiffMessage | null {
-  const { context_id, rows, message, initial_line } = value;
+  const { context_id, language, old_text, new_text, old_colours, new_colours, message, initial_line, side_by_side } = value;
   if (
     typeof context_id !== "string" ||
-    !Array.isArray(rows) ||
-    !rows.every(isDiffRow) ||
+    typeof language !== "string" ||
+    typeof old_text !== "string" ||
+    typeof new_text !== "string" ||
+    !isColourLines(old_colours) ||
+    !isColourLines(new_colours) ||
     !(message === null || typeof message === "string") ||
-    !isLineNumber(initial_line)
+    !isLineNumber(initial_line) ||
+    typeof side_by_side !== "boolean"
   ) {
     return null;
   }
 
-  return { type: "diff", context_id, rows, message, initial_line };
+  return { type: "diff", context_id, language, old_text, new_text, old_colours, new_colours, message, initial_line, side_by_side };
 }
 
 function parseDiffScroll(value: Record<string, unknown>): DiffScrollMessage | null {
@@ -974,11 +1098,33 @@ function isBackendSettings(value: unknown): value is BackendSettings {
   );
 }
 
+/** Whether a value is colours by role, then by mode, each `#rrggbb`. */
+function isColours(value: unknown): value is Record<string, Record<string, string>> {
+  return (
+    isRecord(value) &&
+    Object.values(value).every(
+      (byMode) => isRecord(byMode) && Object.values(byMode).every((colour) => typeof colour === "string" && /^#[0-9a-fA-F]{6}$/.test(colour)),
+    )
+  );
+}
+
 function isUserSettings(value: unknown): value is UserSettingsValues {
   return (
     isRecord(value) &&
     typeof value.theme === "string" &&
     isStringList(value.themes) &&
+    isColours(value.custom_colors) &&
+    isRecord(value.saved_color_themes) &&
+    Object.values(value.saved_color_themes).every(isColours) &&
+    (value.active_custom_theme_name === null || typeof value.active_custom_theme_name === "string") &&
+    typeof value.language === "string" &&
+    isStringList(value.languages) &&
+    (value.font_size === null || typeof value.font_size === "number") &&
+    Array.isArray(value.font_sizes) &&
+    value.font_sizes.length === 2 &&
+    value.font_sizes.every((size) => typeof size === "number") &&
+    typeof value.font_ligatures === "boolean" &&
+    typeof value.check_for_updates === "boolean" &&
     typeof value.file_sort_order === "string" &&
     typeof value.allow_external_file_access === "boolean" &&
     typeof value.allow_external_http_access === "boolean" &&
@@ -988,6 +1134,54 @@ function isUserSettings(value: unknown): value is UserSettingsValues {
     isStringList(value.external_http_denylist) &&
     Array.isArray(value.backends) &&
     value.backends.every(isBackendSettings)
+  );
+}
+
+function isToolSetting(value: unknown): value is ToolSetting {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.label === "string" &&
+    typeof value.enabled === "boolean"
+  );
+}
+
+function isRange(value: unknown): value is [number, number] {
+  return Array.isArray(value) && value.length === 2 && value.every((end) => typeof end === "number") && value[0] <= value[1];
+}
+
+const MINDSPACE_FLAGS = [
+  "soft_tabs",
+  "auto_backup",
+  "prompt_markers_visible",
+  "diff_side_by_side",
+  "terminal_fixed_width_enabled",
+  "terminal_scrollback_enabled",
+  "terminal_close_on_exit",
+] as const;
+const MINDSPACE_NUMBERS = [
+  "tab_size",
+  "auto_backup_interval",
+  "terminal_fixed_width",
+  "terminal_scrollback_lines",
+  "journal_checkpoint_interval",
+] as const;
+
+function isMindspaceSettings(value: unknown): value is MindspaceSettingsValues {
+  if (!isRecord(value) || !isRecord(value.ai) || !isRecord(value.limits)) {
+    return false;
+  }
+
+  const limits = value.limits;
+  return (
+    isConversationSettings(value.ai.settings) &&
+    Array.isArray(value.ai.models) &&
+    value.ai.models.every(isModelChoice) &&
+    Array.isArray(value.tools) &&
+    value.tools.every(isToolSetting) &&
+    MINDSPACE_FLAGS.every((name) => typeof value[name] === "boolean") &&
+    MINDSPACE_NUMBERS.every((name) => typeof value[name] === "number" && isRange(limits[name])) &&
+    isStringList(value.journal_pruned_paths)
   );
 }
 
@@ -1023,6 +1217,7 @@ function isJournalRow(value: unknown): value is JournalRow {
     typeof value.timestamp === "string" &&
     typeof value.conversation === "string" &&
     typeof value.revertable === "boolean" &&
+    typeof value.replaced === "boolean" &&
     typeof value.is_directory === "boolean"
   );
 }
@@ -1320,14 +1515,74 @@ export function parseServerMessage(text: string): ServerMessage | null {
       : null;
   }
 
+  if (value.type === "log") {
+    const { before, entries, has_older } = value;
+    if (
+      !(before === null || Number.isInteger(before)) ||
+      typeof has_older !== "boolean" ||
+      !Array.isArray(entries) ||
+      !entries.every(
+        (entry) =>
+          isRecord(entry) &&
+          Number.isInteger(entry.sequence) &&
+          typeof entry.level === "string" &&
+          typeof entry.timestamp === "string" &&
+          typeof entry.content === "string" &&
+          typeof entry.conversation === "string",
+      )
+    ) {
+      return null;
+    }
+
+    return { type: "log", before: before as number | null, entries: entries as LogEntry[], has_older };
+  }
+
+  if (value.type === "usage") {
+    const counts = ["input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens"];
+    const { models } = value;
+    if (
+      !Array.isArray(models) ||
+      !models.every(
+        (model) =>
+          isRecord(model) &&
+          ["provider", "model", "name"].every((key) => typeof model[key] === "string") &&
+          counts.every((key) => Number.isInteger(model[key]) && (model[key] as number) >= 0),
+      )
+    ) {
+      return null;
+    }
+
+    return { type: "usage", models: models as ModelUsage[] };
+  }
+
+  if (value.type === "backend_status") {
+    const { backend, action, state, message, models } = value;
+    const actions: unknown[] = ["test", "update_models", "fetched_models", "remove_model", "pull"];
+    if (
+      typeof backend !== "string" ||
+      !actions.includes(action) ||
+      (state !== "working" && state !== "success" && state !== "error") ||
+      typeof message !== "string" ||
+      !isStringList(models)
+    ) {
+      return null;
+    }
+
+    return { type: "backend_status", backend, action: action as BackendStatusMessage["action"], state, message, models };
+  }
+
+  if (value.type === "mindspace_settings") {
+    return isMindspaceSettings(value.settings) ? { type: "mindspace_settings", settings: value.settings } : null;
+  }
+
   if (value.type === "user_settings") {
     return isUserSettings(value.settings) ? { type: "user_settings", settings: value.settings } : null;
   }
 
   if (value.type === "conversation_confirm") {
-    const { path, also, kept } = value;
-    return typeof path === "string" && isStringList(also) && isStringList(kept)
-      ? { type: "conversation_confirm", path, also, kept }
+    const { kind, path, also, kept } = value;
+    return (kind === "conversation" || kind === "folder") && typeof path === "string" && isStringList(also) && isStringList(kept)
+      ? { type: "conversation_confirm", kind, path, also, kept }
       : null;
   }
 
@@ -1385,7 +1640,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
 
   if (value.type === "journal_confirm") {
     const { action, sequence, path, count } = value;
-    return (action === "revert" || action === "restore") &&
+    return (action === "revert" || action === "restore" || action === "forget_through" || action === "forget_all") &&
       Number.isInteger(sequence) &&
       typeof path === "string" &&
       Number.isInteger(count)
@@ -1413,13 +1668,13 @@ export function parseServerMessage(text: string): ServerMessage | null {
   }
 
   if (value.type === "file_confirm") {
-    const { action, path, name, old_extension, new_extension } = value;
+    const { action, kind, path, name, old_extension, new_extension } = value;
     if (typeof path !== "string" || typeof name !== "string") {
       return null;
     }
 
     if (action === "delete") {
-      return { type: "file_confirm", action, path, name };
+      return kind === "file" || kind === "folder" ? { type: "file_confirm", action, kind, path, name } : null;
     }
 
     return action === "rename" && typeof old_extension === "string" && typeof new_extension === "string"
@@ -1512,10 +1767,16 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return null;
   }
 
-  const { mindspace, theme, contexts, focused_id, num_columns, current_by_column } = value;
+  const { mindspace, theme, palette, font_size, font_ligatures, version, contexts, focused_id, num_columns, current_by_column } = value;
   if (
     typeof mindspace !== "string" ||
     (theme !== "light" && theme !== "dark" && theme !== "system") ||
+    !isRecord(palette) ||
+    typeof palette.theme !== "string" ||
+    !isColours(palette.custom) ||
+    !(font_size === null || typeof font_size === "number") ||
+    typeof font_ligatures !== "boolean" ||
+    !Number.isInteger(version) ||
     !Array.isArray(contexts) ||
     !contexts.every(isContextSummary) ||
     !(focused_id === null || typeof focused_id === "string") ||
@@ -1530,6 +1791,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
     type: "layout",
     mindspace,
     theme,
+    palette: { theme: palette.theme, custom: palette.custom },
+    font_size,
+    font_ligatures,
+    version: version as number,
     contexts,
     focused_id,
     num_columns: num_columns as number,

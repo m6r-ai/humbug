@@ -4,6 +4,11 @@ import { after, before, describe, test } from "node:test";
 import { openSession } from "./harness.ts";
 import type { Session } from "./harness.ts";
 
+/** What the window's shell calls to run a command chosen from the menu bar. */
+interface Commands {
+  __humbugCommand: (id: string) => void;
+}
+
 describe("the workbench", () => {
   let session: Session;
 
@@ -18,7 +23,7 @@ describe("the workbench", () => {
   test("shows the panels on a rail, the Files panel first, and the mindspace in the status bar", async () => {
     const { page } = session;
     const labels = await page.locator(".hb-rail-tab").evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute("aria-label")));
-    assert.deepEqual(labels, ["Files", "Conversations", "Version Control", "Journal", "Trash", "Search"]);
+    assert.deepEqual(labels, ["Files", "Conversations", "Preview", "Version Control", "Journal", "Trash", "Search"]);
     assert.equal(await page.locator(".hb-rail-tab.active").getAttribute("aria-label"), "Files");
     assert.equal(await page.locator(".hb-sidebar-title").textContent(), "Files");
     assert.equal(await page.locator(".hb-status-mindspace").textContent(), "mindspace");
@@ -77,7 +82,7 @@ describe("the workbench", () => {
     await page.locator(".hb-menu-item", { hasText: "Delete" }).click();
     const dialog = page.locator("dialog.hb-dialog");
     await dialog.waitFor();
-    assert.match((await dialog.locator(".hb-dialog-message").textContent()) ?? "", /notes\.md/);
+    assert.match((await dialog.locator(".hb-dialog-message").textContent()) ?? "", /^Delete the file "notes\.md"\?.*Journal panel can undo it/);
     assert.equal(await dialog.locator(".hb-button-danger").count(), 1);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
@@ -103,5 +108,73 @@ describe("the workbench", () => {
     assert.deepEqual(reach, { require: "undefined", process: "undefined", origin: "humbug://app" });
     const opened = await page.evaluate(() => window.open("https://example.com") === null);
     assert.equal(opened, true);
+  });
+
+  test("shows the mindspace as the root of its files, and marks the file of the focused tab", async () => {
+    const { page } = session;
+    const root = page.locator(".file-row.root");
+    assert.equal(await root.textContent(), "mindspace");
+    assert.equal(await root.getAttribute("aria-expanded"), "true");
+
+    await page.locator(".panel-list").getByText("src", { exact: true }).click();
+    await page.locator(".panel-list").getByText("app.py", { exact: true }).dblclick();
+    await page.locator(".file-row.active", { hasText: "app.py" }).waitFor();
+    await page.locator(".tab-item", { hasText: "notes.md" }).click();
+    await page.locator(".file-row.active", { hasText: "notes.md" }).waitFor();
+    assert.equal(await page.locator(".file-row.active").count(), 1);
+  });
+
+  test("moves through the files from the keyboard", async () => {
+    const { page } = session;
+    const focused = (): Promise<string | null | undefined> => page.evaluate(() => document.activeElement?.getAttribute("title"));
+    await page.locator(".file-row.active").focus();
+    await page.keyboard.press("Home");
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("root")), true);
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-level")), "2");
+
+    await page.locator(".file-row[title='src']").focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.locator(".file-row[title='src/app.py']").waitFor({ state: "detached" });
+    await page.keyboard.press("ArrowRight");
+    await page.locator(".file-row[title='src/app.py']").waitFor();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await focused(), "src/app.py");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await focused(), "src");
+  });
+
+  test("splits, merges and rearranges columns from the View menu's commands", async () => {
+    const { page } = session;
+    const command = (id: string): Promise<void> => page.evaluate((name) => (window as unknown as Commands).__humbugCommand(name), id);
+    const columns = (): Promise<string[][]> =>
+      page.locator(".column").evaluateAll((nodes) =>
+        nodes.map((node) => [...node.querySelectorAll(".tab-item .tab-title")].map((title) => title.textContent ?? "")),
+      );
+    await page.locator(".tab-item", { hasText: "notes.md" }).click();
+    assert.deepEqual(await columns(), [["notes.md", "app.py"]]);
+
+    await command("moveTabToEnd");
+    await page.waitForFunction(() => document.querySelector(".column .tab-item:last-child")?.textContent?.includes("notes.md"));
+    await command("splitColumnRight");
+    await page.waitForFunction(() => document.querySelectorAll(".column").length === 2);
+    assert.deepEqual(await columns(), [["app.py"], ["notes.md"]]);
+
+    await command("swapColumnLeft");
+    await page.waitForFunction(() => document.querySelector(".column .tab-item")?.textContent?.includes("notes.md"));
+    await command("mergeColumnRight");
+    await page.waitForFunction(() => document.querySelectorAll(".column").length === 1);
+    assert.equal((await columns())[0].length, 2);
+  });
+
+  test("tells what Humbug is, and its version, in About", async () => {
+    const { page } = session;
+    await page.evaluate(() => (window as unknown as Commands).__humbugCommand("about"));
+    const dialog = page.locator("dialog.hb-modal");
+    await dialog.waitFor();
+    assert.match((await dialog.locator(".about-name").textContent()) ?? "", /^Humbug v\d+$/);
+    assert.equal(await dialog.locator("img.hb-logo").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0), true);
+    await dialog.locator("button", { hasText: "Close" }).click();
+    await dialog.waitFor({ state: "detached" });
   });
 });

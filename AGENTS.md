@@ -591,8 +591,10 @@ server attaches a remote view to each of their models and detaches it when the c
 no longer shown, closes, or the client goes; a model therefore has a view only while the
 window shows it, as ADR-0026 intends.  A remote view implements the model's view protocol
 by sending the window messages, and sends what the window needs to draw the context: so
-far diffs (`remote_diff_view.py`), previews (`remote_preview_view.py`), each resent when
-a file it was built from changes, and conversations (`remote_conversation_view.py`), sent
+far diffs (`remote_diff_view.py`, the two versions compared, rebuilt from `load_diff`'s rows and
+each coloured as an editor would be, for the window to diff and draw; a journal diff's path is
+kept within the mindspace's path as opened, which the journal compares it with), previews
+(`remote_preview_view.py`), each resent when a file it was built from changes, and conversations (`remote_conversation_view.py`), sent
 whole when shown and then message by message as they are added, streamed or completed,
 with the turn's state (in progress, a tool call awaiting approval, a tool's wait, whether a
 failed turn can be retried, the model in use).  The window acts on a conversation with a
@@ -627,7 +629,7 @@ served.  The window never fetches web images itself.
 A web link the user follows in a preview or a conversation is opened in the system's browser
 by the server, which is on the window's machine while it listens only on loopback.  Only
 `http` and `https` links are opened; any other scheme could start whatever program the system
-has registered for it.
+has registered for it.  A link with no context (About's) is only ever opened as a web link.
 
 The window manages its tabs by asking the server, which applies the Qt desktop's tab manager's
 rules (`ui_tabs.py`): a tab the user opens goes in the focused tab's column and is focused; a
@@ -639,9 +641,15 @@ preview for a folder or an image, otherwise an editor), and a file already open 
 forward.  Closing a tab that would lose unsaved changes or stop a responding conversation is
 not done at once: the server sends `confirm_close`, and the window asks again with the user's
 answer; a save that fails leaves the tab open.  The tab each column shows is what the session
-saves as that column's current tab.  The Files panel asks for the folders it has open
+saves as that column's current tab.  The View menu's column and tab arrangements (split, merge
+and swap a column, move a tab within its column) are `arrange_tab`, done by `UITabs.arrange`
+through the registry; merging a column right is done as its right neighbour merging left,
+because the registry's `merge_column` cannot merge right.  The Files panel asks for the folders it has open
 (`list_folders`), and the server sends each one's entries (`folder_listing.py`), again whenever
-they change; nothing outside the mindspace, and never `.humbug`, is listed.
+they change; nothing outside the mindspace, and never `.humbug`, is listed.  The layout names
+each tab's file as the panel names it (`mindspace_file`, resolved as a folder is listed), so the
+panel can mark the focused tab's file without working out paths itself.  The layout also
+carries Humbug's version, which About shows.
 
 The server runs with or without a mindspace open, and the window can switch between them: the
 layout names the open mindspace (`""` for none) and the colours the user's theme asks for
@@ -687,11 +695,32 @@ Open Diff use it limited to files.  New File opens an untitled editor, and Save 
 (`editor_save_as`) saves an editor to a path in the mindspace, confirming first
 (`save_as_confirm`) before replacing a file.
 
-The window's settings screen offers the user settings it honours (`user_settings_form.py`): the
-theme, the file order, file and network access with their lists, and each AI backend.  The View
+The window's settings dialog offers the user settings it honours (`user_settings_form.py`): the
+theme, the file order, file and network access with their lists, and each AI backend.  With a
+mindspace open it also offers that mindspace's settings (`mindspace_settings_form.py`,
+`get_mindspace_settings` and `set_mindspace_settings`): the model new conversations start with,
+the AI tools enabled, the editor's indent, the diff's layout, the terminal's width, history and
+closing, and the journal's interval and unwatched paths.  The values are checked against the
+same limits the Qt dialog has, and every other mindspace setting is kept as it is.  The View
 menu's Theme items change only the theme (`set_theme`).  An API key
 is never sent to the window, only whether one is set; a key the window sends replaces it, an
-empty one clears it, and none keeps it.  Settings are changed field by field
+empty one clears it, and none keeps it.  The custom theme's colours, saved themes and the theme in
+use are changed with `set_colours` (`colours_from_window`, which checks each role and `#rrggbb`
+colour); the layout carries the palette (`window_theme(theme, custom_colors)` and the colours) and
+the font size and ligatures, and the window's colour picker (`client/src/colour-picker.ts`) uses
+the roles, sections and presets copied from the Qt desktop (`client/src/palette-data.ts`).  A
+backend's Test Connection, Update Models, Remove Fetched Models and Ollama's Pull Model are
+`backend_action` (`backend_actions.py`), answered with `backend_status`; they use the backends'
+own `test_connection`, `fetch_models` and `pull_model`, and the fetched-models cache the Qt
+desktop keeps.  The Mindspace Log and Token Usage are `get_log`, `get_usage` and `reset_usage`
+(`mindspace_reports.py`, whose `UsageRecorder` records each conversation's usage as the Qt
+conversation tab does).  Open in New Window (`open_in_new_window`) starts another `python -m ui`
+on a folder.  The Journal panel also views the version a change replaced and forgets changes
+(`forget_through`, `forget_all`, purging the journal after the window confirms).  The Preview
+panel is the Files panel opening previews.  Each conversation in the layout says whether it is
+responding or waiting for an approval (`activity`), from `conversation_activity.py`, which follows
+every open conversation's turns, shown or not, and resends the layout when one starts or ends; the
+window's title bar counts them.  Settings are changed field by field
 (`UserSettingsStore.update_settings_fields`), so a setting another instance changed meanwhile is
 kept.
 
@@ -734,15 +763,21 @@ stopping, and the window then closes without asking.
 The page runs with no access to Node or Electron: it is isolated and sandboxed, served from the
 build under the window's own `humbug:` scheme with a content security policy that lets it reach
 only the server on the loopback interface, and it cannot navigate, open windows or be granted
-permissions.  Its preload script gives it one thing, the server's address.  The shell's logic that
+permissions.  Its preload script gives it one thing, the server's address.  The shell gives the
+window, and on a Mac the Dock, Humbug's icon, since Electron run from the build has its own.  The shell's logic that
 can be tested without Electron (the menu bar's template, shortcuts as accelerators, the address
 check and which file of the build a request names) is in `electron/shell.ts`.
 
 The menu bar is defined once, in `src/menu.json`, which the page reads (`src/commands.ts`) and
 the shell reads as it starts, so the two cannot disagree.  It has the Qt desktop's menus and shortcuts,
 for the commands the window has, with Command as the modifier on a Mac and Control elsewhere;
-a named slot (`app`, `edit`, `fullscreen`, `window`) stands for the items macOS expects, and
-for nothing elsewhere.  It has no Close Window, whose Command-W would take the page's Close
+a named slot stands for Electron's own items: `edit` (undo and the clipboard) and `zoom` on every
+platform, with the clipboard's shortcuts left to the page except on a Mac so a terminal keeps
+Control-C, and `app`, `fullscreen` and `window` for the items macOS expects, and for nothing
+elsewhere.  A shortcut marked `bare` holds no Command or Control, as Qt's Alt+Down for Next
+Message does.  Of the Qt desktop's menu items, the window does not have Recent Mindspaces (the
+picker lists them), Open in New Window, Mindspace Log, Humbug Shell, Token Usage, the tab
+overview and carousel, Check for Updates, the tour, or prompt markers.  It has no Close Window, whose Command-W would take the page's Close
 Tab.  The shell tells the page which command was chosen (`__humbugCommand`), and cannot grey out
 a command that cannot be done then: the page does nothing instead.  The page also runs a
 shortcut it sees, before a tab's own keys, as in the Qt desktop, except when the command cannot
@@ -753,7 +788,12 @@ the tab the user is working in.  A command may have its own Mac shortcut (`macSh
 `control` for the Control key, as Qt's "Meta" is.  An editor is Monaco (ADR-0029), with only its
 editing features bundled: the server's colours reach it as semantic tokens (`src/monaco.ts`), a
 change the server makes is applied as an edit so the user's undo survives it, and Find, Find and
-Replace and Go to Line in an editor are Monaco's own.  Other tabs have the window's find bar, which
+Replace and Go to Line in an editor are Monaco's own.  A diff tab is Monaco's diff editor
+(`src/diff-pane.ts`), side by side or inline as the mindspace's settings say until the user
+switches it, with unchanged regions folded if the user asks.  Settings, a conversation's settings
+and About open in a modal (`src/ui/modal.ts`; the settings dialog is `src/settings-dialog.ts`).
+The Files panel's first row is the mindspace, it marks the focused tab's file and opens the
+folders it is in, and it is a tree the arrow keys move through.  Other tabs have the window's find bar, which
 searches the text the tab shows and replaces nothing.  Monaco writes its own style elements, so the
 content security policy allows inline styles; scripts and workers still come only from the build.
 
@@ -765,8 +805,8 @@ content security policy allows inline styles; scripts and workers still come onl
   with a home folder of its own (`python -m tools.ui_test_server`, from the repository's `venv`) and
   drives the built Electron window with Playwright.  A test can give that home folder user
   settings; the streaming tests configure the vLLM backend to use a stand-in model server
-  (`e2e/fake-model.ts`) that streams the replies the test sets.  `npm run screenshots` saves pictures of the
-  window in both themes.  The shell watches its input for Humbug closing it only when that input
+  (`e2e/fake-model.ts`) that streams the replies the test sets.  `npm run screenshots` saves pictures of each
+  of the window's main screens in both themes.  The shell watches its input for Humbug closing it only when that input
   is a pipe, as `python -m ui` gives it, so a window started any other way keeps running.
 - The window has its own design system (`docs/ui/design-system.md`; the architecture is in
   `docs/ui/architecture.md`).  Its tokens are CSS custom properties prefixed `--hb-` in
@@ -777,11 +817,16 @@ content security policy allows inline styles; scripts and workers still come onl
   sidebar and columns can be dragged to) are in `src/workbench/`.  Every component is usable from
   the keyboard and carries the ARIA roles its behaviour matches.  The sidebar's panels are chosen
   from an activity rail; the sidebar and the columns are resized by dragging, and the sidebar's
-  width and whether it is hidden are kept in the window's own storage.
+  width and whether it is hidden are kept in the window's own storage.  A title bar
+  (`src/workbench/title-bar.ts`) runs across the top: Back and Forward through the tabs focused, a
+  search box naming the mindspace that opens the Quick Switcher, the number of conversations
+  responding or waiting for an approval (a menu of them), and New Conversation with a menu of the
+  conversation commands.  On a Mac it is the window's title bar (`windowFrame` in
+  `electron/shell.ts`); elsewhere the system's frame is above it.
 - Message decoding (`src/protocol.ts`, which checks every message from the server before
-  it is used), layout, diff, address, editing, highlighting, settings-choice and terminal-frame
+  it is used), layout, address, editing, highlighting, settings-choice and terminal-frame
   logic, finding text in a tab (`src/find.ts`), the Files panel's folder tree (`src/files.ts`), where a tab can move (`src/tab-moves.ts`),
-  the theme (`src/theme.ts`), the sidebar panels' grouping and labels (`src/panels.ts`) and the
+  the theme (`src/theme.ts`), the title bar's history of focused tabs (`src/tab-history.ts`), the sidebar panels' grouping and labels (`src/panels.ts`) and the
   commands' shortcuts (`src/commands.ts`)
   live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
   `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`, `src/files-panel.ts`,

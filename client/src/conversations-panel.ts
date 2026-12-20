@@ -1,3 +1,5 @@
+import { icon } from "./ui/icons.ts";
+import { fileIcon } from "./ui/file-icon.ts";
 import { askText } from "./confirm.ts";
 import { showMenu } from "./menu.ts";
 import type { MenuItem } from "./menu.ts";
@@ -7,7 +9,8 @@ import type { ConversationNode, ConversationsMessage } from "./protocol.ts";
  * What the Conversations panel asks of Humbug.
  */
 export interface ConversationsPanelActions {
-  open(path: string, ephemeral: boolean): void;
+  /** Open a conversation, or its file in an editor or a preview. */
+  open(path: string, ephemeral: boolean, contextType?: "editor" | "preview"): void;
   /** Pin, rename, duplicate, delete, or make a folder or conversation in, a conversation or folder. */
   act(action: string, path: string, fields?: Record<string, string>): void;
 }
@@ -15,11 +18,14 @@ export interface ConversationsPanelActions {
 /**
  * The Conversations panel: the mindspace's conversations in their folders, each with those delegated from it beneath it.
  *
- * Pinned conversations and folders are listed first, under Pinned.  A click
- * opens a conversation in a tab the next one opened replaces, and a double
- * click opens it to stay.  A folder or a conversation with others beneath it
- * can be closed and opened again.  The menu pins, renames, duplicates and
- * deletes, and makes folders and conversations; Humbug asks before it deletes.
+ * Pinned conversations and folders are listed first, under Pinned, and then
+ * the conversations folder itself, holding the rest.  A click opens a
+ * conversation in a tab the next one opened replaces, and a double click opens
+ * it to stay.  A folder or a conversation with others beneath it can be closed
+ * and opened again.  The menu pins, renames, duplicates and deletes, and makes
+ * folders and conversations; Humbug asks before it deletes.  The conversation
+ * of the focused tab is marked, and the row last clicked is where a new
+ * conversation or folder goes.
  */
 export class ConversationsPanel {
   readonly element: HTMLElement;
@@ -27,6 +33,8 @@ export class ConversationsPanel {
   private readonly actions: ConversationsPanelActions;
   private readonly collapsed = new Set<string>();
   private message: ConversationsMessage = { type: "conversations", pinned: [], tree: [] };
+  private selected: { path: string; isDir: boolean } | null = null;
+  private active: string | null = null;
 
   constructor(actions: ConversationsPanelActions) {
     this.actions = actions;
@@ -52,7 +60,32 @@ export class ConversationsPanel {
   reset(): void {
     this.message = { type: "conversations", pinned: [], tree: [] };
     this.collapsed.clear();
+    this.selected = null;
+    this.active = null;
     this.draw();
+  }
+
+  /**
+   * Mark the conversation of the focused tab, named relative to the conversations folder, or none.
+   */
+  setActive(path: string | null): void {
+    if (path !== this.active) {
+      this.active = path;
+      this.draw();
+    }
+  }
+
+  /**
+   * Make a conversation or a folder where new ones go: in the selected folder, or beside the selected conversation.
+   */
+  makeNew(action: "new_conversation" | "new_folder"): void {
+    const selected = this.selected;
+    const folder = selected === null ? "" : selected.isDir ? selected.path : selected.path.slice(0, Math.max(0, selected.path.lastIndexOf("/")));
+    if (action === "new_conversation") {
+      this.actions.act("new_conversation", folder);
+    } else {
+      this.askFolder(folder);
+    }
   }
 
   private draw(): void {
@@ -69,15 +102,18 @@ export class ConversationsPanel {
     if (this.message.pinned.length > 0) {
       rows.push(this.heading("Pinned"));
       add(this.message.pinned, 0, "pinned");
-      rows.push(this.heading("All Conversations"));
     }
 
-    add(this.message.tree, 0, "tree");
-    if (this.message.tree.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "panel-empty";
-      empty.textContent = "No conversations yet.";
-      rows.push(empty);
+    const root: ConversationNode = { name: "Conversations", path: "", is_dir: true, children: this.message.tree, pinned: false, can_pin: false };
+    rows.push(this.drawRow(root, 0, "root"));
+    if (!this.collapsed.has("root")) {
+      add(this.message.tree, 1, "tree");
+      if (this.message.tree.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "panel-empty";
+        empty.textContent = "No conversations yet.";
+        rows.push(empty);
+      }
     }
 
     this.list.replaceChildren(...rows);
@@ -92,15 +128,27 @@ export class ConversationsPanel {
 
   private drawRow(node: ConversationNode, depth: number, key: string): HTMLElement {
     const item = document.createElement("div");
-    item.className = node.is_dir ? "file-row folder" : "file-row";
+    const isRoot = key === "root";
+    const selected = this.selected !== null && this.selected.path === node.path && !isRoot;
+    item.className = [
+      "file-row",
+      node.is_dir ? "folder" : "",
+      isRoot ? "root" : "",
+      selected ? "selected" : "",
+      !node.is_dir && node.path === this.active ? "active" : "",
+    ].filter((name) => name !== "").join(" ");
     item.setAttribute("role", "treeitem");
-    item.title = node.path;
-    item.style.paddingLeft = `${8 + depth * 14}px`;
+    item.setAttribute("aria-selected", String(selected));
+    item.title = isRoot ? "The conversations folder" : node.path;
+    item.style.paddingLeft = `${8 + depth * 12}px`;
     const marker = document.createElement("span");
     marker.className = "file-marker";
     const expandable = node.children.length > 0 || node.is_dir;
     const open = !this.collapsed.has(key);
-    marker.textContent = expandable ? (open ? "▾" : "▸") : "";
+    if (expandable) {
+      marker.append(icon(open ? "chevronDown" : "chevronRight", 12));
+    }
+
     if (expandable) {
       item.setAttribute("aria-expanded", String(open));
     }
@@ -108,11 +156,15 @@ export class ConversationsPanel {
     const name = document.createElement("span");
     name.className = "file-name";
     name.textContent = node.name;
-    item.append(marker, name);
+    const kind = isRoot
+      ? fileIcon({ icon: "folder_root", accent: null }, 16, "var(--hb-file-folder-root)")
+      : fileIcon({ icon: node.is_dir ? (open ? "folder_open" : "folder") : "conversation", accent: null });
+    kind.classList.add("file-icon");
+    item.append(marker, kind, name);
     if (node.pinned) {
       const pin = document.createElement("span");
       pin.className = "conversation-pin";
-      pin.textContent = "📌";
+      pin.append(icon("pin", 12));
       pin.title = "Pinned";
       item.append(pin);
     }
@@ -132,13 +184,21 @@ export class ConversationsPanel {
         toggle();
       }
     });
-    item.addEventListener("click", () => (node.is_dir ? toggle() : this.actions.open(node.path, true)));
+    item.addEventListener("click", () => {
+      this.selected = isRoot ? null : { path: node.path, isDir: node.is_dir };
+      if (node.is_dir) {
+        toggle();
+      } else {
+        this.draw();
+        this.actions.open(node.path, true);
+      }
+    });
     item.addEventListener("dblclick", () => {
       if (!node.is_dir) {
         this.actions.open(node.path, false);
       }
     });
-    item.addEventListener("contextmenu", (event) => showMenu(event, this.nodeItems(node)));
+    item.addEventListener("contextmenu", (event) => showMenu(event, isRoot ? this.folderItems("") : this.nodeItems(node)));
     return item;
   }
 
@@ -146,7 +206,9 @@ export class ConversationsPanel {
     const items: MenuItem[] = node.is_dir
       ? this.folderItems(node.path)
       : [
-          { label: "Open", action: () => this.actions.open(node.path, false) },
+          { label: "Open in Conversation", action: () => this.actions.open(node.path, false) },
+          { label: "Open in Editor", action: () => this.actions.open(node.path, false, "editor") },
+          { label: "Open in Preview", action: () => this.actions.open(node.path, false, "preview") },
           { label: "Duplicate", action: () => this.actions.act("duplicate", node.path) },
         ];
     items.push(
@@ -171,15 +233,15 @@ export class ConversationsPanel {
   private folderItems(path: string): MenuItem[] {
     return [
       { label: "New Conversation", action: () => this.actions.act("new_conversation", path) },
-      {
-        label: "New Folder…",
-        action: () =>
-          askText("Name the new folder:", "", "Make Folder", (name) => {
-            if (name !== null) {
-              this.actions.act("new_folder", path, { name });
-            }
-          }),
-      },
+      { label: "New Folder…", action: () => this.askFolder(path) },
     ];
+  }
+
+  private askFolder(path: string): void {
+    askText("Name the new folder:", "", "Make Folder", (name) => {
+      if (name !== null) {
+        this.actions.act("new_folder", path, { name });
+      }
+    });
   }
 }

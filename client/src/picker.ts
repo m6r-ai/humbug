@@ -1,3 +1,5 @@
+import { humbugLogo } from "./ui/logo.ts";
+import { makeButton } from "./ui/button.ts";
 import { button } from "./dom.ts";
 import type { FoldersBrowsedMessage, MindspacesMessage } from "./protocol.ts";
 
@@ -30,6 +32,7 @@ function joinPath(folder: string, name: string): string {
  * A folder that is not a mindspace can be chosen too: Humbug asks whether to make it one.
  */
 export class MindspacePicker {
+  private readonly heading: HTMLElement;
   readonly element: HTMLElement;
   private readonly actions: PickerActions;
   private readonly recent: HTMLElement;
@@ -50,6 +53,7 @@ export class MindspacePicker {
 
     const heading = document.createElement("h1");
     heading.textContent = "Open a Mindspace";
+    this.heading = heading;
     const intro = document.createElement("p");
     intro.className = "picker-intro";
     intro.textContent =
@@ -62,7 +66,7 @@ export class MindspacePicker {
     this.input.type = "text";
     this.input.placeholder = "Folder path, such as ~/projects/notes";
     this.input.setAttribute("aria-label", "Folder path");
-    const go = button("Open", "primary", () => undefined);
+    const go = makeButton({ label: "Open", kind: "primary", onClick: () => undefined });
     go.type = "submit";
     form.append(this.input, go);
     form.addEventListener("submit", (event) => {
@@ -82,27 +86,29 @@ export class MindspacePicker {
     browseHeading.textContent = "Browse";
     const bar = document.createElement("div");
     bar.className = "picker-browse-bar";
-    this.up = button("↑ Up", "", () => {
+    this.up = makeButton({ label: "↑ Up", kind: "secondary", onClick: () => {
       if (this.browsed?.parent) {
         this.actions.browse(this.browsed.parent);
       }
-    });
+    } });
     this.location = document.createElement("span");
     this.location.className = "picker-location";
-    this.openHere = button("Open This Folder", "", () => {
+    this.openHere = makeButton({ label: "Open This Folder", kind: "secondary", onClick: () => {
       if (this.browsed !== null) {
         this.actions.open(this.browsed.path);
       }
-    });
+    } });
     bar.append(this.up, this.location, this.openHere);
     this.folders = document.createElement("div");
     this.folders.className = "picker-list picker-folders";
 
-    this.cancel = button("Cancel", "", onCancel);
+    this.cancel = makeButton({ label: "Cancel", kind: "ghost", onClick: onCancel });
     const footer = document.createElement("div");
     footer.className = "picker-footer";
-    footer.append(this.cancel, button("Settings", "", () => this.actions.settings()));
-    panel.append(heading, intro, form, recentHeading, this.recent, browseHeading, bar, this.folders, footer);
+    footer.append(this.cancel, makeButton({ label: "Settings", kind: "ghost", onClick: () => this.actions.settings() }));
+    const brand = humbugLogo(56);
+    brand.classList.add("picker-logo");
+    panel.append(brand, heading, intro, form, recentHeading, this.recent, browseHeading, bar, this.folders, footer);
     this.element.append(panel);
   }
 
@@ -110,8 +116,10 @@ export class MindspacePicker {
    * Show the picker afresh, asking Humbug for the recent mindspaces and the home folder.
    *
    * @param canCancel Whether a mindspace is open to go back to.
+   * @param newWindow Whether the mindspace chosen opens in a new window rather than this one.
    */
-  start(canCancel: boolean): void {
+  start(canCancel: boolean, newWindow = false): void {
+    this.heading.textContent = newWindow ? "Open in a New Window" : "Open a Mindspace";
     this.cancel.hidden = !canCancel;
     this.input.value = "";
     this.actions.listMindspaces();

@@ -73,6 +73,24 @@ def test_changed_and_new_files_are_listed(mindspace):
     assert ("?", "docs/b.md") in files
 
 
+def test_files_are_named_from_a_mindspace_opened_through_a_link(mindspace, tmp_path):
+    """A mindspace opened by a path through a link names its changed files from itself, as git sees them."""
+    root = mindspace.mindspace_path()
+    link = str(tmp_path / "link")
+    os.symlink(root, link)
+    mindspace.close_mindspace()
+    mindspace.open_mindspace(link)
+
+    def change():
+        with open(os.path.join(root, "a.txt"), "w", encoding="utf-8") as f:
+            f.write("two\n")
+
+    status = _status_after(mindspace, change)
+    files = {(entry["status"], entry["path"]) for entry in status["files"]}
+    assert ("M", "a.txt") in files
+    assert not [path for _status, path in files if path.startswith("..")]
+
+
 def test_nothing_is_sent_once_stopped(mindspace):
     """After the panel stops, the poller giving up the repository is not sent to the window."""
     sent: list[dict] = []

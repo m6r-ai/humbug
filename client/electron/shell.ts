@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { MenuItemConstructorOptions } from "electron";
+import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 
 /**
  * A key combination as `src/menu.json` writes it: a key named as KeyboardEvent.code names it, with what is held.
@@ -10,6 +10,8 @@ export interface MenuShortcut {
   shift?: boolean;
   alt?: boolean;
   control?: boolean;
+  /** Held without Command or Control, as Qt's Alt+Down is. */
+  bare?: boolean;
 }
 
 /**
@@ -41,6 +43,11 @@ export const QUIT_ID = "quit";
 const KEY_NAMES: Record<string, string> = {
   Comma: ",",
   Period: ".",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  Equal: "=",
+  Minus: "-",
   Enter: "Enter",
   ArrowLeft: "Left",
   ArrowRight: "Right",
@@ -70,22 +77,41 @@ export function accelerator(command: MenuCommand, mac: boolean): string | undefi
   }
 
   const key = KEY_NAMES[shortcut.code] ?? shortcut.code.replace(/^(Key|Digit)/, "");
-  const modifier = mac && shortcut.control === true ? "Ctrl" : "CmdOrCtrl";
-  const alt = shortcut.alt === true ? "+Alt" : "";
-  const shift = shortcut.shift === true ? "+Shift" : "";
-  return `${modifier}${alt}${shift}+${key}`;
+  const modifier = shortcut.bare === true ? "" : mac && shortcut.control === true ? "Ctrl" : "CmdOrCtrl";
+  const parts = [modifier, shortcut.alt === true ? "Alt" : "", shortcut.shift === true ? "Shift" : "", key];
+  return parts.filter((part) => part !== "").join("+");
 }
 
 /**
  * Return the items a name in the menu definition stands for.
  *
- * The names stand for the items macOS expects every app to have, and for the
- * clipboard commands the page relies on there.  Elsewhere they stand for
- * nothing, since the page copies and pastes without a menu.
+ * "edit" stands for the clipboard and undo commands and "zoom" for the page's
+ * zoom, on every platform, as the Qt desktop has them.  Elsewhere than a Mac
+ * the clipboard's shortcuts are shown but left to the page, so a terminal still
+ * has Control-C.  The other names stand for the items macOS expects every app
+ * to have, and for nothing elsewhere.
  */
 function namedItems(name: string, mac: boolean): (MenuItemConstructorOptions | "separator")[] {
   if (name === "separator") {
     return ["separator"];
+  }
+
+  if (name === "edit") {
+    const page = mac ? {} : { registerAccelerator: false };
+    return [
+      "separator",
+      { role: "undo", ...page },
+      { role: "redo", ...page },
+      "separator",
+      { role: "cut", ...page },
+      { role: "copy", ...page },
+      { role: "paste", ...page },
+      { role: "selectAll", ...page },
+    ];
+  }
+
+  if (name === "zoom") {
+    return [{ role: "zoomIn", accelerator: "CmdOrCtrl+=" }, { role: "zoomOut" }, { role: "resetZoom" }];
   }
 
   if (!mac) {
@@ -95,17 +121,6 @@ function namedItems(name: string, mac: boolean): (MenuItemConstructorOptions | "
   switch (name) {
     case "app":
       return [{ role: "services" }, "separator", { role: "hide" }, { role: "hideOthers" }, { role: "unhide" }, "separator"];
-    case "edit":
-      return [
-        "separator",
-        { role: "undo" },
-        { role: "redo" },
-        "separator",
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
-      ];
     case "fullscreen":
       return [{ role: "togglefullscreen" }];
     case "window":
@@ -180,4 +195,15 @@ export function pageFile(root: string, requestPath: string): string | null {
   const relative = decoded === "/" || decoded === "" ? "index.html" : decoded.replace(/^\/+/, "");
   const file = path.resolve(root, relative);
   return file.startsWith(path.resolve(root) + path.sep) ? file : null;
+}
+
+/**
+ * Return how the window's frame is drawn on a platform.
+ *
+ * On a Mac the page's title bar is the window's: the frame's title is hidden,
+ * and its close, minimise and zoom buttons sit in the page's bar, centred in
+ * its height.  Elsewhere the system draws the frame, above the page.
+ */
+export function windowFrame(mac: boolean): BrowserWindowConstructorOptions {
+  return mac ? { titleBarStyle: "hidden", trafficLightPosition: { x: 14, y: 12 } } : {};
 }

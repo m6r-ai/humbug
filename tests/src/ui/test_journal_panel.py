@@ -6,6 +6,8 @@ import os
 import pytest
 
 from diff_context.diff_context import create_diff_context
+from diff_context.diff_loader import load_diff
+from diff_context.diff_row import DiffViewMode
 from editor_context.editor_context import create_editor_context
 from mindspace.journal_entry import JournalActor
 from mindspace.mindspace import Mindspace
@@ -116,6 +118,64 @@ def test_comparing_opens_a_diff_against_the_entry(mindspace):
     assert (info.context_type, info.title) == ("diff", "a.txt")
 
 
+def test_viewing_the_replaced_version_opens_what_the_file_held_before(mindspace):
+    """The version a change replaced opens in a read-only editor; a change that replaced nothing says so."""
+    path = os.path.join(mindspace.mindspace_path(), "a.txt")
+    _write(mindspace, "a.txt", "first\n")
+    created = mindspace.file_journal().all_entries()[-1].sequence
+    _write(mindspace, "a.txt", "second\n")
+    changed = mindspace.file_journal().all_entries()[-1].sequence
+
+    def view(panel):
+        with pytest.raises(ValueError, match="replaced no content"):
+            panel.act("view_replaced", created, False)
+
+        panel.act("view_replaced", changed, False)
+
+    sent = _with_panel(mindspace, view)
+    [info] = mindspace.contexts().list_all()
+    entries = next(message for message in sent if message["type"] == "journal")["entries"]
+
+    assert info.context_type == "editor"
+    assert [entry["replaced"] for entry in entries] == [True, False]
+    assert os.path.exists(path)
+
+
+def test_forgetting_asks_first_then_drops_the_changes(mindspace):
+    """Forgetting through a change is confirmed with how many it drops, then drops it and those before it."""
+    _write(mindspace, "a.txt", "one\n")
+    _write(mindspace, "b.txt", "two\n")
+    first = mindspace.file_journal().all_entries()[0].sequence
+
+    def forget(panel):
+        panel.act("forget_through", first, False)
+        panel.act("forget_through", first, True)
+
+    sent = _with_panel(mindspace, forget)
+    confirm = next(message for message in sent if message["type"] == "journal_confirm")
+    result = next(message for message in sent if message["type"] == "journal_result")
+
+    assert (confirm["action"], confirm["path"], confirm["count"]) == ("forget_through", "a.txt", 1)
+    assert result["message"].startswith("Forgot 1 change(s)")
+    assert [entry.path for entry in mindspace.file_journal().all_entries()] == ["b.txt"]
+
+
+def test_forgetting_everything_drops_every_change(mindspace):
+    """Forgetting all changes is confirmed with how many there are, then leaves the journal empty."""
+    _write(mindspace, "a.txt", "one\n")
+    _write(mindspace, "b.txt", "two\n")
+
+    def forget(panel):
+        panel.act("forget_all", 0, False)
+        panel.act("forget_all", 0, True)
+
+    sent = _with_panel(mindspace, forget)
+    confirm = next(message for message in sent if message["type"] == "journal_confirm")
+
+    assert (confirm["action"], confirm["count"]) == ("forget_all", 2)
+    assert mindspace.file_journal().all_entries() == []
+
+
 @pytest.mark.parametrize("action, sequence, expected", [
     ("compare", 999, "no longer in the journal"),
     ("restore", None, "Nothing has changed since that change"),
@@ -131,3 +191,27 @@ def test_actions_that_cannot_be_done_are_refused(mindspace, action, sequence, ex
             panel.act(action, sequence if sequence is not None else newest, True)
 
     _with_panel(mindspace, act)
+
+
+def test_comparing_in_a_mindspace_opened_through_a_link_loads_the_recorded_version(tmp_path):
+    """A mindspace opened by a path that runs through a link still compares the file with what the entry recorded."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    model = Mindspace(on_settings_changed=lambda: None, on_interactions_updated=lambda: None)
+    model.create_mindspace(str(link / "ms"), [])
+    model.open_mindspace(str(link / "ms"))
+    model.contexts().register_model_factory("diff", create_diff_context)
+    try:
+        _write(model, "a.txt", "one\n")
+        _write(model, "a.txt", "two\n")
+        sequence = model.file_journal().all_entries()[-1].sequence
+        _with_panel(model, lambda panel: panel.act("compare", sequence, False))
+        [info] = model.contexts().list_all()
+        load = load_diff(os.path.join(model.mindspace_path(), info.path), sequence, model, DiffViewMode.SIDE_BY_SIDE)
+
+        assert load.message is None
+
+    finally:
+        model.close_mindspace()

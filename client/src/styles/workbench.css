@@ -84,7 +84,7 @@
 .hb-sidebar-header {
   display: flex;
   min-height: 36px;
-  align-items: baseline;
+  align-items: center;
   gap: var(--hb-space-3);
   padding: var(--hb-space-3) var(--hb-space-4) var(--hb-space-2);
 }
@@ -99,11 +99,20 @@
 }
 
 .hb-sidebar-mindspace {
+  min-width: 0;
   overflow: hidden;
   color: var(--hb-text-subtle);
   font-size: var(--hb-text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The shown panel's own buttons, at the header's end. */
+.hb-sidebar-actions {
+  display: flex;
+  flex: none;
+  gap: var(--hb-space-0);
+  margin-left: auto;
 }
 
 .hb-sash {
@@ -186,4 +195,136 @@
 
 .hb-status-spacer {
   flex: 1;
+}
+
+.hb-titlebar {
+  display: grid;
+  height: var(--hb-titlebar-height);
+  flex: none;
+  align-items: center;
+  grid-template-columns: 1fr minmax(240px, 560px) 1fr;
+  gap: var(--hb-space-3);
+  padding: 0 var(--hb-space-3);
+  border-bottom: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-chrome);
+  color: var(--hb-text-muted);
+}
+
+/* On a Mac the bar is the window's title bar: it moves the window, and leaves room for the window's own buttons. */
+.hb-titlebar-mac {
+  padding-left: var(--hb-titlebar-inset);
+  -webkit-app-region: drag;
+}
+
+.hb-titlebar-mac button {
+  -webkit-app-region: no-drag;
+}
+
+.hb-titlebar-nav {
+  display: flex;
+  gap: var(--hb-space-1);
+}
+
+.hb-titlebar-chat {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.hb-titlebar-more {
+  width: var(--hb-control-sm);
+  min-width: 0;
+}
+
+.hb-titlebar-centre {
+  display: flex;
+  min-width: 0;
+  height: var(--hb-control-md);
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-sunken);
+  overflow: hidden;
+  transition: border-color var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-titlebar-centre:hover,
+.hb-titlebar-centre:focus-within {
+  border-color: var(--hb-border-strong);
+}
+
+.hb-titlebar-search {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--hb-text-muted);
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  cursor: pointer;
+}
+
+.hb-titlebar-search:hover {
+  color: var(--hb-text);
+}
+
+.hb-titlebar-search-name {
+  overflow: hidden;
+  flex: 1;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-titlebar-shortcut {
+  color: var(--hb-text-subtle);
+  font-family: var(--hb-font-ui);
+  font-size: var(--hb-text-xs);
+}
+
+.hb-titlebar-activity {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-3);
+  border: 0;
+  border-left: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-raised);
+  color: var(--hb-text-strong);
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.hb-titlebar-activity:hover {
+  background: var(--hb-bg-hover);
+}
+
+.hb-titlebar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-brand);
+  animation: hb-titlebar-pulse 1.6s var(--hb-ease) infinite;
+}
+
+.hb-titlebar-activity[data-state="waiting"] .hb-titlebar-dot {
+  background: var(--hb-warning);
+  animation: none;
+}
+
+@keyframes hb-titlebar-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-titlebar-dot {
+    animation: none;
+  }
 }

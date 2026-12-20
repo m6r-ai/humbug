@@ -108,7 +108,8 @@ response and keeps what had arrived.
 
 ## Known limitations
 
-- The diff tab is drawn from the server's rows, not with Monaco's diff editor.
+- The diff tab marks changes as Monaco's diff algorithm finds them, which can group lines
+  differently from the Qt desktop's diff of the same file.
 - The editor offers no completions, hovers or go-to-definition: Humbug has no language services
   for a front end to use.
 - The sidebar's width and whether it is hidden are kept in the window's own storage; the columns'
@@ -118,3 +119,18 @@ response and keeps what had arrived.
 - The window has been checked on macOS; Windows and Linux builds are produced by the same commands
   but have not yet been exercised.
 - Features the backend does not offer to any front end are not in the window.
+- Some of the Qt desktop's menu items are not in the window: Humbug Shell, the tab overview and
+  carousel, Check for Updates, and the tour.  Recent Mindspaces opens the mindspace picker, which
+  lists them, rather than a submenu, because the menu bar is fixed when the window starts; for the
+  same reason saved colour themes are chosen in the colour picker rather than the View menu.
+- The Mindspace Log and Token Usage open in a modal rather than a tab.  The window records token
+  usage itself (`UsageRecorder`), as the Qt conversation tab does.
+- The settings dialog offers the mindspace's automatic backup and prompt markers, and the user's
+  language and update checks, so a mindspace or settings shared with the Qt desktop keep them; the
+  window itself makes no backups, draws no prompt markers, is in English only and checks for no
+  updates.
+- Colour roles the window does not draw are still edited in the colour picker, marked "Qt desktop",
+  since the custom colours are shared with it.
+- The context registry's `merge_column` cannot merge a column to the right, so the server merges
+  the right-hand column left instead; the tabs of both columns end up together, but their order
+  within the merged column can differ from the Qt desktop's.

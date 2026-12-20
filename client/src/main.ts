@@ -3,27 +3,36 @@ import { ask, askText, confirmClose } from "./confirm.ts";
 import type { Choice } from "./confirm.ts";
 import { ConversationPane } from "./conversation.ts";
 import { EditorPane } from "./editor.ts";
-import { applyEditorTheme } from "./monaco.ts";
+import { applyEditorTheme, setEditorFont } from "./monaco.ts";
+import { ColourPicker } from "./colour-picker.ts";
+import { MindspaceReports } from "./reports.ts";
+import { lightnessOf, tokenColours } from "./palette.ts";
+import type { WindowPalette } from "./palette.ts";
 import { FindBar, TextFindTarget } from "./find-bar.ts";
 import type { FindTarget } from "./find-bar.ts";
 import { TerminalPane } from "./terminal.ts";
-import { firstChangeRow, rowForLine } from "./diff.ts";
-import { IS_MAC, button } from "./dom.ts";
+import { DiffPane } from "./diff-pane.ts";
+import { IS_MAC, h } from "./dom.ts";
 import { ConversationsPanel } from "./conversations-panel.ts";
 import { FilesPanel } from "./files-panel.ts";
+import type { FilesPanelActions } from "./files-panel.ts";
 import { JournalPanel } from "./journal-panel.ts";
 import { SearchPanel } from "./search-panel.ts";
 import { VCSPanel } from "./vcs-panel.ts";
 import { showMenu } from "./menu.ts";
 import { Notifications } from "./ui/notifications.ts";
 import { makeButton } from "./ui/button.ts";
+import { humbugLogo } from "./ui/logo.ts";
+import { openModal } from "./ui/modal.ts";
 import { icon } from "./ui/icons.ts";
 import type { IconName } from "./ui/icons.ts";
 import { makeSash } from "./ui/sash.ts";
 import { StatusBar } from "./workbench/status-bar.ts";
+import { TitleBar } from "./workbench/title-bar.ts";
+import { TabHistory } from "./tab-history.ts";
 import { SIDEBAR_DEFAULT, clampSidebar, dragBoundary, sharesFor } from "./workbench/sizes.ts";
 import type { MenuItem } from "./menu.ts";
-import { tabMoves } from "./tab-moves.ts";
+import { arrangements, tabMoves } from "./tab-moves.ts";
 import { arrangeColumns, contextsToShow } from "./layout.ts";
 import type { Column } from "./layout.ts";
 import { MindspacePicker, folderName } from "./picker.ts";
@@ -34,18 +43,19 @@ import { COMMANDS, CommandRunner, commandFor, shortcutLabel } from "./commands.t
 import { QuickSwitcher } from "./quick-switcher.ts";
 import type { SwitcherPurpose } from "./quick-switcher.ts";
 import type { QuickSwitcherEntry } from "./protocol.ts";
-import { UserSettingsScreen } from "./user-settings-screen.ts";
+import { SettingsDialog } from "./settings-dialog.ts";
+import type { SettingsSection } from "./settings-dialog.ts";
 import { parseServerMessage } from "./protocol.ts";
 import type {
   ContextSummary,
   ConversationMessage,
   DiffMessage,
-  DiffRow,
   EditorMessage,
   LayoutMessage,
   PreviewMessage,
   WindowTheme,
   TerminalMessage,
+  UserSettingsValues,
 } from "./protocol.ts";
 
 declare global {
@@ -70,7 +80,6 @@ interface ContentView {
   scroller: HTMLElement;
   scrollTop: number;
   pending: (() => void) | null;
-  rows: DiffRow[];
 }
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -110,24 +119,39 @@ const quickSwitcher = new QuickSwitcher({
 });
 const conversations = new Map<string, ConversationPane>();
 const editors = new Map<string, EditorPane>();
+const diffs = new Map<string, DiffPane>();
 const terminals = new Map<string, TerminalPane>();
 let layout: LayoutMessage | null = null;
 let socket: WebSocket | null = null;
 let socketUrl = "";
 let shownIds = "";
 
-const filesPanel = new FilesPanel({
-  listFolders: (paths) => send({ type: "list_folders", paths }),
-  open: (path, contextType, ephemeral) => send({ type: "open_path", path, context_type: contextType, ephemeral }),
-  act: (action, path, name) => send({ type: "file_action", action, path, name }),
-});
+/** The folders each file tree shows, which Humbug is asked for together, since it keeps one set listed. */
+const listedFolders = { files: [] as string[], preview: [] as string[] };
+
+/** Return the actions of a file tree, the Files or the Preview panel. */
+function fileTreeActions(tree: keyof typeof listedFolders): FilesPanelActions {
+  return {
+    listFolders: (paths) => {
+      listedFolders[tree] = paths;
+      send({ type: "list_folders", paths: [...new Set([...listedFolders.files, ...listedFolders.preview])] });
+    },
+    open: (path, contextType, ephemeral) => send({ type: "open_path", path, context_type: contextType, ephemeral }),
+    openDiff: (path) => send({ type: "open_diff", path, ephemeral: false }),
+    act: (action, path, name) => send({ type: "file_action", action, path, name }),
+  };
+}
+
+const filesPanel = new FilesPanel(fileTreeActions("files"));
+const previewPanel = new FilesPanel(fileTreeActions("preview"), "preview");
 const conversationsPanel = new ConversationsPanel({
-  open: (path, ephemeral) => send({ type: "open_conversation", path, ephemeral }),
+  open: (path, ephemeral, contextType) => send({ type: "open_conversation", path, ephemeral, context_type: contextType ?? "conversation" }),
   act: (action, path, fields = {}) => send({ type: "conversation_file_action", action, path, ...fields }),
 });
 const vcsPanel = new VCSPanel({
   openDiff: (path, ephemeral) => send({ type: "open_diff", path, ephemeral }),
   openFile: (path, contextType) => send({ type: "open_path", path, context_type: contextType, ephemeral: false }),
+  act: (action, path) => send({ type: "file_action", action, path }),
 });
 const journalPanel = new JournalPanel({
   act: (action, sequence) => send({ type: "journal_action", action, sequence }),
@@ -150,17 +174,52 @@ const searchPanel = new SearchPanel({
     }),
 });
 
+/** A button in the sidebar's header for the panel shown, as the Qt desktop's panels have. */
+interface PanelAction {
+  label: string;
+  icon: IconName;
+  run: () => void;
+}
+
 /**
- * The sidebar's panels: each one's name, what it shows, and the name Humbug keeps it current by, if it does.
+ * The sidebar's panels: each one's name, what it shows, the name Humbug keeps it current by, if it does, and its header's buttons.
  */
-const PANELS = [
-  { label: "Files", icon: "files", element: filesPanel.element, server: null },
-  { label: "Conversations", icon: "conversations", element: conversationsPanel.element, server: "conversations" },
-  { label: "Version Control", icon: "branch", element: vcsPanel.element, server: "vcs" },
-  { label: "Journal", icon: "journal", element: journalPanel.element, server: "journal" },
-  { label: "Trash", icon: "trash", element: trashPanel.element, server: "trash" },
-  { label: "Search", icon: "search", element: searchPanel.element, server: null },
-] as const;
+const PANELS: { label: string; icon: IconName; element: HTMLElement; server: string | null; actions: PanelAction[] }[] = [
+  {
+    label: "Files",
+    icon: "files",
+    element: filesPanel.element,
+    server: null,
+    actions: [
+      { label: "New Folder", icon: "newFolder", run: () => filesPanel.makeNew("new_folder") },
+      { label: "New File", icon: "newFile", run: () => filesPanel.makeNew("new_file") },
+    ],
+  },
+  {
+    label: "Conversations",
+    icon: "conversations",
+    element: conversationsPanel.element,
+    server: "conversations",
+    actions: [
+      { label: "New Folder", icon: "newFolder", run: () => conversationsPanel.makeNew("new_folder") },
+      { label: "New Conversation", icon: "newConversation", run: () => conversationsPanel.makeNew("new_conversation") },
+    ],
+  },
+  {
+    label: "Preview",
+    icon: "preview",
+    element: previewPanel.element,
+    server: null,
+    actions: [
+      { label: "New Folder", icon: "newFolder", run: () => previewPanel.makeNew("new_folder") },
+      { label: "New File", icon: "newFile", run: () => previewPanel.makeNew("new_file") },
+    ],
+  },
+  { label: "Version Control", icon: "branch", element: vcsPanel.element, server: "vcs", actions: [] },
+  { label: "Journal", icon: "journal", element: journalPanel.element, server: "journal", actions: [] },
+  { label: "Trash", icon: "trash", element: trashPanel.element, server: "trash", actions: [] },
+  { label: "Search", icon: "search", element: searchPanel.element, server: null, actions: [] },
+];
 let panelIndex = 0;
 const panelHost = element("div", "panel-host");
 panelHost.id = "hb-panel-host";
@@ -172,7 +231,8 @@ sidebar.append(
   element("header", "hb-sidebar-header hb-chrome"),
   panelHost,
 );
-sidebar.firstElementChild?.append(panelTitle, sidebarMindspace);
+const panelActions = element("div", "hb-sidebar-actions");
+sidebar.firstElementChild?.append(panelTitle, sidebarMindspace, panelActions);
 const rail = element("nav", "hb-rail hb-chrome");
 rail.setAttribute("aria-label", "Sidebar panels");
 const railTabs = element("div", "hb-rail-tabs");
@@ -258,6 +318,11 @@ function showPanel(index: number): void {
   panelHost.replaceChildren(panel.element);
   panelHost.setAttribute("aria-label", panel.label);
   panelTitle.textContent = panel.label;
+  panelActions.replaceChildren(
+    ...panel.actions.map((action) =>
+      makeButton({ label: action.label, icon: action.icon, iconOnly: true, kind: "ghost", size: "sm", onClick: action.run }),
+    ),
+  );
   if (sidebarHidden) {
     setSidebarHidden(false);
   } else {
@@ -270,36 +335,85 @@ function showPanel(index: number): void {
   }
 }
 
-let savingSettings = false;
-const settingsScreen = new UserSettingsScreen({
-  save: (settings) => {
-    savingSettings = true;
+/** How many saves of settings Humbug has still to answer; the last answer says they were saved. */
+let savingSettings = 0;
+/** Whether the colour picker opens when the user's settings next arrive. */
+let pickerWaiting = false;
+
+/** Open the colour picker once Humbug has sent the user's settings as they are now. */
+function customiseColours(): void {
+  pickerWaiting = true;
+  send({ type: "get_user_settings" });
+}
+
+/** Open the colour picker, drawing the window in the colours chosen until they are kept or put back. */
+function openColourPicker(userSettings: UserSettingsValues): void {
+  new ColourPicker(userSettings, {
+    preview: (chosen) => {
+      palette = chosen;
+      theme = lightnessOf(chosen.theme, chosen.custom);
+      applyTheme();
+    },
+    save: (colours) => {
+      savingSettings += 1;
+      send({ type: "set_colours", colours });
+    },
+  }).open();
+}
+
+const settingsDialog = new SettingsDialog({
+  customiseColours,
+  backend: (action, backend, details) => send({ type: "backend_action", action, backend, ...details }),
+  saveUser: (settings) => {
+    savingSettings += 1;
     send({ type: "set_user_settings", settings });
   },
-  close: () => {
-    if (layout !== null && layout.mindspace !== "") {
-      showWorkspace(layout.mindspace);
-      render();
-    } else {
-      showPicker();
-    }
+  saveMindspace: (settings) => {
+    savingSettings += 1;
+    send({ type: "set_mindspace_settings", settings });
   },
 });
 
 /**
- * Show the settings screen in place of the open mindspace, asking Humbug for the settings.
+ * Open the settings dialog at a page, asking Humbug for the settings it shows.
  */
-function showSettings(): void {
-  app.replaceChildren(settingsScreen.element);
-  savingSettings = false;
+function showSettings(section: SettingsSection = "display"): void {
+  const hasMindspace = layout !== null && layout.mindspace !== "";
+  settingsDialog.open(section, hasMindspace);
   send({ type: "get_user_settings" });
+  if (hasMindspace) {
+    send({ type: "get_mindspace_settings" });
+  }
+}
+
+/**
+ * Note that Humbug answered a save of settings, saying so once the last is answered.
+ */
+function settingsSaved(): void {
+  if (savingSettings > 0) {
+    savingSettings -= 1;
+    if (savingSettings === 0) {
+      notifications.show("success", "Settings saved.");
+    }
+  }
 }
 
 const picker = new MindspacePicker(
   {
     listMindspaces: () => send({ type: "list_mindspaces" }),
     browse: (path) => send({ type: "browse_folders", path }),
-    open: (path) => send({ type: "open_mindspace", path }),
+    open: (path) => {
+      if (!pickingForNewWindow) {
+        send({ type: "open_mindspace", path });
+        return;
+      }
+
+      send({ type: "open_in_new_window", path });
+      if (layout !== null && layout.mindspace !== "") {
+        showWorkspace(layout.mindspace);
+        render();
+      }
+    },
     settings: () => showSettings(),
   },
   () => {
@@ -311,11 +425,84 @@ const picker = new MindspacePicker(
 );
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 let theme: WindowTheme = "system";
+/** The user's theme and custom colours, which the tokens are drawn from over the window's own. */
+let palette: WindowPalette = { theme: "SYSTEM", custom: {} };
+/** The colour tokens the palette last gave a colour, so a change of palette can take them back. */
+let paletteTokens: string[] = [];
+/** The window's own text sizes, at its own font size of 13, which the user's font size scales. */
+const TEXT_SIZES: [string, number][] = [
+  ["--hb-text-xs", 11],
+  ["--hb-text-sm", 12],
+  ["--hb-text-md", 13],
+  ["--hb-text-lg", 15],
+  ["--hb-text-xl", 18],
+  ["--hb-text-2xl", 24],
+];
 const workspace = document.createElement("div");
 workspace.className = "workspace";
 const statusBar = new StatusBar();
+const tabHistory = new TabHistory();
+const titleBar = new TitleBar(
+  {
+    back: () => goTo(tabHistory.back()),
+    forward: () => goTo(tabHistory.forward()),
+    search: () => commandAction("quickSwitcher")?.(),
+    newConversation: () => commandAction("newConversation")?.(),
+    showActivity: (anchor) => showBelow(anchor, conversationsAtWork()),
+    showConversationMenu: (anchor) => showBelow(anchor, conversationCommands()),
+  },
+  IS_MAC,
+  shortcutLabel(COMMANDS.find(({ id }) => id === "quickSwitcher")!, IS_MAC),
+);
+document.body.prepend(titleBar.element);
 const notifications = new Notifications();
 document.body.append(notifications.element);
+
+/** Focus a tab Back or Forward named. */
+function goTo(contextId: string | null): void {
+  if (contextId !== null) {
+    send({ type: "focus_tab", context_id: contextId });
+  }
+}
+
+/** Open a menu under a title bar button. */
+function showBelow(anchor: HTMLElement, items: (MenuItem | "separator")[]): void {
+  const box = anchor.getBoundingClientRect();
+  showMenu(new MouseEvent("click", { clientX: box.left, clientY: box.bottom + 4 }), items);
+}
+
+/** The conversations responding or waiting for an approval, each focused when chosen. */
+function conversationsAtWork(): MenuItem[] {
+  return (layout?.contexts ?? [])
+    .filter((context) => context.activity !== "")
+    .map((context) => ({
+      label: `${context.title} — ${context.activity === "approval" ? "Waiting for approval" : "Responding"}`,
+      action: () => goTo(context.context_id),
+    }));
+}
+
+/** What the title bar's conversation menu offers, each only when it can be done. */
+function conversationCommands(): (MenuItem | "separator")[] {
+  const command = (id: string, label: string): MenuItem => ({ label, action: commandAction(id) });
+  const conversations = PANELS.findIndex((panel) => panel.element === conversationsPanel.element);
+  return [
+    command("newConversation", "New Conversation"),
+    command("openConversation", "Open Conversation…"),
+    command("conversationSettings", "Conversation Settings…"),
+    "separator",
+    { label: "Show Conversations", action: layout !== null && layout.mindspace !== "" ? () => showPanel(conversations) : null },
+    command("tokenUsage", "Token Usage"),
+  ];
+}
+
+/** Show the title bar's state from a layout: the mindspace, Back and Forward, and the conversations at work. */
+function drawTitleBar(message: LayoutMessage): void {
+  titleBar.setMindspace(message.mindspace === "" ? null : folderName(message.mindspace));
+  tabHistory.update(message.focused_id, new Set(message.contexts.map((context) => context.context_id)));
+  titleBar.setNavigation(tabHistory.canGoBack(), tabHistory.canGoForward());
+  const count = (activity: string): number => message.contexts.filter((context) => context.activity === activity).length;
+  titleBar.setActivity(count("responding"), count("approval"));
+}
 // A failure nothing else caught is shown, rather than leaving the window silently broken.
 window.addEventListener("error", (event) => notifications.show("error", event.message));
 window.addEventListener("unhandledrejection", (event) =>
@@ -336,10 +523,42 @@ function showStatus(text: string): void {
   app.replaceChildren(element("div", "status", text));
 }
 
+/**
+ * Draw the window light or dark as the theme says, in the palette's colours where it gives them.
+ *
+ * A palette's colours are set on the page's root over the tokens' own, and
+ * taken back when the palette no longer gives them.
+ */
 function applyTheme(): void {
   const shown = resolveTheme(theme, systemLight.matches);
-  document.documentElement.dataset.theme = shown;
+  const root = document.documentElement;
+  root.dataset.theme = shown;
+  for (const token of paletteTokens) {
+    root.style.removeProperty(token);
+  }
+
+  const colours = tokenColours(palette, shown);
+  for (const [token, colour] of Object.entries(colours)) {
+    root.style.setProperty(token, colour);
+  }
+
+  paletteTokens = Object.keys(colours);
   applyEditorTheme(shown === "light");
+}
+
+/** Draw the window's text, and its editors', at the user's font size, or the window's own when they have none. */
+function applyFont(size: number | null, ligatures: boolean): void {
+  const scale = size === null ? 1 : size / 13;
+  for (const [token, pixels] of TEXT_SIZES) {
+    if (size === null) {
+      document.documentElement.style.removeProperty(token);
+    } else {
+      document.documentElement.style.setProperty(token, `${Math.round(pixels * scale * 2) / 2}px`);
+    }
+  }
+
+  document.documentElement.style.setProperty("--hb-code-ligatures", ligatures ? "normal" : "none");
+  setEditorFont(Math.round(13 * scale * 2) / 2, ligatures);
 }
 
 systemLight.addEventListener("change", applyTheme);
@@ -348,9 +567,19 @@ applyTheme();
 /**
  * Show the mindspace picker, in place of the open mindspace if there is one.
  */
-function showPicker(): void {
+const reports = new MindspaceReports({
+  getLog: (before) => send({ type: "get_log", before }),
+  getUsage: () => send({ type: "get_usage" }),
+  resetUsage: () => send({ type: "reset_usage" }),
+});
+
+/** Whether the picker is choosing a mindspace to open in a new window. */
+let pickingForNewWindow = false;
+
+function showPicker(newWindow = false): void {
+  pickingForNewWindow = newWindow;
   app.replaceChildren(picker.element);
-  picker.start(layout !== null && layout.mindspace !== "");
+  picker.start(layout !== null && layout.mindspace !== "", newWindow);
 }
 
 /**
@@ -366,6 +595,11 @@ function forgetMindspace(): void {
   }
 
   editors.clear();
+  for (const pane of diffs.values()) {
+    pane.dispose();
+  }
+
+  diffs.clear();
   terminals.clear();
   shownIds = "";
 }
@@ -401,6 +635,10 @@ const TAB_ICONS: Record<string, IconName> = {
  */
 function drawFocusedStatus(): void {
   const tab = focusedTab();
+  // The Files panel marks the file of the focused tab, if it shows a file there.
+  filesPanel.setActive(tab !== undefined && FILE_TABS.has(tab.context_type) && tab.file !== "" ? tab.file : null);
+  previewPanel.setActive(tab !== undefined && tab.context_type === "preview" && tab.file !== "" ? tab.file : null);
+  conversationsPanel.setActive(tab !== undefined && tab.conversation !== "" ? tab.conversation : null);
   if (tab === undefined) {
     statusBar.setFocused(null, "", "");
     return;
@@ -411,6 +649,9 @@ function drawFocusedStatus(): void {
   const state = tab.read_only ? "Read-only" : tab.is_modified ? "Unsaved changes" : "";
   statusBar.setFocused(TAB_ICONS[tab.context_type] ?? "editor", where, state);
 }
+
+/** The kinds of tab that show a file of the mindspace, which the Files panel marks. */
+const FILE_TABS = new Set(["editor", "preview", "diff"]);
 
 /**
  * Return the focused tab, if the open mindspace's tabs are shown.
@@ -432,10 +673,47 @@ function commandAction(id: string): (() => void) | null {
   const tab = focusedTab();
   switch (id) {
     case "settings":
-      return showSettings;
+      return () => showSettings();
 
+    case "mindspaceSettings":
+      return open ? () => showSettings("model") : null;
+
+    case "conversationSettings": {
+      const pane = tab !== undefined ? conversations.get(tab.context_id) : undefined;
+      return pane !== undefined && tab !== undefined
+        ? () => send({ type: "conversation_action", context_id: tab.context_id, action: "get_settings" })
+        : null;
+    }
+
+    case "about":
+      return showAbout;
+
+    case "customiseColours":
+      return customiseColours;
+
+    // The picker makes a folder that is not yet a mindspace one, after asking.
     case "openMindspace":
-      return showPicker;
+    case "newMindspace":
+    case "recentMindspaces":
+      return () => showPicker();
+
+    case "openInNewWindow":
+      return () => showPicker(true);
+
+    case "mindspaceLog":
+      return showing ? () => reports.showLog() : null;
+
+    case "tokenUsage":
+      return showing ? () => reports.showUsage() : null;
+
+    case "showAllColumns":
+      return showing && columnShares.length > 1 ? showAllColumns : null;
+
+    case "nextMessage":
+    case "previousMessage": {
+      const pane = tab !== undefined ? conversations.get(tab.context_id) : undefined;
+      return pane !== undefined ? () => pane.stepMessage(id === "nextMessage" ? 1 : -1) : null;
+    }
 
     case "closeMindspace":
       return open ? () => send({ type: "close_mindspace" }) : null;
@@ -529,9 +807,70 @@ function commandAction(id: string): (() => void) | null {
       return target === null ? null : () => send({ type: "move_tab", context_id: tab.context_id, column: target });
     }
 
-    default:
+    default: {
+      const action = ARRANGEMENTS[id];
+      if (action !== undefined) {
+        if (tab === undefined || layout === null || !showing) {
+          return null;
+        }
+
+        const column = layout.contexts.filter((context) => context.column === tab.column);
+        const position = column.findIndex((context) => context.context_id === tab.context_id);
+        return arrangements(tab.column, layout.num_columns, position, column.length).has(action)
+          ? () => send({ type: "arrange_tab", context_id: tab.context_id, action })
+          : null;
+      }
+
       return id.startsWith("theme:") ? () => send({ type: "set_theme", theme: id.slice("theme:".length) }) : null;
+    }
   }
+}
+
+/** The View menu's commands that rearrange tabs and columns, and the name Humbug knows each by. */
+const ARRANGEMENTS: Record<string, string> = {
+  splitColumnLeft: "split_left",
+  splitColumnRight: "split_right",
+  mergeColumnLeft: "merge_left",
+  mergeColumnRight: "merge_right",
+  swapColumnLeft: "swap_left",
+  swapColumnRight: "swap_right",
+  moveTabEarlier: "move_left",
+  moveTabLater: "move_right",
+  moveTabToStart: "move_start",
+  moveTabToEnd: "move_end",
+};
+
+/**
+ * Give every column the same width.
+ */
+function showAllColumns(): void {
+  columnShares = columnShares.map(() => 1);
+  render();
+}
+
+/**
+ * Show what Humbug is: its logo, its version, and where it is made.
+ */
+function showAbout(): void {
+  const version = layout !== null ? ` v${layout.version}` : "";
+  const link = h("a", { className: "about-link", text: "github.com/m6r-ai/humbug" }) as HTMLAnchorElement;
+  link.href = "#";
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    send({ type: "open_link", url: "https://github.com/m6r-ai/humbug" });
+  });
+  const body = h("div", {
+    className: "about",
+    children: [
+      humbugLogo(96),
+      h("div", { className: "about-name", text: `Humbug${version}` }),
+      h("p", { className: "about-text", text: "A platform for humans and AI to work together." }),
+      link,
+    ],
+  });
+  const close = makeButton({ label: "Close", kind: "primary", onClick: () => modal.close() });
+  const modal = openModal({ title: "About Humbug", body, footer: [close] });
+  close.focus();
 }
 
 /**
@@ -696,10 +1035,6 @@ function tabLabel(tab: ContextSummary): string {
   return tab.is_modified ? `${tab.title} ●` : tab.title;
 }
 
-function lineNumber(line: number | null): string {
-  return line === null ? "" : String(line);
-}
-
 /**
  * Scroll a view so that one of its elements sits at the top, centre or bottom.
  */
@@ -740,48 +1075,18 @@ function keepView(contextId: string, view: ContentView, first: () => void): void
   render();
 }
 
-function renderDiffRows(message: DiffMessage): HTMLElement {
-  const container = element("div", "diff");
-  if (message.message !== null) {
-    container.classList.add("diff-message");
-    container.textContent = message.message;
-    return container;
-  }
-
-  const grid = element("div", "diff-grid");
-  for (const [type, leftText, rightText, leftLine, rightLine] of message.rows) {
-    const row = element("div", `diff-row ${type}`);
-    const leftEmpty = type === "added";
-    const rightEmpty = type === "removed";
-    row.append(
-      element("span", "diff-line-number", lineNumber(leftLine)),
-      element("span", leftEmpty ? "diff-text left empty" : "diff-text left", leftText),
-      element("span", "diff-line-number", lineNumber(rightLine)),
-      element("span", rightEmpty ? "diff-text right empty" : "diff-text right", rightText),
-    );
-    grid.append(row);
-  }
-
-  container.append(grid);
-  return container;
-}
-
-function scrollToDiffRow(view: ContentView, index: number): void {
-  // A row is laid out by the grid and has no box of its own, so its first cell
-  // gives its position within the diff.
-  const cell = view.element.firstElementChild?.children[index]?.firstElementChild;
-  if (cell) {
-    scrollToElement(view.element, cell, "center");
-  }
-}
-
 function onDiff(message: DiffMessage): void {
-  const element = renderDiffRows(message);
-  const view: ContentView = { element, scroller: element, scrollTop: 0, pending: null, rows: message.rows };
+  const contextId = message.context_id;
+  const existing = diffs.get(contextId);
+  if (existing !== undefined) {
+    // Sent again, as the file changed or the tab was shown again: the pane and its place are kept.
+    existing.show(message);
+    return;
+  }
 
-  // A diff opens at the line it was opened at, or at its first change.
-  const row = message.initial_line !== null ? rowForLine(message.rows, message.initial_line) : firstChangeRow(message.rows);
-  keepView(message.context_id, view, () => scrollToDiffRow(view, row));
+  const pane = new DiffPane(message);
+  diffs.set(contextId, pane);
+  keepView(contextId, { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null }, () => undefined);
 }
 
 function scrollPreviewToLine(view: ContentView, line: number): void {
@@ -818,7 +1123,6 @@ function onPreview(message: PreviewMessage): void {
     scroller: element,
     scrollTop: 0,
     pending: null,
-    rows: [],
   };
 
   // A preview opens at the line it was opened at, or at the top.
@@ -845,7 +1149,7 @@ function onEditor(message: EditorMessage): void {
 
   const pane = new EditorPane(message, { send });
   editors.set(contextId, pane);
-  const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
+  const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null };
   const { line, column } = message;
   keepView(contextId, view, () => (line !== null ? pane.goto(line, column ?? 1) : undefined));
 }
@@ -856,7 +1160,7 @@ function onTerminal(message: TerminalMessage): void {
   if (pane === undefined) {
     pane = new TerminalPane(contextId, { send });
     terminals.set(contextId, pane);
-    const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
+    const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null };
     const created = pane;
     keepView(contextId, view, () => {
       created.scroller.scrollTop = created.scroller.scrollHeight;
@@ -882,7 +1186,7 @@ function onConversation(message: ConversationMessage): void {
     act: (action, fields) => send({ type: "conversation_action", context_id: contextId, action, ...fields }),
   });
   conversations.set(contextId, pane);
-  const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
+  const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null };
 
   // A conversation opens at its end, where the next prompt goes.
   keepView(contextId, view, () => pane.scrollToEnd());
@@ -913,8 +1217,9 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   for (const tab of column.tabs) {
     const active = tab.context_id === column.visibleId;
     const item = element("div", active ? "tab-item active" : "tab-item");
-    const label = element("button", "tab", tabLabel(tab));
+    const label = element("button", "tab");
     label.type = "button";
+    label.append(icon(TAB_ICONS[tab.context_type] ?? "editor", 14), h("span", { className: "tab-title", text: tabLabel(tab) }));
     label.title = tab.path || tab.title;
     label.setAttribute("role", "tab");
     label.setAttribute("aria-selected", String(active));
@@ -938,9 +1243,8 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
       }
     });
     item.addEventListener("contextmenu", (event) => showMenu(event, tabMenu(tab, column, columnCount)));
-    const close = button("×", "tab-close", () => closeTab(tab.context_id));
-    close.title = `Close ${tab.title}`;
-    close.setAttribute("aria-label", `Close ${tab.title}`);
+    const close = makeButton({ label: `Close ${tab.title}`, kind: "ghost", size: "sm", icon: "close", iconOnly: true, onClick: () => closeTab(tab.context_id) });
+    close.classList.add("tab-close");
     item.append(label, close);
     bar.append(item);
   }
@@ -960,8 +1264,37 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   }
 
   const visible = column.tabs.find((tab) => tab.context_id === column.visibleId);
-  node.append(visible ? renderTabContent(visible) : element("div", "empty-column", "No tabs open"));
+  node.append(visible ? renderTabContent(visible) : emptyColumn());
   return node;
+}
+
+/** The commands an empty column offers, as ways to start. */
+const STARTING_COMMANDS = ["newConversation", "quickSwitcher", "newFile", "newTerminal", "searchMindspace"];
+
+/**
+ * Return what an empty column shows: Humbug's mark and the commands that open something, with their shortcuts.
+ */
+function emptyColumn(): HTMLElement {
+  const actions = COMMANDS.filter((command) => STARTING_COMMANDS.includes(command.id))
+    .sort((a, b) => STARTING_COMMANDS.indexOf(a.id) - STARTING_COMMANDS.indexOf(b.id))
+    .map((command) => {
+      const row = h("button", {
+        className: "empty-action",
+        attributes: { type: "button" },
+        children: [h("span", { text: command.label.replace(/…$/, "") }), h("kbd", { text: shortcutLabel(command, IS_MAC) })],
+      });
+      row.addEventListener("click", () => commandAction(command.id)?.());
+      return row;
+    });
+  return h("div", {
+    className: "empty-column",
+    children: [
+      humbugLogo(112),
+      h("div", { className: "empty-brand", text: "Humbug" }),
+      h("div", { className: "empty-title", text: "No tabs are open. Start with one of these:" }),
+      h("div", { className: "empty-actions", children: actions }),
+    ],
+  });
 }
 
 /**
@@ -971,6 +1304,7 @@ function reportFocus(contextId: string | null): void {
   if (layout !== null && contextId !== null && layout.focused_id !== contextId) {
     layout.focused_id = contextId;
     send({ type: "focus_tab", context_id: contextId });
+    drawFocusedStatus();
   }
 }
 
@@ -1073,6 +1407,8 @@ function onLayout(message: LayoutMessage): void {
       conversations.delete(id);
       editors.get(id)?.dispose();
       editors.delete(id);
+      diffs.get(id)?.dispose();
+      diffs.delete(id);
       terminals.delete(id);
     }
   }
@@ -1097,14 +1433,17 @@ function connect(url: string): void {
 
     switch (message.type) {
       case "error":
-        savingSettings = false;
+        savingSettings = 0;
         console.warn(`Humbug reported an error: ${message.message}`);
         showError(message.message);
         return;
 
       case "layout":
+        drawTitleBar(message);
         theme = message.theme;
+        palette = message.palette;
         applyTheme();
+        applyFont(message.font_size, message.font_ligatures);
         if (message.mindspace === "") {
           forgetMindspace();
           layout = message;
@@ -1120,7 +1459,9 @@ function connect(url: string): void {
           trashPanel.reset();
           searchPanel.reset();
           showWorkspace(message.mindspace);
-          filesPanel.start();
+          const name = message.mindspace.split(/[\\/]/).filter((part) => part !== "").pop() ?? message.mindspace;
+          filesPanel.start(name);
+          previewPanel.start(name);
         }
 
         onLayout(message);
@@ -1132,12 +1473,30 @@ function connect(url: string): void {
         return;
 
       case "user_settings":
-        settingsScreen.show(message.settings);
-        if (savingSettings) {
-          savingSettings = false;
-          notifications.show("success", "Settings saved.");
+        if (pickerWaiting) {
+          pickerWaiting = false;
+          openColourPicker(message.settings);
         }
 
+        settingsDialog.showUser(message.settings);
+        settingsSaved();
+        return;
+
+      case "mindspace_settings":
+        settingsDialog.showMindspace(message.settings);
+        settingsSaved();
+        return;
+
+      case "backend_status":
+        settingsDialog.backendStatus(message);
+        return;
+
+      case "log":
+        reports.receiveLog(message);
+        return;
+
+      case "usage":
+        reports.receiveUsage(message);
         return;
 
       case "conversations":
@@ -1145,8 +1504,14 @@ function connect(url: string): void {
         return;
 
       case "conversation_confirm": {
-        const { path, also, kept } = message;
-        const lines = [`Delete ${path}? It goes to the trash, from which the Qt desktop's Trash panel can restore it.`];
+        const { kind, path, also, kept } = message;
+        const name = path.split("/").pop() ?? path;
+        const lines = [
+          kind === "folder"
+            ? `Delete the empty folder "${name}"? It moves to the trash, and the Trash panel can restore it.`
+            : `Delete the conversation "${name.replace(/\.conv$/, "")}"? It moves to the trash, and the Trash panel can restore it. ` +
+              "Its tab closes if it is open.",
+        ];
         if (also.length > 0) {
           lines.push(`These conversations delegated from it go too: ${also.join(", ")}.`);
         }
@@ -1174,11 +1539,15 @@ function connect(url: string): void {
       case "journal_confirm": {
         const { action, sequence, path, count } = message;
         const changes = count === 1 ? "1 change" : `${count} changes`;
-        const question =
-          action === "revert"
-            ? `Revert ${path}? This undoes ${changes} made together.`
-            : `Restore every file to how it was just after this change to ${path}? This undoes the ${changes} made since.`;
-        ask(question, [[action === "revert" ? "Revert" : "Restore", action, true], ["Cancel", null, false]], (choice) => {
+        const forgetting =
+          "Those changes can no longer be reverted, and any content held only by the journal is deleted. This cannot be undone.";
+        const [question, label] = {
+          revert: [`Revert ${path}? This undoes ${changes} made together.`, "Revert"],
+          restore: [`Restore every file to how it was just after this change to ${path}? This undoes the ${changes} made since.`, "Restore"],
+          forget_through: [`Forget this change to ${path} and every change before it (${changes})? ${forgetting}`, "Forget"],
+          forget_all: [`Forget every recorded change (${changes})? ${forgetting}`, "Forget"],
+        }[action];
+        ask(question, [[label, action, true], ["Cancel", null, false]], (choice) => {
           if (choice !== null) {
             send({ type: "journal_action", action, sequence, confirmed: true });
           }
@@ -1210,10 +1579,12 @@ function connect(url: string): void {
 
       case "file_confirm": {
         if (message.action === "delete") {
-          const { path, name } = message;
+          const { kind, path, name } = message;
           ask(
-            `Delete ${name}? Any open tab for it will be closed without saving. ` +
-              "It is recorded first, so the deletion can be undone from the Journal panel.",
+            kind === "folder"
+              ? `Delete the empty folder "${name}"? The deletion is recorded in the journal, so the Journal panel can undo it.`
+              : `Delete the file "${name}"? Its tab closes, without saving, if it is open. ` +
+                "The deletion is recorded in the journal, so the Journal panel can undo it.",
             [["Delete", "delete", true], ["Cancel", null, false]],
             (choice) => {
               if (choice !== null) {
@@ -1302,6 +1673,7 @@ function connect(url: string): void {
 
       case "folder":
         filesPanel.receive(message);
+        previewPanel.receive(message);
         return;
 
       case "confirm_close": {
@@ -1320,9 +1692,9 @@ function connect(url: string): void {
 
       case "diff_scroll": {
         const view = views.get(message.context_id);
-        if (view !== undefined) {
-          const row = rowForLine(view.rows, message.line);
-          scrollWhenShown(view, () => scrollToDiffRow(view, row));
+        const pane = diffs.get(message.context_id);
+        if (view !== undefined && pane !== undefined) {
+          scrollWhenShown(view, () => pane.scrollToLine(message.line));
         }
 
         return;

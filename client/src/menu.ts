@@ -68,11 +68,19 @@ function onMenuKey(event: KeyboardEvent, entries: HTMLButtonElement[]): void {
  * from the keyboard as well as the pointer; Escape closes it and gives the
  * keyboard back.
  */
-export function showMenu(event: MouseEvent, items: MenuItem[]): void {
+export function showMenu(event: MouseEvent, items: (MenuItem | "separator")[]): void {
   event.preventDefault();
   closeMenu(false);
   const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const entries = items.map((item) => {
+  const children: HTMLElement[] = [];
+  const entries: HTMLButtonElement[] = [];
+  for (const item of items) {
+    if (item === "separator") {
+      children.push(h("div", { className: "hb-menu-separator", attributes: { role: "separator" } }));
+      continue;
+    }
+
+
     const entry = h("button", {
       className: "hb-menu-item",
       text: item.label,
@@ -89,9 +97,11 @@ export function showMenu(event: MouseEvent, items: MenuItem[]): void {
         entry.focus({ preventScroll: true });
       }
     });
-    return entry;
-  });
-  const menu = h("div", { className: "hb-menu menu", attributes: { role: "menu" }, children: entries });
+    entries.push(entry);
+    children.push(entry);
+  }
+
+  const menu = h("div", { className: "hb-menu menu", attributes: { role: "menu" }, children });
   menu.addEventListener("keydown", (keyEvent) => onMenuKey(keyEvent, entries));
   menu.addEventListener("contextmenu", (menuEvent) => menuEvent.preventDefault());
   document.body.append(menu);

@@ -1,6 +1,6 @@
 import { changedRange, characterCount, offsetAt, positionAt, textEdit } from "./editing.ts";
 import { applyHighlight } from "./highlight.ts";
-import { HUMBUG_LANGUAGE, colourModel, coloursHaveChanged, monaco } from "./monaco.ts";
+import { HUMBUG_LANGUAGE, colourModel, coloursHaveChanged, editorFontOptions, monaco } from "./monaco.ts";
 import type { CodeSpan, EditorHighlightMessage, EditorMessage } from "./protocol.ts";
 
 /**
@@ -72,9 +72,7 @@ export class EditorPane {
       readOnly: message.read_only,
       automaticLayout: true,
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--hb-font-code").trim(),
-      fontSize: 13,
-      lineHeight: 20,
-      fontLigatures: true,
+      ...editorFontOptions(),
       "semanticHighlighting.enabled": true,
       minimap: { enabled: true, renderCharacters: false },
       scrollBeyondLastLine: false,

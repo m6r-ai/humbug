@@ -1,13 +1,20 @@
 /**
- * What each theme is called, and how the window draws it, since it has only the default light and dark palettes.
+ * What each theme is called.
  */
 export const THEME_LABELS: Record<string, string> = {
   SYSTEM: "Follow the system",
   LIGHT: "Light",
   DARK: "Dark",
-  OCEAN_LIGHT: "Ocean light (drawn light in this window)",
-  COLOR_BLIND: "Colour-blind (drawn dark in this window)",
-  CUSTOM: "Custom (follows the system in this window)",
+  OCEAN_LIGHT: "Ocean Light",
+  COLOR_BLIND: "Colour-blind",
+  CUSTOM: "Custom",
+};
+
+/** Each language Humbug has, in its own name, as the Qt desktop names it. */
+export const LANGUAGE_NAMES: Record<string, string> = {
+  EN: "English",
+  FR: "Français",
+  AR: "العربية",
 };
 
 /**

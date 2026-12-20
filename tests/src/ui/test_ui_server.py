@@ -24,6 +24,7 @@ from preview_context.preview_context import create_preview_context
 from terminal.terminal_state import TerminalState
 from user.color_theme import ColorTheme
 from user.user_settings import UserSettings
+from version import CURRENT_VERSION
 from terminal_context.terminal_context import TerminalContext
 from ui import remote_diff_view as remote_diff_view_module
 from ui.ui_file_watcher import UIFileWatcher
@@ -295,15 +296,32 @@ class TestLayout:
             "context_id": first,
             "context_type": "editor",
             "path": "/m/a.py",
+            "file": "",
+            "conversation": "",
             "title": "a.py",
             "is_modified": False,
             "is_ephemeral": False,
+            "activity": "",
             "read_only": False,
             "column": 0,
             "position": 0,
         }
         assert message["focused_id"] == registry.current_context_id()
         assert message["num_columns"] == registry.num_columns()
+        assert message["version"] == CURRENT_VERSION
+
+    def test_a_tab_names_its_file_as_the_files_panel_does(self, open_mindspace):
+        """A tab of a file in the mindspace names that file relative to the mindspace, with "/" between its parts."""
+        path = _write_file(open_mindspace, os.path.join("src", "a.py"), b"x = 1\n")
+        open_mindspace.contexts().open("editor", path=path, title="a.py")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            message = await client.receive()
+            await client.close()
+            return message
+
+        assert [context["file"] for context in _run(test, open_mindspace)["contexts"]] == ["src/a.py"]
 
     def test_a_change_sends_the_new_layout(self):
         """Opening a context while a client is connected sends it the new layout."""
@@ -403,8 +421,8 @@ async def _receive_type(client: _Client, message_type: str) -> dict:
 class TestShowingContexts:
     """The contexts the client says it is showing."""
 
-    def test_a_shown_diff_is_sent_its_rows(self, monkeypatch):
-        """Showing a diff sends the client its rows."""
+    def test_a_shown_diff_is_sent_its_versions(self, monkeypatch):
+        """Showing a diff sends the client the versions it compares."""
         mindspace = _diff_mindspace(monkeypatch)
         context_id = mindspace.contexts().open("diff", path="/m/a.py", title="a.py")
 
@@ -418,7 +436,26 @@ class TestShowingContexts:
 
         message = _run(test, mindspace)
         assert message["context_id"] == context_id
-        assert message["rows"] == [["context", "/m/a.py", "/m/a.py", 1, 1]]
+        assert (message["old_text"], message["new_text"]) == ("/m/a.py", "/m/a.py")
+
+    def test_a_diff_named_relative_to_the_mindspace_is_of_the_file_within_it(self, monkeypatch, tmp_path):
+        """A diff whose path is relative, as the journal's are, compares the file of that name in the mindspace."""
+        mindspace = _diff_mindspace(monkeypatch)
+        root = os.path.realpath(str(tmp_path / "ms"))
+        mindspace.create_mindspace(root, [])
+        mindspace.open_mindspace(root)
+        context_id = mindspace.contexts().open("diff", path="notes/a.py", title="a.py")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            message = await _receive_type(client, "diff")
+            await client.close()
+            return message
+
+        message = _run(test, mindspace)
+        assert message["new_text"] == os.path.join(root, "notes", "a.py")
 
     def test_a_shown_diff_has_a_view_until_it_is_no_longer_shown(self, monkeypatch):
         """A diff's model can reach the window while it is shown, and not after."""
@@ -582,12 +619,21 @@ def _record_browser(monkeypatch) -> list[str]:
     return opened
 
 
-def _link_error(mindspace: Mindspace, context_id: str, url: str) -> str:
+def _link_message(context_id: str | None, url: str) -> dict[str, str]:
+    """Return the message following a link sends, from a context or, with none, from the window itself."""
+    message = {"type": "open_link", "url": url}
+    if context_id is not None:
+        message["context_id"] = context_id
+
+    return message
+
+
+def _link_error(mindspace: Mindspace, context_id: str | None, url: str) -> str:
     """Follow a link in a context from the window, and return the error the window is sent."""
     async def test(_server, port):
         client = await _connect(port)
         await client.receive()
-        await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": url}))
+        await client.send(json.dumps(_link_message(context_id, url)))
         message = await _receive_type(client, "error")
         await client.close()
         return message
@@ -595,12 +641,12 @@ def _link_error(mindspace: Mindspace, context_id: str, url: str) -> str:
     return str(_run(test, mindspace)["message"])
 
 
-def _follow(mindspace: Mindspace, context_id: str, url: str, opened: list[str]) -> list[str]:
+def _follow(mindspace: Mindspace, context_id: str | None, url: str, opened: list[str]) -> list[str]:
     """Follow a link in a context from the window, and return what was opened in the browser."""
     async def test(_server, port):
         client = await _connect(port)
         await client.receive()
-        await client.send(json.dumps({"type": "open_link", "context_id": context_id, "url": url}))
+        await client.send(json.dumps(_link_message(context_id, url)))
         for _ in range(100):
             if opened:
                 break
@@ -661,11 +707,12 @@ class TestPreviews:
         assert "does not exist" in _link_error(open_mindspace, context_id, "missing.md")
 
     @pytest.mark.parametrize("message", [
-        {"type": "open_link", "url": "a.md"},
+        {"type": "open_link", "context_id": "p"},
         {"type": "open_link", "context_id": "p", "url": 3},
+        {"type": "open_link", "context_id": 3, "url": "a.md"},
     ])
     def test_a_malformed_link_message_is_answered_with_an_error(self, message):
-        """An open_link message without a context and a URL is refused."""
+        """An open_link message without a URL, or with a context that is not a context ID, is refused."""
         async def test(_server, port):
             client = await _connect(port)
             await client.receive()
@@ -674,7 +721,10 @@ class TestPreviews:
             await client.close()
             return reply
 
-        assert _run(test) == {"type": "error", "message": "An open_link message needs a context ID and a URL"}
+        assert _run(test) == {
+            "type": "error",
+            "message": "An open_link message needs a URL, and a context ID if it has one",
+        }
 
     def test_a_web_link_in_a_preview_opens_in_the_browser(self, open_mindspace, monkeypatch):
         """A web link followed from a preview is opened in the system's browser."""
@@ -683,6 +733,20 @@ class TestPreviews:
         context_id = open_mindspace.contexts().open("preview", path=path, title="notes.md")
 
         assert _follow(open_mindspace, context_id, "https://example.com/a?b=1", opened) == ["https://example.com/a?b=1"]
+
+    def test_a_web_link_from_the_window_itself_opens_in_the_browser(self, open_mindspace, monkeypatch):
+        """A web link followed from no tab, such as About's, is opened in the system's browser."""
+        opened = _record_browser(monkeypatch)
+
+        assert _follow(open_mindspace, None, "https://github.com/m6r-ai/humbug", opened) == ["https://github.com/m6r-ai/humbug"]
+
+    @pytest.mark.parametrize("url", ["mailto:someone@example.com", "file:///etc/hosts", "javascript:alert(1)"])
+    def test_a_link_from_the_window_itself_is_only_ever_a_web_link(self, open_mindspace, monkeypatch, url):
+        """A link followed from no tab is opened only if it is a web link."""
+        opened = _record_browser(monkeypatch)
+
+        assert _link_error(open_mindspace, None, url) == f"Only web links can be opened: {url}"
+        assert not opened
 
     def test_links_can_only_be_followed_from_a_preview_or_a_conversation(self):
         """A link followed from something other than a preview or a conversation is refused."""
@@ -1479,6 +1543,24 @@ class TestMindspaces:
 
         assert _run(test, host=host)["theme"] == "dark"
 
+    def test_the_layout_carries_the_palette_and_the_font(self, open_mindspace):
+        """The window is sent the user's theme by name with the custom theme's colours, and the font size and ligatures."""
+        host = _Host(open_mindspace)
+        host.settings = UserSettings(
+            theme=ColorTheme.CUSTOM, custom_colors={"TEXT_PRIMARY": {"LIGHT": "#000000"}}, font_size=15.0, font_ligatures=False,
+        )
+
+        async def test(_server, port):
+            client = await _connect(port)
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        layout = _run(test, host=host)
+        assert layout["theme"] == "light"
+        assert layout["palette"] == {"theme": "CUSTOM", "custom": {"TEXT_PRIMARY": {"LIGHT": "#000000"}}}
+        assert (layout["font_size"], layout["font_ligatures"]) == (15.0, False)
+
     def test_switching_saves_the_shown_tabs_and_opens_the_other_mindspace(self, open_mindspace, tmp_path):
         """Opening another mindspace closes this one with the tabs shown, and sends the new layout."""
         other = self._folder(tmp_path, "other", mindspace=True)
@@ -1677,6 +1759,118 @@ class TestConversationFileActions:
         assert expected in _session(open_mindspace, [message], ["error"])[0]["message"]
 
 
+class TestBackendActions:
+    """The AI Backends page's actions, beyond saving settings."""
+
+    def test_a_backend_s_fetched_models_are_listed(self):
+        """Asking for a backend's fetched models is answered with its status and the models that can be removed."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "backend_action", "action": "fetched_models", "backend": "openai"}))
+            message = await _receive_type(client, "backend_status")
+            await client.close()
+            return message
+
+        message = _run(test)
+        assert (message["backend"], message["action"], message["state"], message["message"]) == ("openai", "fetched_models", "success", "")
+        assert isinstance(message["models"], list)
+
+    @pytest.mark.parametrize("message", [
+        {"type": "backend_action", "action": "format_disk", "backend": "openai"},
+        {"type": "backend_action", "action": "test"},
+        {"type": "backend_action", "action": "test", "backend": "openai", "api_key": 3},
+    ])
+    def test_a_malformed_backend_action_is_refused(self, message):
+        """An unknown action, a missing backend, or a key that is not text is refused."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps(message))
+            reply = await _receive_type(client, "error")
+            await client.close()
+            return reply
+
+        assert _run(test)["message"] == "A backend_action message needs a known action and a backend"
+
+
+class TestReports:
+    """The Mindspace Log, Token Usage and opening a new window, through the server."""
+
+    def test_the_log_and_the_usage_are_sent_and_the_usage_reset(self, open_mindspace):
+        """The newest log entries are sent, then the usage, and again with none once it is reset."""
+        open_mindspace.update_usage("openai", "small", 10, 5)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "get_log", "before": None}))
+            log = await _receive_type(client, "log")
+            await client.send(json.dumps({"type": "get_usage"}))
+            usage = await _receive_type(client, "usage")
+            await client.send(json.dumps({"type": "reset_usage"}))
+            reset = await _receive_type(client, "usage")
+            await client.close()
+            return log, usage, reset
+
+        log, usage, reset = _run(test, open_mindspace)
+        assert log["before"] is None and isinstance(log["entries"], list)
+        assert [model["model"] for model in usage["models"]] == ["small"]
+        assert reset["models"] == []
+
+    @pytest.mark.parametrize("message, error", [
+        ({"type": "get_log", "before": 0}, "A log page starts before a sequence number"),
+        ({"type": "get_log", "before": "x"}, "A log page starts before a sequence number"),
+        ({"type": "open_in_new_window", "path": "relative/folder"}, "A new window opens a folder, given as an absolute path"),
+        ({"type": "open_in_new_window", "path": "/no/such/folder/anywhere"}, "A new window opens a folder, given as an absolute path"),
+    ])
+    def test_a_malformed_request_is_refused(self, open_mindspace, message, error):
+        """A log page before something that is not a sequence number, or a new window for no folder, is refused."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps(message))
+            reply = await _receive_type(client, "error")
+            await client.close()
+            return reply
+
+        assert _run(test, open_mindspace)["message"] == error
+
+
+class TestMindspaceSettings:
+    """Reading and changing the open mindspace's settings from the window."""
+
+    def test_settings_are_sent_and_a_change_is_saved(self, open_mindspace):
+        """The mindspace's settings are sent on request, and a change is saved to the mindspace and sent back."""
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "get_mindspace_settings"}))
+            offered = (await _receive_type(client, "mindspace_settings"))["settings"]
+            changed = {
+                **offered,
+                "tab_size": 2,
+                "tools": {tool["name"]: tool["enabled"] for tool in offered["tools"]},
+                "ai": offered["ai"]["settings"],
+            }
+            await client.send(json.dumps({"type": "set_mindspace_settings", "settings": changed}))
+            saved = (await _receive_type(client, "mindspace_settings"))["settings"]
+            await client.close()
+            return offered, saved
+
+        offered, saved = _run(test, open_mindspace)
+        assert offered["tab_size"] == 4
+        assert saved["tab_size"] == 2
+        assert open_mindspace.settings().tab_size == 2
+
+    def test_settings_that_cannot_be_offered_are_refused(self, open_mindspace):
+        """Settings the window could not have chosen are not saved, and the mindspace keeps its own."""
+        reply = _session(open_mindspace, [{"type": "set_mindspace_settings", "settings": {"tab_size": 99}}], ["error"])[0]
+
+        assert reply["message"].startswith("The mindspace settings were not saved")
+        assert open_mindspace.settings().tab_size == 4
+
+
 class TestUserSettings:
     """Reading and changing the user's settings from the window."""
 
@@ -1729,6 +1923,31 @@ class TestTheme:
         error = _run(test, host=host)
         assert host.settings.theme == ColorTheme.DARK
         assert error["message"] == "There is no 'NEON' theme"
+
+    def test_the_colour_picker_s_colours_are_saved_and_bad_ones_refused(self, open_mindspace):
+        """The colour picker's theme, colours and saved themes are saved and sent back; colours it could not choose are refused."""
+        host = _Host(open_mindspace)
+        colours = {
+            "theme": "CUSTOM",
+            "custom_colors": {"TEXT_PRIMARY": {"DARK": "#ffffff"}},
+            "saved_color_themes": {"Mine": {"TEXT_PRIMARY": {"DARK": "#ffffff"}}},
+            "active_custom_theme_name": "Mine",
+        }
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "set_colours", "colours": colours}))
+            settings = await _receive_type(client, "user_settings")
+            await client.send(json.dumps({"type": "set_colours", "colours": {**colours, "custom_colors": {"TEXT_PRIMARY": {"DARK": "white"}}}}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return settings, error
+
+        settings, error = _run(test, host=host)
+        assert (host.settings.theme, host.settings.active_custom_theme_name) == (ColorTheme.CUSTOM, "Mine")
+        assert settings["settings"]["custom_colors"] == {"TEXT_PRIMARY": {"DARK": "#ffffff"}}
+        assert error["message"].startswith("The colours were not saved:")
 
 
 class TestFileActions:

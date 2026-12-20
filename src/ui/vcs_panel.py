@@ -75,8 +75,14 @@ class VCSPanel:
         self._send_status()
 
     def _relative(self, path: str) -> str:
-        """Return a path relative to the mindspace, with "/" between names."""
-        return os.path.relpath(path, self._mindspace.mindspace_path()).replace(os.sep, "/")
+        """
+        Return a path relative to the mindspace, with "/" between names.
+
+        Git names files by their real paths, so they are taken relative to the
+        mindspace's real path, however the mindspace was opened.
+        """
+        root = os.path.realpath(self._mindspace.mindspace_path())
+        return os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
 
     def _send_status(self) -> None:
         """Send whether there is a repository, and the files changed in it, while the panel is shown."""

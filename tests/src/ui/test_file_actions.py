@@ -194,13 +194,20 @@ class TestDeleting:
         UITabs(mindspace).open_path(path, "editor", False)
         sent = _act(mindspace, "delete", "a.txt")
 
-        assert sent == [{"type": "file_confirm", "action": "delete", "path": "a.txt", "name": "a.txt"}]
+        assert sent == [{"type": "file_confirm", "action": "delete", "path": "a.txt", "name": "a.txt", "kind": "file"}]
         assert os.path.exists(path)
         _act(mindspace, "delete", "a.txt", confirmed=True)
         assert not os.path.exists(path)
         assert mindspace.contexts().list_all() == []
         _undo_last(mindspace)
         assert _read(path) == "hello"
+
+    def test_an_empty_folder_is_confirmed_as_a_folder(self, mindspace):
+        """Deleting an empty folder asks about a folder, not a file."""
+        os.makedirs(_path(mindspace, "empty"))
+        assert _act(mindspace, "delete", "empty") == [
+            {"type": "file_confirm", "action": "delete", "path": "empty", "name": "empty", "kind": "folder"}
+        ]
 
     def test_a_folder_that_is_not_empty_is_not_deleted(self, mindspace):
         """Only an empty folder can be deleted."""

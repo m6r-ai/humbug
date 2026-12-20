@@ -83,13 +83,23 @@ class TestOpening:
 
     @pytest.mark.parametrize("path, kind", [
         ("missing.py", None), ("docs", "editor"), ("a.py", "terminal"), ("../outside.py", None), (".humbug", None),
+        ("a.py", "conversation"), ("docs", "conversation"),
     ])
     def test_paths_that_cannot_be_opened_are_refused(self, mindspace, path, kind):
-        """A missing path, a folder in an editor, an unknown kind, or a path outside the mindspace is refused."""
+        """A missing path, a folder in an editor, an unknown kind, a file that is not a conversation as one, or a path outside the mindspace is refused."""
         with pytest.raises((MindspaceError, ValueError)):
             _with_tabs(mindspace, lambda tabs: tabs.open_path(path, kind, False))
 
         assert len(mindspace.contexts()) == 0
+
+    def test_a_conversation_file_in_the_mindspace_opens_as_a_conversation(self, mindspace):
+        """A .conv file among the mindspace's files can be opened as the conversation it holds."""
+        with open(os.path.join(mindspace.mindspace_path(), "saved.conv"), "w", encoding="utf-8") as f:
+            f.write("{}")
+
+        context_id = _with_tabs(mindspace, lambda tabs: tabs.open_path("saved.conv", "conversation", False))
+
+        assert mindspace.contexts().get(context_id).context_type == "conversation"
 
     def test_new_conversations_and_terminals_open_in_the_focused_column(self, mindspace):
         """A new tab opens in the column of the focused tab."""
@@ -194,6 +204,78 @@ class TestPlacement:
         assert _columns(mindspace) == [["0"], ["2"]]
 
 
+class TestArranging:
+    """Rearranging tabs and columns from the View menu."""
+
+    @pytest.mark.parametrize("action, expected", [
+        ("move_left", [["a", "c", "b"]]),
+        ("move_right", [["a", "b", "c"]]),
+        ("move_start", [["c", "a", "b"]]),
+        ("move_end", [["a", "b", "c"]]),
+        ("split_left", [["c"], ["a", "b"]]),
+        ("split_right", [["a", "b"], ["c"]]),
+    ])
+    def test_a_tab_is_moved_within_or_out_of_its_column(self, mindspace, action, expected):
+        """A tab moves within its column, or to a new column beside it, keeping the focus."""
+        def act(tabs):
+            ids = {title: mindspace.contexts().open("editor", title=title, column=0) for title in ("a", "b", "c")}
+            tabs.arrange(ids["c"], action)
+            return ids["c"]
+
+        moved = _with_tabs(mindspace, act)
+
+        assert _columns(mindspace) == expected
+        assert mindspace.contexts().current_context_id() == moved
+
+    @pytest.mark.parametrize("action, expected", [
+        ("merge_left", [["a", "b"]]),
+        ("swap_left", [["b"], ["a"]]),
+    ])
+    def test_a_column_is_merged_into_or_swapped_with_its_neighbour(self, mindspace, action, expected):
+        """A column's tabs join the neighbouring column, or the two columns change places."""
+        def act(tabs):
+            mindspace.contexts().open("editor", title="a", column=0)
+            tabs.arrange(mindspace.contexts().open("editor", title="b", column=1), action)
+
+        _with_tabs(mindspace, act)
+
+        assert _columns(mindspace) == expected
+
+    def test_a_column_merged_right_joins_the_column_to_its_right(self, mindspace):
+        """Merging a column right leaves one column holding the tabs of both."""
+        def act(tabs):
+            mindspace.contexts().open("editor", title="b", column=1)
+            tabs.arrange(mindspace.contexts().open("editor", title="a", column=0), "merge_right")
+
+        _with_tabs(mindspace, act)
+
+        assert sorted(_columns(mindspace)[0]) == ["a", "b"]
+        assert len(_columns(mindspace)) == 1
+
+    @pytest.mark.parametrize("action, reason", [
+        ("split_right", "one tab cannot be split"),
+        ("merge_right", "no column to the right"),
+        ("swap_left", "no column to the left"),
+        ("fold", "Unknown arrangement"),
+    ])
+    def test_an_arrangement_that_cannot_be_done_is_refused(self, mindspace, action, reason):
+        """A column of one tab is not split, and there must be a neighbour to merge or swap with."""
+        with pytest.raises(ValueError, match=reason):
+            _with_tabs(mindspace, lambda tabs: tabs.arrange(mindspace.contexts().open("editor", title="a", column=0), action))
+
+    def test_an_arranged_tab_is_kept(self, mindspace):
+        """An ephemeral tab that is rearranged stays open when another opens in its column."""
+        def act(tabs):
+            mindspace.contexts().open("editor", title="a", column=0)
+            kept = tabs.open_path("b.py", None, True)
+            tabs.arrange(kept, "move_start")
+            return kept
+
+        kept = _with_tabs(mindspace, act)
+
+        assert mindspace.contexts().get(kept).is_ephemeral is False
+
+
 class TestOpeningFromPanels:
     """Opening conversations, diffs and recorded versions."""
 
@@ -208,6 +290,28 @@ class TestOpeningFromPanels:
         info = mindspace.contexts().get(context_id)
 
         assert (info.context_type, info.title, info.path) == ("conversation", "c.conv", os.path.realpath(path))
+
+    @pytest.mark.parametrize("kind", ["editor", "preview"])
+    def test_a_conversation_file_opens_in_an_editor_or_a_preview(self, mindspace, kind):
+        """A conversation's file can be opened in an editor or a preview, as the Qt desktop's panel allows."""
+        os.makedirs(mindspace.conversations_dir(), exist_ok=True)
+        path = os.path.join(mindspace.conversations_dir(), "c.conv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{}")
+
+        context_id = _with_tabs(mindspace, lambda tabs: tabs.open_conversation("c.conv", False, kind))
+        info = mindspace.contexts().get(context_id)
+
+        assert (info.context_type, info.path) == (kind, os.path.realpath(path))
+
+    def test_a_conversation_file_opens_in_no_other_kind_of_tab(self, mindspace):
+        """A conversation's file is not opened in a terminal or anything else but a conversation, editor or preview."""
+        os.makedirs(mindspace.conversations_dir(), exist_ok=True)
+        with open(os.path.join(mindspace.conversations_dir(), "c.conv"), "w", encoding="utf-8") as f:
+            f.write("{}")
+
+        with pytest.raises(ValueError):
+            _with_tabs(mindspace, lambda tabs: tabs.open_conversation("c.conv", False, "terminal"))
 
     @pytest.mark.parametrize("path", ["../../a.py", "missing.conv", "notes.txt"])
     def test_only_conversations_in_the_conversations_folder_open(self, mindspace, path):

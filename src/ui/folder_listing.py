@@ -2,6 +2,7 @@ import os
 from typing import Any
 
 from mindspace.mindspace import Mindspace
+from mindspace.mindspace_error import MindspaceError
 from user.user_file_sort_order import UserFileSortOrder
 
 
@@ -47,3 +48,31 @@ def list_folder(mindspace: Mindspace, path: str, sort_order: UserFileSortOrder) 
         "path": relative.replace(os.sep, "/"),
         "entries": [{"name": name, "is_dir": is_dir} for name, is_dir in entries],
     }
+
+
+def mindspace_file(mindspace: Mindspace, path: str) -> str:
+    """
+    Return a tab's path as the Files panel names it, so the panel can mark it.
+
+    The path is resolved as a folder's is listed, so a file reached through a
+    link is named as the tree shows it.
+
+    Args:
+        mindspace: The open mindspace.
+        path: The tab's path: absolute, or relative to the mindspace.
+
+    Returns:
+        The path relative to the mindspace, with "/" between its parts, or "" if
+        there is none, it is the mindspace itself, or it is outside the
+        mindspace or inside .humbug.
+    """
+    if not path or not mindspace.has_mindspace():
+        return ""
+
+    try:
+        _absolute, relative = mindspace.resolve_tool_path(os.path.join(mindspace.mindspace_path(), path))
+
+    except MindspaceError:
+        return ""
+
+    return "" if relative == os.curdir else relative.replace(os.sep, "/")

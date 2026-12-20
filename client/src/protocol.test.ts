@@ -9,9 +9,12 @@ function context(id: string, column: number, position: number): ContextSummary {
     context_id: id,
     context_type: "editor",
     path: `/m/${id}.py`,
+    file: `${id}.py`,
+    conversation: "",
     title: `${id}.py`,
     is_modified: false,
     is_ephemeral: false,
+    activity: "",
     read_only: false,
     column,
     position,
@@ -19,7 +22,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", mindspace: "/ms", theme: "system", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("parseServerMessage", () => {
@@ -58,24 +61,25 @@ describe("parseServerMessage", () => {
 });
 
 describe("parseServerMessage for diffs", () => {
-  test("a diff message is decoded with its rows", () => {
-    const message = {
-      type: "diff",
-      context_id: "d1",
-      rows: [
-        ["context", "a", "a", 1, 1],
-        ["removed", "b", "", 2, null],
-        ["added", "", "c", null, 2],
-        ["changed", "d", "e", 3, 3],
-      ],
-      message: null,
-      initial_line: 2,
-    };
-    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  const diff = {
+    type: "diff",
+    context_id: "d1",
+    language: "Python",
+    old_text: "a\nb",
+    new_text: "a\nc",
+    old_colours: [[[1, 3]], [[1, 3]]],
+    new_colours: [[[1, 3]], [[1, 0]]],
+    message: null,
+    initial_line: 2,
+    side_by_side: false,
+  };
+
+  test("a diff message is decoded with both versions and their colours", () => {
+    assert.deepEqual(parseServerMessage(JSON.stringify(diff)), diff);
   });
 
-  test("a diff with a message and no rows is decoded", () => {
-    const message = { type: "diff", context_id: "d1", rows: [], message: "No differences", initial_line: null };
+  test("a diff with a message and no versions is decoded", () => {
+    const message = { ...diff, old_text: "", new_text: "", old_colours: [], new_colours: [], message: "No differences", initial_line: null };
     assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
   });
 
@@ -88,12 +92,14 @@ describe("parseServerMessage for diffs", () => {
   });
 
   for (const [name, message] of [
-    ["a diff without a context", { type: "diff", rows: [], message: null, initial_line: null }],
-    ["a row of an unknown type", { type: "diff", context_id: "d", rows: [["moved", "", "", 1, 1]], message: null, initial_line: null }],
-    ["a row with too few parts", { type: "diff", context_id: "d", rows: [["context", "", "", 1]], message: null, initial_line: null }],
-    ["a row with a zero line", { type: "diff", context_id: "d", rows: [["context", "", "", 0, 1]], message: null, initial_line: null }],
-    ["a row with text that is not a string", { type: "diff", context_id: "d", rows: [["context", 1, "", 1, 1]], message: null, initial_line: null }],
-    ["a fractional initial line", { type: "diff", context_id: "d", rows: [], message: null, initial_line: 1.5 }],
+    ["a diff without a context", { ...diff, context_id: undefined }],
+    ["a diff without its new version", { ...diff, new_text: undefined }],
+    ["a version that is not text", { ...diff, old_text: 3 }],
+    ["colours that are not runs", { ...diff, new_colours: [[["a", 1]]] }],
+    ["a colour out of range", { ...diff, old_colours: [[[1, 9999]]] }],
+    ["a diff without its language", { ...diff, language: null }],
+    ["a fractional initial line", { ...diff, initial_line: 1.5 }],
+    ["a diff without its layout", { ...diff, side_by_side: undefined }],
     ["a scroll to line zero", { type: "diff_scroll", context_id: "d", line: 0 }],
     ["a scroll without a context", { type: "diff_scroll", line: 3 }],
   ] as const) {
@@ -388,8 +394,16 @@ describe("parseServerMessage for choosing a mindspace", () => {
   });
 
   for (const [name, message] of [
-    ["a layout with an unknown theme", { type: "layout", mindspace: "", theme: "sepia", contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
-    ["a layout without a mindspace", { type: "layout", theme: "dark", contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout with an unknown theme", { type: "layout", mindspace: "", theme: "sepia", version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without Humbug's version", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    [
+      "a tab without its file",
+      { type: "layout", mindspace: "/m", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, version: 60, contexts: [{ ...context("a", 0, 0), file: undefined }], focused_id: null, num_columns: 1, current_by_column: {} },
+    ],
+    ["a layout without a mindspace", { type: "layout", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without its palette", { ...layout([]), palette: undefined }],
+    ["a layout whose custom colours are not #rrggbb", { ...layout([]), palette: { theme: "CUSTOM", custom: { TEXT_PRIMARY: { DARK: "red" } } } }],
+    ["a layout with a font size that is not a number", { ...layout([]), font_size: "large" }],
     ["a browsed folder without a parent", { type: "folders_browsed", path: "/", is_mindspace: false, entries: [] }],
   ] as const) {
     test(`${name} is not understood`, () => {
@@ -411,14 +425,14 @@ describe("parseServerMessage for the sidebar panels", () => {
           },
         ],
       },
-      { type: "conversation_confirm", path: "a.conv", also: ["b"], kept: [] },
+      { type: "conversation_confirm", kind: "conversation", path: "a.conv", also: ["b"], kept: [] },
       { type: "vcs", available: true, files: [{ status: "R", path: "b.py", original_path: "a.py" }] },
       {
         type: "journal",
         entries: [
           {
             sequence: 3, path: "a.py", operation: "write", actor: "ai", timestamp: "2026-01-02T03:04:05+00:00",
-            conversation: "", revertable: true, is_directory: false,
+            conversation: "", revertable: true, replaced: true, is_directory: false,
           },
         ],
         older: 0,
@@ -450,6 +464,8 @@ describe("parseServerMessage for the sidebar panels", () => {
 describe("parseServerMessage for the user's settings", () => {
   const settings = {
     theme: "SYSTEM", themes: ["SYSTEM", "DARK"], file_sort_order: "directories_first",
+    custom_colors: { TEXT_PRIMARY: { DARK: "#ffffff" } }, saved_color_themes: { Mine: {} }, active_custom_theme_name: null,
+    language: "EN", languages: ["EN", "FR", "AR"], font_size: null, font_sizes: [8, 24], font_ligatures: true, check_for_updates: true,
     allow_external_file_access: true, allow_external_http_access: false,
     external_file_allowlist: [], external_file_denylist: ["~/.ssh/**"],
     external_http_allowlist: [], external_http_denylist: [],
@@ -461,10 +477,98 @@ describe("parseServerMessage for the user's settings", () => {
     assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
   });
 
+  test("settings with a saved colour theme whose colours are not #rrggbb are not understood", () => {
+    const saved_color_themes = { Mine: { TEXT_PRIMARY: { DARK: "white" } } };
+    assert.equal(parseServerMessage(JSON.stringify({ type: "user_settings", settings: { ...settings, saved_color_themes } })), null);
+  });
+
   test("settings with a backend's key in place of whether it has one are not understood", () => {
     const backends = [{ id: "anthropic", enabled: true, api_key: "secret", url: "", default_url: "" }];
     assert.equal(parseServerMessage(JSON.stringify({ type: "user_settings", settings: { ...settings, backends } })), null);
   });
+});
+
+describe("parseServerMessage for the mindspace's settings", () => {
+  const settings = {
+    ai: {
+      settings: { model: "m", provider: "p", temperature: 0.7, reasoning: "NO_REASONING", reasoning_effort: null },
+      models: [{ model: "m", provider: "p", name: "M", reasoning: ["NO_REASONING"], efforts: [], temperature: [null], context_window: 1, max_output_tokens: 1 }],
+    },
+    tools: [{ name: "git", label: "Git", enabled: true }],
+    soft_tabs: true,
+    auto_backup: false,
+    auto_backup_interval: 300,
+    prompt_markers_visible: false,
+    tab_size: 4,
+    diff_side_by_side: false,
+    terminal_fixed_width_enabled: true,
+    terminal_fixed_width: 80,
+    terminal_scrollback_enabled: true,
+    terminal_scrollback_lines: 10000,
+    terminal_close_on_exit: true,
+    journal_checkpoint_interval: 5,
+    journal_pruned_paths: ["node_modules"],
+    limits: { tab_size: [1, 8], auto_backup_interval: [60, 3600], terminal_fixed_width: [40, 200], terminal_scrollback_lines: [500, 10000], journal_checkpoint_interval: [1, 600] },
+  };
+
+  test("the settings and their limits are decoded", () => {
+    const message = { type: "mindspace_settings", settings };
+    assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  for (const [name, broken] of [
+    ["a tool without its label", { ...settings, tools: [{ name: "git", enabled: true }] }],
+    ["a setting that is not on or off", { ...settings, soft_tabs: "yes" }],
+    ["a number without its limits", { ...settings, limits: { ...settings.limits, tab_size: undefined } }],
+    ["limits the wrong way round", { ...settings, limits: { ...settings.limits, tab_size: [8, 1] } }],
+    ["no AI model settings", { ...settings, ai: { models: [] } }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify({ type: "mindspace_settings", settings: broken })), null);
+    });
+  }
+});
+
+describe("parseServerMessage for the mindspace's log and token usage", () => {
+  const entry = { sequence: 4, level: "info", timestamp: "2026-12-21T10:00:00+00:00", content: "Opened", conversation: "a.conv" };
+  const model = { provider: "openai", model: "m", name: "M", input_tokens: 10, output_tokens: 5, cache_write_tokens: 0, cache_read_tokens: 0 };
+
+  test("a page of the log and the usage are decoded", () => {
+    const log = { type: "log", before: null, entries: [entry], has_older: true };
+    assert.deepEqual(parseServerMessage(JSON.stringify(log)), log);
+    const usage = { type: "usage", models: [model] };
+    assert.deepEqual(parseServerMessage(JSON.stringify(usage)), usage);
+  });
+
+  for (const [name, broken] of [
+    ["a log entry without its text", { type: "log", before: null, entries: [{ ...entry, content: undefined }], has_older: false }],
+    ["a log page before something that is not a sequence number", { type: "log", before: "x", entries: [], has_older: false }],
+    ["usage with a negative count", { type: "usage", models: [{ ...model, input_tokens: -1 }] }],
+    ["usage without a model's name", { type: "usage", models: [{ ...model, name: undefined }] }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(broken)), null);
+    });
+  }
+});
+
+describe("parseServerMessage for how an action on an AI backend went", () => {
+  const status = { type: "backend_status", backend: "openai", action: "update_models", state: "success", message: "Added 2 new model(s).", models: ["a", "b"] };
+
+  test("the backend, the action, how it went and the fetched models are decoded", () => {
+    assert.deepEqual(parseServerMessage(JSON.stringify(status)), status);
+  });
+
+  for (const [name, broken] of [
+    ["an unknown action", { ...status, action: "format_disk" }],
+    ["an unknown state", { ...status, state: "maybe" }],
+    ["models that are not names", { ...status, models: [1] }],
+    ["no backend", { ...status, backend: undefined }],
+  ] as const) {
+    test(`${name} is not understood`, () => {
+      assert.equal(parseServerMessage(JSON.stringify(broken)), null);
+    });
+  }
 });
 
 describe("parseServerMessage for a search match in an editor", () => {
@@ -503,10 +607,19 @@ describe("parseServerMessage for quitting", () => {
 
 describe("parseServerMessage for the Files panel's confirmations", () => {
   test("deleting and changing an extension are decoded", () => {
-    const deleting = { type: "file_confirm", action: "delete", path: "docs/a.txt", name: "a.txt" };
-    const renaming = { ...deleting, action: "rename", name: "a.md", old_extension: ".txt", new_extension: ".md" };
+    const deleting = { type: "file_confirm", action: "delete", kind: "file", path: "docs/a.txt", name: "a.txt" };
+    const { kind: _kind, ...renamingBase } = deleting;
+    const renaming = { ...renamingBase, action: "rename", name: "a.md", old_extension: ".txt", new_extension: ".md" };
     assert.deepEqual(parseServerMessage(JSON.stringify(deleting)), deleting);
     assert.deepEqual(parseServerMessage(JSON.stringify(renaming)), renaming);
+  });
+
+  test("a deletion that does not say what it deletes is not understood", () => {
+    const deleting = { type: "file_confirm", action: "delete", path: "docs", name: "docs" };
+    assert.equal(parseServerMessage(JSON.stringify(deleting)), null);
+    assert.equal(parseServerMessage(JSON.stringify({ ...deleting, kind: "link" })), null);
+    const conversation = { type: "conversation_confirm", path: "a.conv", also: [], kept: [] };
+    assert.equal(parseServerMessage(JSON.stringify(conversation)), null);
   });
 
   test("a rename without its extensions is not understood", () => {

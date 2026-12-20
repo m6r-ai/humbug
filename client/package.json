@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "shell:build": "tsc -p tsconfig.electron.json",
     "test": "node --test \"src/**/*.test.ts\" \"electron/**/*.test.ts\"",
-    "app:build": "npm run build && npm run shell:build && electron-packager . Humbug --out=out --overwrite --icon=icons/icon --app-bundle-id=ai.m6r.humbug.ui --executable-name=humbug --ignore=\"^/(node_modules|src/(?!menu\\.json$)|electron|out|icons/(?!128x128\\.png$)|index\\.html$|tsconfig|package-lock\\.json$|\\.gitignore$)\"",
+    "app:build": "npm run build && npm run shell:build && electron-packager . Humbug --out=out --overwrite --icon=icons/icon --app-bundle-id=ai.m6r.humbug.ui --executable-name=humbug --ignore=\"^/(node_modules|e2e|src/(?!menu\\.json$)|electron|out|icons/(?!128x128@2x\\.png$)|index\\.html$|tsconfig|vite\\.config\\.ts$|package-lock\\.json$|\\.gitignore$)\"",
     "e2e": "npm run build && npm run shell:build && tsc -p tsconfig.e2e.json && node --test --test-concurrency=1 \"e2e/**/*.e2e.ts\"",
     "screenshots": "npm run build && npm run shell:build && node e2e/screenshot.ts"
   },

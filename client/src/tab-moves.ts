@@ -24,3 +24,35 @@ export function tabMoves(column: number, columnCount: number, tabsInColumn: numb
     newColumn: columnCount < MAX_COLUMNS && !lastAlone ? columnCount : null,
   };
 }
+
+/**
+ * Return the View menu's arrangements that can be done to a tab, by the name Humbug knows each by.
+ *
+ * A column with one tab cannot be split, nor split past the most columns;
+ * a column merges or swaps only with a neighbour; and a tab moves within its
+ * column only if it is not already where it would go.
+ */
+export function arrangements(column: number, columnCount: number, position: number, tabsInColumn: number): Set<string> {
+  const can = new Set<string>();
+  if (tabsInColumn > 1 && columnCount < MAX_COLUMNS) {
+    can.add("split_left").add("split_right");
+  }
+
+  if (column > 0) {
+    can.add("merge_left").add("swap_left");
+  }
+
+  if (column < columnCount - 1) {
+    can.add("merge_right").add("swap_right");
+  }
+
+  if (position > 0) {
+    can.add("move_left").add("move_start");
+  }
+
+  if (position < tabsInColumn - 1) {
+    can.add("move_right").add("move_end");
+  }
+
+  return can;
+}

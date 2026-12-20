@@ -1,3 +1,5 @@
+import { icon } from "./ui/icons.ts";
+import type { IconName } from "./ui/icons.ts";
 import type { QuickSwitcherEntry, QuickSwitcherResultsMessage } from "./protocol.ts";
 
 /**
@@ -23,13 +25,13 @@ const PLACEHOLDERS: Record<SwitcherPurpose, string> = {
   diff: "Choose a file to see its uncommitted changes...",
 };
 
-const KIND_MARKS: Record<string, string> = {
-  tab: "▣",
-  conversation: "💬",
-  file: "📄",
-  "file-line": "📄",
-  command: "›",
-  goto: "↧",
+const KIND_ICONS: Record<string, IconName> = {
+  tab: "tabs",
+  conversation: "conversations",
+  file: "editor",
+  "file-line": "editor",
+  command: "chevronRight",
+  goto: "gotoLine",
 };
 
 /**
@@ -158,7 +160,11 @@ export class QuickSwitcher {
       row.setAttribute("aria-selected", String(index === this.selected));
       const mark = document.createElement("span");
       mark.className = "quick-switcher-mark";
-      mark.textContent = KIND_MARKS[entry.kind] ?? "";
+      const kind = KIND_ICONS[entry.kind];
+      if (kind !== undefined) {
+        mark.append(icon(kind, 14));
+      }
+
       const title = document.createElement("span");
       title.className = "quick-switcher-title";
       title.textContent = entry.title;

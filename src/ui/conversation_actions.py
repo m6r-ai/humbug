@@ -64,8 +64,8 @@ class ConversationActions:
     Pins, renames, duplicates, deletes and makes folders of conversations, as the Qt desktop's Conversations panel does.
 
     Paths are given relative to the conversations folder, and nothing outside it
-    is ever touched.  Deleting moves to the trash, from which the Qt desktop's
-    Trash panel restores; it takes with it the conversations delegated from the
+    is ever touched.  Deleting moves to the trash, from which the Trash panel
+    restores; it takes with it the conversations delegated from the
     deleted one, unless they were also delegated from one that stays, and the
     window is asked to confirm first, with the names of both.
     """
@@ -211,7 +211,7 @@ class ConversationActions:
                 raise ValueError("Only an empty folder can be deleted")
 
             if not confirmed:
-                self._send({"type": "conversation_confirm", "path": path, "also": [], "kept": []})
+                self._send({"type": "conversation_confirm", "kind": "folder", "path": path, "also": [], "kept": []})
                 return
 
             self._trash(absolute, "User deleted empty folder")
@@ -222,6 +222,7 @@ class ConversationActions:
         if not confirmed:
             self._send({
                 "type": "conversation_confirm",
+                "kind": "conversation",
                 "path": path,
                 "also": sorted(self._name(other) for other in included if other != os.path.normpath(absolute)),
                 "kept": sorted(self._name(other) for other in excluded),

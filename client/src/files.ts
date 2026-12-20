@@ -23,11 +23,19 @@ export function childPath(folder: string, name: string): string {
  *
  * Humbug sends each open folder's entries, and again whenever they change.
  * The tree asks only for the folders the user has opened, and for the
- * mindspace itself, which is always open.
+ * mindspace itself, which is always asked for.  The mindspace is the tree's
+ * first row, named as its folder is; closing it hides the rest, and keeps
+ * which folders were open for when it opens again.
  */
 export class FolderTree {
   private readonly contents = new Map<string, FolderEntry[]>();
   private readonly expanded = new Set<string>([""]);
+  private rootOpen = true;
+  private readonly rootName: string;
+
+  constructor(rootName = "") {
+    this.rootName = rootName;
+  }
 
   /**
    * Take a folder's entries.  A folder that has gone is closed, with every folder inside it.
@@ -45,11 +53,31 @@ export class FolderTree {
    * Open a closed folder, or close an open one with every folder inside it.
    */
   toggle(path: string): void {
-    if (this.expanded.has(path)) {
+    if (path === "") {
+      this.rootOpen = !this.rootOpen;
+    } else if (this.expanded.has(path)) {
       this.collapse(path);
     } else {
       this.expanded.add(path);
     }
+  }
+
+  /**
+   * Open the folders a file is in, so its row is shown; return whether any was closed.
+   */
+  reveal(path: string): boolean {
+    const parts = path.split("/").slice(0, -1);
+    let changed = !this.rootOpen;
+    this.rootOpen = true;
+    for (let index = 1; index <= parts.length; index += 1) {
+      const folder = parts.slice(0, index).join("/");
+      if (!this.expanded.has(folder)) {
+        this.expanded.add(folder);
+        changed = true;
+      }
+    }
+
+    return changed;
   }
 
   /**
@@ -74,7 +102,11 @@ export class FolderTree {
         }
       }
     };
-    add("", 0);
+    rows.push({ path: "", name: this.rootName, depth: 0, isDir: true, expanded: this.rootOpen });
+    if (this.rootOpen) {
+      add("", 1);
+    }
+
     return rows;
   }
 

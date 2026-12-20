@@ -45,8 +45,11 @@
   --hb-control-md: 28px;
   --hb-control-lg: 34px;
   --hb-rail-width: 48px;
-  --hb-tab-height: 34px;
+  --hb-tab-height: 36px;
   --hb-status-height: 24px;
+  --hb-titlebar-height: 38px;
+  /* Room on a Mac for the window's close, minimise and zoom buttons, which sit in the title bar. */
+  --hb-titlebar-inset: 76px;
   --hb-sash-size: 4px;
   --hb-row-height: 24px;
 
@@ -64,6 +67,15 @@
   --hb-z-tooltip: 500;
 
   --hb-brand-gradient: linear-gradient(135deg, #29c5ff, #c050ff);
+
+  /* Tints of the brand and of danger, for a quiet background or border that carries their meaning. */
+  --hb-brand-soft: color-mix(in srgb, var(--hb-brand) 12%, transparent);
+  --hb-brand-border: color-mix(in srgb, var(--hb-brand) 40%, transparent);
+  --hb-danger-soft: color-mix(in srgb, var(--hb-danger) 12%, transparent);
+  --hb-danger-border: color-mix(in srgb, var(--hb-danger) 45%, transparent);
+
+  /* Readable widths for text and for a conversation. */
+  --hb-measure: 860px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -77,6 +89,9 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --hb-brand: #9b87f5;
+  --hb-file-folder: #4b89dc;
+  --hb-file-folder-root: #f0c0c8;
+  --hb-file-accent: #404040;
   --hb-bg-canvas: #080808;
   --hb-bg-sunken: #060606;
   --hb-bg-surface: #121212;
@@ -89,6 +104,9 @@
   --hb-bg-selected: #404058;
   --hb-bg-input: #1a1a2e;
   --hb-bg-user-message: #282828;
+  --hb-bg-sidebar: #121212;
+  --hb-bg-tabbar: #121212;
+  --hb-bg-code: #141414;
   --hb-border: #303030;
   --hb-border-strong: #606060;
   --hb-border-input: #6060c0;
@@ -122,6 +140,9 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --hb-brand: #6248e8;
+  --hb-file-folder: #3b82f6;
+  --hb-file-folder-root: #2563eb;
+  --hb-file-accent: #e2e8f1;
   --hb-bg-canvas: #fbfcfe;
   --hb-bg-sunken: #f4f6fa;
   --hb-bg-surface: #ffffff;
@@ -134,6 +155,9 @@
   --hb-bg-selected: #d4e2fb;
   --hb-bg-input: #ffffff;
   --hb-bg-user-message: #eef3fb;
+  --hb-bg-sidebar: #f4f6fa;
+  --hb-bg-tabbar: #eef1f6;
+  --hb-bg-code: #f4f6fa;
   --hb-border: #dde3ec;
   --hb-border-strong: #c0cad8;
   --hb-border-input: #c0cad8;
@@ -162,6 +186,19 @@
   --hb-shadow-2: 0 6px 16px rgba(16, 24, 40, 0.12);
   --hb-shadow-3: 0 16px 40px rgba(16, 24, 40, 0.18);
   --hb-scrim: rgba(16, 24, 40, 0.3);
+}
+
+/*
+ * Colours that follow others unless a theme gives them their own, as the Qt
+ * desktop's custom and fixed themes can.
+ */
+:root {
+  --hb-bg-tab-active: var(--hb-bg-canvas);
+  --hb-vcs-modified: var(--hb-warning);
+  --hb-vcs-added: var(--hb-success);
+  --hb-vcs-deleted: var(--hb-danger-text);
+  --hb-vcs-renamed: var(--hb-brand);
+  --hb-switch-on: var(--hb-accent);
 }
 
 /*

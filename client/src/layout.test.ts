@@ -9,9 +9,12 @@ function context(id: string, column: number, position: number): ContextSummary {
     context_id: id,
     context_type: "editor",
     path: `/m/${id}.py`,
+    file: `${id}.py`,
+    conversation: "",
     title: `${id}.py`,
     is_modified: false,
     is_ephemeral: false,
+    activity: "",
     read_only: false,
     column,
     position,
@@ -19,7 +22,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", mindspace: "/ms", theme: "system", contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("arrangeColumns", () => {

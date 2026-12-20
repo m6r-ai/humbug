@@ -12,6 +12,8 @@ export interface Shortcut {
   shift?: boolean;
   alt?: boolean;
   control?: boolean;
+  /** Held without Command or Control, as Qt's Alt+Down is. */
+  bare?: boolean;
 }
 
 /**
@@ -37,6 +39,11 @@ export function shortcutOf(command: Command, mac: boolean): Shortcut | undefined
  */
 const KEY_NAMES: Record<string, string> = {
   Comma: ",",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Backslash: "\\",
+  PageUp: "PgUp",
+  PageDown: "PgDn",
   Enter: "Enter",
   ArrowLeft: "←",
   ArrowRight: "→",
@@ -55,11 +62,11 @@ export function shortcutLabel(command: Command, mac: boolean): string {
 
   const key = KEY_NAMES[shortcut.code] ?? shortcut.code.replace(/^(Key|Digit)/, "");
   if (mac) {
-    const modifier = shortcut.control === true ? "⌃" : "⌘";
+    const modifier = shortcut.bare === true ? "" : shortcut.control === true ? "⌃" : "⌘";
     return `${shortcut.alt === true ? "⌥" : ""}${shortcut.shift === true ? "⇧" : ""}${modifier}${key}`;
   }
 
-  return ["Ctrl", shortcut.alt === true ? "Alt" : "", shortcut.shift === true ? "Shift" : "", key]
+  return [shortcut.bare === true ? "" : "Ctrl", shortcut.alt === true ? "Alt" : "", shortcut.shift === true ? "Shift" : "", key]
     .filter((part) => part !== "")
     .join("+");
 }
@@ -115,7 +122,12 @@ export function commandFor(press: KeyPress, mac: boolean): Command | undefined {
     }
 
     const control = mac && shortcut.control === true;
-    const mod = mac && !control ? press.metaKey && !press.ctrlKey : press.ctrlKey && !press.metaKey;
+    const mod =
+      shortcut.bare === true
+        ? !press.metaKey && !press.ctrlKey
+        : mac && !control
+          ? press.metaKey && !press.ctrlKey
+          : press.ctrlKey && !press.metaKey;
     return (
       mod &&
       shortcut.code === press.code &&

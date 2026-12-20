@@ -1,3 +1,6 @@
+import { icon } from "./ui/icons.ts";
+import { fileIcon } from "./ui/file-icon.ts";
+import { fileIconFor } from "./file-icons.ts";
 import { FolderTree } from "./files.ts";
 import type { FileRow } from "./files.ts";
 import { askText } from "./confirm.ts";
@@ -11,8 +14,10 @@ import type { FolderMessage } from "./protocol.ts";
 export interface FilesPanelActions {
   /** Ask for the folders the panel shows, each time the set changes. */
   listFolders(paths: string[]): void;
-  /** Open a path: in the tab the Files panel uses for it, or in an editor or a preview. */
-  open(path: string, contextType: "editor" | "preview" | null, ephemeral: boolean): void;
+  /** Open a path: in the tab the Files panel uses for it, in an editor or a preview, or a .conv file as a conversation. */
+  open(path: string, contextType: "editor" | "preview" | "conversation" | null, ephemeral: boolean): void;
+  /** Open a diff of a file's uncommitted changes. */
+  openDiff(path: string): void;
   /** Make a file or folder in a folder, or rename, duplicate or delete a file or folder. */
   act(action: "new_file" | "new_folder" | "rename" | "duplicate" | "delete", path: string, name?: string): void;
 }
@@ -24,6 +29,13 @@ export interface FilesPanelActions {
  * a double click opens it to stay.  A click on a folder opens or closes it.
  * The menu makes files and folders, and renames, duplicates and deletes them;
  * Humbug records each change in the change journal, so it can be undone.
+ *
+ * The file of the focused tab is marked, and its folders opened so it can be
+ * seen.  The arrow keys move through the rows, open and close folders, and
+ * Enter opens a file to stay.
+ *
+ * The same tree is the Preview panel, as in the Qt desktop, when files open in
+ * previews rather than in the tab the Files panel chooses.
  */
 export class FilesPanel {
   readonly element: HTMLElement;
@@ -32,9 +44,17 @@ export class FilesPanel {
   private readonly actions: FilesPanelActions;
   /** The folders last asked for, joined; null until any have been, since the top folder alone joins to "". */
   private asked: string | null = null;
+  /** The row the keyboard is on, and the file of the focused tab. */
+  private selected: string | null = null;
+  private active: string | null = null;
+  private rows: FileRow[] = [];
 
-  constructor(actions: FilesPanelActions) {
+  /** The tab a file opens in, or null for the one the Files panel chooses for it. */
+  private readonly opens: "preview" | null;
+
+  constructor(actions: FilesPanelActions, opens: "preview" | null = null) {
     this.actions = actions;
+    this.opens = opens;
     this.element = document.createElement("aside");
     this.element.className = "panel";
     this.list = document.createElement("div");
@@ -45,17 +65,40 @@ export class FilesPanel {
         showMenu(event, this.folderItems(""));
       }
     });
+    this.list.addEventListener("keydown", (event) => this.onKey(event));
     this.element.append(this.list);
   }
 
   /**
    * Show a mindspace's files from the top, asking Humbug for its folders.
    */
-  start(): void {
-    this.tree = new FolderTree();
+  start(name: string): void {
+    this.tree = new FolderTree(name);
     this.list.replaceChildren();
     this.asked = null;
+    this.selected = null;
+    this.active = null;
     this.askForFolders();
+  }
+
+  /**
+   * Mark the file of the focused tab, given relative to the mindspace, or none; its folders are opened so it shows.
+   */
+  setActive(path: string | null): void {
+    if (path === this.active) {
+      return;
+    }
+
+    this.active = path;
+    if (path !== null) {
+      this.selected = path;
+      if (this.tree.reveal(path)) {
+        this.askForFolders();
+      }
+    }
+
+    this.draw();
+    this.list.querySelector(".file-row.active")?.scrollIntoView({ block: "nearest" });
   }
 
   /**
@@ -76,42 +119,138 @@ export class FilesPanel {
   }
 
   private draw(): void {
-    this.list.replaceChildren(...this.tree.rows().map((row) => this.drawRow(row)));
+    const hadFocus = this.list.contains(document.activeElement);
+    this.rows = this.tree.rows();
+    if (this.selected !== null && !this.rows.some((row) => row.path === this.selected)) {
+      this.selected = null;
+    }
+
+    this.list.replaceChildren(...this.rows.map((row) => this.drawRow(row)));
+    if (hadFocus) {
+      this.focusSelected();
+    }
+  }
+
+  private focusSelected(): void {
+    const index = Math.max(0, this.rows.findIndex((row) => row.path === (this.selected ?? "")));
+    (this.list.children[index] as HTMLElement | undefined)?.focus({ preventScroll: false });
+  }
+
+  private select(path: string): void {
+    this.mark(path);
+    this.focusSelected();
+  }
+
+  /** Make a row the one the keyboard is on, without moving the focus to it. */
+  private mark(path: string): void {
+    this.selected = path;
+    for (const [index, row] of this.rows.entries()) {
+      const item = this.list.children[index] as HTMLElement | undefined;
+      item?.classList.toggle("selected", row.path === path);
+      item?.setAttribute("aria-selected", String(row.path === path));
+      item?.setAttribute("tabindex", row.path === path ? "0" : "-1");
+    }
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    // The keys act on the row with the focus, however it came to have it.
+    const index = [...this.list.children].indexOf(event.target as Element);
+    const row = this.rows[index];
+    if (row === undefined || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    const parent = row.path.includes("/") ? row.path.slice(0, row.path.lastIndexOf("/")) : "";
+    const moves: Record<string, () => void> = {
+      ArrowDown: () => this.select(this.rows[Math.min(index + 1, this.rows.length - 1)].path),
+      ArrowUp: () => this.select(this.rows[Math.max(index - 1, 0)].path),
+      Home: () => this.select(this.rows[0].path),
+      End: () => this.select(this.rows[this.rows.length - 1].path),
+      ArrowRight: () => {
+        if (row.isDir && !row.expanded) {
+          this.toggle(row.path);
+        } else if (row.isDir && this.rows[index + 1] !== undefined && this.rows[index + 1].depth > row.depth) {
+          this.select(this.rows[index + 1].path);
+        }
+      },
+      ArrowLeft: () => {
+        if (row.isDir && row.expanded) {
+          this.toggle(row.path);
+        } else if (row.path !== "") {
+          this.select(parent);
+        }
+      },
+      Enter: () => (row.isDir ? this.toggle(row.path) : this.actions.open(row.path, this.opens, false)),
+      " ": () => (row.isDir ? this.toggle(row.path) : this.actions.open(row.path, this.opens, true)),
+    };
+    const move = moves[event.key];
+    if (move !== undefined) {
+      event.preventDefault();
+      move();
+    }
+  }
+
+  private toggle(path: string): void {
+    this.selected = path;
+    this.tree.toggle(path);
+    this.askForFolders();
+    this.draw();
+    this.focusSelected();
   }
 
   private drawRow(row: FileRow): HTMLElement {
     const item = document.createElement("div");
-    item.className = row.isDir ? "file-row folder" : "file-row";
+    const root = row.path === "";
+    item.className = ["file-row", row.isDir ? "folder" : "", root ? "root" : "", row.path === this.selected ? "selected" : "", row.path === this.active ? "active" : ""]
+      .filter((name) => name !== "")
+      .join(" ");
     item.setAttribute("role", "treeitem");
-    item.title = row.path;
-    item.style.paddingLeft = `${8 + row.depth * 14}px`;
+    item.setAttribute("aria-level", String(row.depth + 1));
+    item.setAttribute("aria-selected", String(row.path === this.selected));
+    item.tabIndex = row.path === (this.selected ?? "") ? 0 : -1;
+    item.title = root ? row.name : row.path;
+    item.style.paddingLeft = `${8 + row.depth * 12}px`;
     if (row.isDir) {
       item.setAttribute("aria-expanded", String(row.expanded));
     }
 
     const marker = document.createElement("span");
     marker.className = "file-marker";
-    marker.textContent = row.isDir ? (row.expanded ? "▾" : "▸") : "";
+    if (row.isDir) {
+      marker.append(icon(row.expanded ? "chevronDown" : "chevronRight", 12));
+    }
+
+    const kind = root
+      ? fileIcon({ icon: "folder_root", accent: null }, 16, "var(--hb-file-folder-root)")
+      : fileIcon(row.isDir ? { icon: row.expanded ? "folder_open" : "folder", accent: null } : fileIconFor(row.name));
+    kind.classList.add("file-icon");
     const name = document.createElement("span");
     name.className = "file-name";
     name.textContent = row.name;
-    item.append(marker, name);
+    item.append(marker, kind, name);
 
     item.addEventListener("click", () => {
       if (row.isDir) {
-        this.tree.toggle(row.path);
-        this.askForFolders();
-        this.draw();
+        this.toggle(row.path);
       } else {
-        this.actions.open(row.path, null, true);
+        this.select(row.path);
+        this.actions.open(row.path, this.opens, true);
       }
     });
     item.addEventListener("dblclick", () => {
       if (!row.isDir) {
-        this.actions.open(row.path, null, false);
+        this.actions.open(row.path, this.opens, false);
       }
     });
-    item.addEventListener("contextmenu", (event) => showMenu(event, this.rowItems(row)));
+    item.addEventListener("focus", () => {
+      if (this.selected !== row.path) {
+        this.mark(row.path);
+      }
+    });
+    item.addEventListener("contextmenu", (event) => {
+      this.select(row.path);
+      showMenu(event, root ? this.rootItems() : this.rowItems(row));
+    });
     return item;
   }
 
@@ -119,6 +258,11 @@ export class FilesPanel {
     const open: MenuItem[] = row.isDir
       ? [{ label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) }]
       : [
+          {
+            label: "Open in Conversation",
+            action: row.name.endsWith(".conv") ? () => this.actions.open(row.path, "conversation", false) : null,
+          },
+          { label: "Open in Diff", action: () => this.actions.openDiff(row.path) },
           { label: "Open in Editor", action: () => this.actions.open(row.path, "editor", false) },
           { label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) },
           { label: "Duplicate", action: () => this.actions.act("duplicate", row.path) },
@@ -139,19 +283,33 @@ export class FilesPanel {
     ];
   }
 
-  private folderItems(path: string): MenuItem[] {
-    const make = (action: "new_file" | "new_folder", question: string, initial: string, button: string): MenuItem => ({
-      label: action === "new_file" ? "New File…" : "New Folder…",
-      action: () =>
-        askText(question, initial, button, (name) => {
-          if (name !== null) {
-            this.actions.act(action, path, name);
-          }
-        }),
+  private rootItems(): MenuItem[] {
+    return [{ label: "Open in Preview", action: () => this.actions.open("", "preview", false) }, ...this.folderItems("")];
+  }
+
+  /**
+   * Ask for a name and make a file or folder in the folder new items go in: the selected folder, or the one holding the selected file.
+   */
+  makeNew(action: "new_file" | "new_folder"): void {
+    const row = this.rows.find((each) => each.path === this.selected);
+    const folder = row === undefined ? "" : row.isDir ? row.path : row.path.slice(0, Math.max(0, row.path.lastIndexOf("/")));
+    this.askNew(action, folder);
+  }
+
+  private askNew(action: "new_file" | "new_folder", path: string): void {
+    const [question, initial, button] =
+      action === "new_file" ? ["Name the new file:", "New File.txt", "Make File"] : ["Name the new folder:", "New Folder", "Make Folder"];
+    askText(question, initial, button, (name) => {
+      if (name !== null) {
+        this.actions.act(action, path, name);
+      }
     });
+  }
+
+  private folderItems(path: string): MenuItem[] {
     return [
-      make("new_folder", "Name the new folder:", "New Folder", "Make Folder"),
-      make("new_file", "Name the new file:", "New File.txt", "Make File"),
+      { label: "New Folder…", action: () => this.askNew("new_folder", path) },
+      { label: "New File…", action: () => this.askNew("new_file", path) },
     ];
   }
 }

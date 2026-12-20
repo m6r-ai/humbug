@@ -23,6 +23,13 @@ describe("commandFor", () => {
     assert.equal(commandFor(press("KeyW", {}), false), undefined);
   });
 
+  test("a bare shortcut holds neither Command nor Control", () => {
+    assert.equal(commandFor(press("ArrowDown", { alt: true }), true)?.id, "nextMessage");
+    assert.equal(commandFor(press("ArrowUp", { alt: true }), false)?.id, "previousMessage");
+    assert.equal(commandFor(press("ArrowDown", { alt: true, meta: true }), true), undefined);
+    assert.equal(commandFor(press("ArrowDown", { alt: true, ctrl: true }), false), undefined);
+  });
+
   test("no two commands share an id, or a shortcut on either platform", () => {
     for (const mac of [true, false]) {
       const shortcuts = COMMANDS.flatMap((command) => {
@@ -80,7 +87,7 @@ describe("MENU_BAR", () => {
       }
     };
     MENU_BAR.forEach((menu) => collect(menu.items));
-    assert.deepEqual([...names].sort(), ["app", "edit", "fullscreen", "separator", "window"]);
+    assert.deepEqual([...names].sort(), ["app", "edit", "fullscreen", "separator", "window", "zoom"]);
   });
 
   test("it has the Qt desktop's menus, in order", () => {
@@ -97,6 +104,9 @@ describe("shortcutLabel", () => {
     assert.equal(shortcutLabel(command("gotoLine"), true), "⌃G");
     assert.equal(shortcutLabel(command("moveTabLeft"), false), "Ctrl+Alt+←");
     assert.equal(shortcutLabel(command("settings"), true), "⌘,");
+    assert.equal(shortcutLabel(command("nextMessage"), true), "⌥↓");
+    assert.equal(shortcutLabel(command("nextMessage"), false), "Alt+↓");
+    assert.equal(shortcutLabel(command("splitColumnLeft"), false), "Ctrl+Shift+[");
   });
 
   test("is empty for a command with no shortcut", () => {

@@ -73,3 +73,28 @@ function lastShown(heights: number[]): number {
 
   return heights.length;
 }
+
+/**
+ * Return the item to step to from a scroll position: the first shown item starting below the top, or the last starting above it.
+ *
+ * An item of no height is not shown, and is passed over.
+ */
+export function stepTo(heights: number[], top: number, direction: 1 | -1): number | null {
+  let offset = 0;
+  let found: number | null = null;
+  for (let index = 0; index < heights.length; index++) {
+    if (heights[index] > 0) {
+      if (direction === 1 && offset > top + 1) {
+        return index;
+      }
+
+      if (direction === -1 && offset < top - 1) {
+        found = index;
+      }
+    }
+
+    offset += heights[index];
+  }
+
+  return found;
+}

@@ -350,6 +350,7 @@ modules:
   ui:
     internal_dependencies:
       - ai
+      - ai_tool
       - ai_tool_setup
       - ai_transcript_conversation
       - context
@@ -360,6 +361,7 @@ modules:
       - editor_context
       - file_watcher
       - git
+      - http_client
       - markdown_
       - mindspace
       - preview_context
@@ -368,6 +370,7 @@ modules:
       - terminal
       - terminal_context
       - user
+      - version
     external_dependencies:
       - "standard_library"
 

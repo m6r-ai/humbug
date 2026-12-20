@@ -1,4 +1,7 @@
-import { IS_MAC, button } from "./dom.ts";
+import { IS_MAC, h } from "./dom.ts";
+import { makeButton } from "./ui/button.ts";
+import { icon } from "./ui/icons.ts";
+import type { IconName } from "./ui/icons.ts";
 import { renderNode } from "./preview.ts";
 import type { PreviewActions } from "./preview.ts";
 import type {
@@ -9,10 +12,12 @@ import type {
   ToolApproval,
 } from "./protocol.ts";
 import { SettingsForm } from "./settings-form.ts";
+import { openModal } from "./ui/modal.ts";
+import type { Modal } from "./ui/modal.ts";
 import { findMatches } from "./find.ts";
 import type { FindOptions, FindResult } from "./find.ts";
 import type { FindTarget } from "./find-bar.ts";
-import { offsetOf, visibleRange } from "./virtual-list.ts";
+import { offsetOf, stepTo, visibleRange } from "./virtual-list.ts";
 
 /**
  * What a conversation asks of Humbug when the user acts on it.
@@ -125,7 +130,6 @@ export class ConversationPane implements FindTarget {
   private found: MessageMatch[] = [];
   private current = -1;
   private readonly footer: HTMLElement;
-  private readonly settingsPanel: HTMLElement;
   private readonly modelLabel: HTMLElement;
   private readonly input: HTMLTextAreaElement;
   private readonly sendButton: HTMLButtonElement;
@@ -182,23 +186,31 @@ export class ConversationPane implements FindTarget {
     this.input = document.createElement("textarea");
     this.input.className = "conversation-input";
     this.input.rows = 3;
-    this.input.placeholder = `Write a prompt. Press ${IS_MAC ? "⌘Enter" : "Ctrl+Enter"} to send.`;
-    this.sendButton = button("Send", "primary", () => this.submit());
-    this.stopButton = button("Stop", "", () => this.actions.act("cancel"));
-    const inputRow = document.createElement("div");
-    inputRow.className = "conversation-input-row";
-    const buttons = document.createElement("div");
-    buttons.className = "conversation-buttons";
-    buttons.append(this.sendButton, this.stopButton);
-    inputRow.append(this.input, buttons);
+    this.input.placeholder = "Ask anything, or describe what you want done";
+    this.sendButton = makeButton({ label: "Send", kind: "primary", size: "sm", icon: "send", shortcut: IS_MAC ? "⌘Enter" : "Ctrl+Enter", onClick: () => this.submit() });
+    this.stopButton = makeButton({ label: "Stop", kind: "secondary", size: "sm", icon: "stop", onClick: () => this.actions.act("cancel") });
+    const buttons = h("div", { className: "conversation-buttons", children: [this.stopButton, this.sendButton] });
 
-    this.settingsPanel = document.createElement("div");
-    this.settingsPanel.className = "conversation-settings";
-    const modelRow = document.createElement("div");
-    modelRow.className = "conversation-model";
-    this.modelLabel = document.createElement("span");
-    modelRow.append(this.modelLabel, button("Settings", "", () => this.actions.act("get_settings")));
-    this.element.append(this.scroller, this.footer, this.settingsPanel, modelRow, inputRow);
+    this.modelLabel = h("span", { className: "conversation-model-name" });
+    const modelRow = h("div", {
+      className: "conversation-model",
+      children: [
+        h("span", { className: "conversation-model-chip", children: [icon("sparkle", 14), this.modelLabel] }),
+        makeButton({ label: "Settings", kind: "ghost", size: "sm", icon: "settings", onClick: () => this.actions.act("get_settings") }),
+      ],
+    });
+    const hint = h("span", { className: "conversation-hint", text: `${IS_MAC ? "⌘" : "Ctrl+"}Enter to send` });
+    const toolbar = h("div", { className: "conversation-toolbar", children: [modelRow, hint, buttons] });
+    const composer = h("div", { className: "conversation-composer", children: [this.input, toolbar] });
+    // The prompt grows with what is written, up to the limit its style sets, and then scrolls.
+    this.input.addEventListener("input", () => {
+      this.input.style.height = "auto";
+      this.input.style.height = `${this.input.scrollHeight}px`;
+    });
+    this.input.addEventListener("focus", () => composer.classList.add("focused"));
+    this.input.addEventListener("blur", () => composer.classList.remove("focused"));
+    const inputRow = h("div", { className: "conversation-input-row", children: [composer] });
+    this.element.append(this.scroller, this.footer, inputRow);
     this.reset(entries, state);
   }
 
@@ -224,14 +236,15 @@ export class ConversationPane implements FindTarget {
    * Show the conversation's settings for the user to change.
    */
   showSettings(message: ConversationSettingsMessage): void {
+    let modal: Modal | null = null;
+    const footer = document.createElement("div");
+    footer.className = "hb-modal-buttons";
     const form = new SettingsForm(message, {
       apply: (settings, all) => this.actions.act("set_settings", { settings, all }),
-      close: () => {
-        this.settingsPanel.replaceChildren();
-        this.input.focus();
-      },
+      close: () => modal?.close(),
+      footer,
     });
-    this.settingsPanel.replaceChildren(form.element);
+    modal = openModal({ title: "Conversation Settings", icon: "sparkle", body: form.element, footer: [footer], onClose: () => this.input.focus() });
   }
 
   /**
@@ -249,7 +262,11 @@ export class ConversationPane implements FindTarget {
     const following = this.following;
     this.stopButton.hidden = !state.busy;
     this.modelLabel.textContent = state.model;
-    this.sendButton.textContent = state.busy ? "Queue" : "Send";
+    const sendLabel = this.sendButton.querySelector(".hb-button-label");
+    if (sendLabel !== null) {
+      sendLabel.textContent = state.busy ? "Queue" : "Send";
+    }
+
     this.footer.replaceChildren();
     if (state.approval !== null) {
       this.footer.append(this.drawApproval(state.approval));
@@ -259,8 +276,9 @@ export class ConversationPane implements FindTarget {
       const wait = document.createElement("div");
       wait.className = "conversation-wait";
       wait.append(
-        document.createTextNode(`A tool is waiting for ${Math.round(state.wait)} seconds. `),
-        button("Stop waiting", "", () => this.actions.act("interrupt_wait")),
+        icon("journal", 14),
+        h("span", { text: `A tool is waiting for ${Math.round(state.wait)} seconds.` }),
+        makeButton({ label: "Stop waiting", kind: "secondary", size: "sm", onClick: () => this.actions.act("interrupt_wait") }),
       );
       this.footer.append(wait);
     }
@@ -269,8 +287,9 @@ export class ConversationPane implements FindTarget {
       const retry = document.createElement("div");
       retry.className = "conversation-retry";
       retry.append(
-        document.createTextNode("The request failed. "),
-        button("Retry", "", () => this.actions.act("retry")),
+        icon("error", 14),
+        h("span", { text: "The request failed." }),
+        makeButton({ label: "Retry", kind: "secondary", size: "sm", onClick: () => this.actions.act("retry") }),
       );
       this.footer.append(retry);
     }
@@ -278,7 +297,7 @@ export class ConversationPane implements FindTarget {
     if (state.busy && state.approval === null && state.wait === null) {
       const working = document.createElement("div");
       working.className = "conversation-working";
-      working.textContent = "Working…";
+      working.append(h("span", { className: "conversation-dots", children: [h("span"), h("span"), h("span")] }), h("span", { text: "Working…" }));
       this.footer.append(working);
     }
 
@@ -300,6 +319,16 @@ export class ConversationPane implements FindTarget {
     this.target = messageId;
     this.scroller.scrollTop = offsetOf(this.sizes(), index);
     this.layout();
+  }
+
+  /**
+   * Bring the start of the next or previous message to the top of the view.
+   */
+  stepMessage(direction: 1 | -1): void {
+    const index = stepTo(this.sizes(), this.scroller.scrollTop, direction);
+    if (index !== null) {
+      this.scrollToMessage(this.entries[index].id);
+    }
   }
 
   /**
@@ -610,6 +639,7 @@ export class ConversationPane implements FindTarget {
 
     this.actions.act("submit", { text });
     this.input.value = "";
+    this.input.style.height = "";
     this.scrollToEnd();
   }
 
@@ -627,7 +657,7 @@ export class ConversationPane implements FindTarget {
 
     const header = document.createElement("header");
     header.className = "message-header";
-    header.textContent = messageLabel(entry);
+    header.append(messageAvatar(entry), h("span", { className: "message-author", text: messageLabel(entry) }));
     const body = document.createElement("div");
     body.className = "message-body markdown";
     body.append(renderNode(entry.tree, this.markdownActions));
@@ -658,7 +688,7 @@ export class ConversationPane implements FindTarget {
     panel.className = approval.destructive ? "approval destructive" : "approval";
     const title = document.createElement("div");
     title.className = "approval-title";
-    title.textContent = approvalTitle(approval);
+    title.append(icon(approval.destructive ? "warning" : "info", 16), h("span", { text: approvalTitle(approval) }));
     const reason = document.createElement("div");
     reason.className = "approval-reason";
     reason.textContent = approval.reason;
@@ -673,18 +703,29 @@ export class ConversationPane implements FindTarget {
     const buttons = document.createElement("div");
     buttons.className = "approval-buttons";
     buttons.append(
-      button("Approve", "primary", () => this.actions.act("approve")),
-      button("Reject", "", () => {
-        this.actions.act("reject", { text: this.input.value.trim() });
-        this.input.value = "";
+      makeButton({ label: "Approve", kind: approval.destructive ? "danger" : "primary", size: "sm", icon: "check", onClick: () => this.actions.act("approve") }),
+      makeButton({
+        label: "Reject",
+        kind: "secondary",
+        size: "sm",
+        onClick: () => {
+          this.actions.act("reject", { text: this.input.value.trim() });
+          this.input.value = "";
+          this.input.style.height = "";
+        },
       }),
-      button("I'm not sure", "", () => this.actions.act("unsure")),
+      makeButton({ label: "I'm not sure", kind: "ghost", size: "sm", onClick: () => this.actions.act("unsure") }),
     );
     if (approval.file_change) {
       buttons.append(
-        button("Approve all file changes this turn", "", () => {
-          this.actions.act("auto_approve", { enabled: true });
-          this.actions.act("approve");
+        makeButton({
+          label: "Approve all file changes this turn",
+          kind: "ghost",
+          size: "sm",
+          onClick: () => {
+            this.actions.act("auto_approve", { enabled: true });
+            this.actions.act("approve");
+          },
         }),
       );
     }
@@ -696,6 +737,24 @@ export class ConversationPane implements FindTarget {
     panel.append(hint);
     return panel;
   }
+}
+
+const AVATAR_ICONS: Record<ConversationEntry["source"], IconName> = {
+  user: "conversations",
+  user_queued: "conversations",
+  ai: "sparkle",
+  reasoning: "sparkle",
+  tool_call: "terminal",
+  tool_result: "check",
+  system: "info",
+};
+
+/**
+ * Return the mark beside a message's author: who or what wrote it.
+ */
+function messageAvatar(entry: ConversationEntry): HTMLElement {
+  const name = entry.source === "system" && entry.error ? "error" : AVATAR_ICONS[entry.source];
+  return h("span", { className: "message-avatar", attributes: { "aria-hidden": "true" }, children: [icon(name, 14)] });
 }
 
 /**

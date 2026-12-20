@@ -1,13 +1,17 @@
 import { showMenu } from "./menu.ts";
 import { groupByFolder, nameOf } from "./panels.ts";
 import type { VCSFile, VCSMessage } from "./protocol.ts";
+import { fileIcon } from "./ui/file-icon.ts";
+import { fileIconFor } from "./file-icons.ts";
 
 /**
  * What the Version Control panel asks of Humbug.
  */
 export interface VCSPanelActions {
   openDiff(path: string, ephemeral: boolean): void;
-  openFile(path: string, contextType: "editor" | "preview"): void;
+  openFile(path: string, contextType: "editor" | "preview" | "conversation"): void;
+  /** Delete a changed file, which Humbug confirms first. */
+  act(action: "delete", path: string): void;
 }
 
 const STATUS_NAMES: Record<string, string> = {
@@ -86,15 +90,22 @@ export class VCSPanel {
     const name = document.createElement("span");
     name.className = "file-name";
     name.textContent = file.original_path === null ? nameOf(file.path) : `${nameOf(file.original_path)} → ${nameOf(file.path)}`;
-    item.append(badge, name);
+    const kind = fileIcon(fileIconFor(nameOf(file.path)));
+    kind.classList.add("file-icon");
+    item.append(badge, kind, name);
     item.addEventListener("click", () => this.actions.openDiff(file.path, true));
     item.addEventListener("dblclick", () => this.actions.openDiff(file.path, false));
     const exists = file.status !== "D";
     item.addEventListener("contextmenu", (event) => {
       showMenu(event, [
-        { label: "Open Diff", action: () => this.actions.openDiff(file.path, false) },
+        {
+          label: "Open in Conversation",
+          action: exists && file.path.endsWith(".conv") ? () => this.actions.openFile(file.path, "conversation") : null,
+        },
+        { label: "Open in Diff", action: () => this.actions.openDiff(file.path, false) },
         { label: "Open in Editor", action: exists ? () => this.actions.openFile(file.path, "editor") : null },
         { label: "Open in Preview", action: exists ? () => this.actions.openFile(file.path, "preview") : null },
+        { label: "Delete…", action: exists ? () => this.actions.act("delete", file.path) : null },
       ]);
     });
     return item;

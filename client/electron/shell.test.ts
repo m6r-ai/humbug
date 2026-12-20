@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import { accelerator, isPlainUrl, menuTemplate, pageFile } from "./shell.ts";
+import { accelerator, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
 import type { MenuGroup } from "./shell.ts";
 
 const MENUS = JSON.parse(readFileSync(new URL("../src/menu.json", import.meta.url), "utf-8")) as MenuGroup[];
@@ -32,6 +32,13 @@ describe("accelerator", () => {
     assert.equal(accelerator({ id: "c", label: "C", shortcut: { code: "Comma" } }, true), "CmdOrCtrl+,");
   });
 
+  test("a bare shortcut holds neither Command nor Control, and brackets are named as keys", () => {
+    const next = { id: "n", label: "N", shortcut: { code: "ArrowDown", alt: true, bare: true } };
+    assert.equal(accelerator(next, true), "Alt+Down");
+    assert.equal(accelerator({ id: "m", label: "M", shortcut: { code: "BracketLeft", shift: true } }, false), "CmdOrCtrl+Shift+[");
+    assert.equal(accelerator({ id: "p", label: "P", shortcut: { code: "PageUp", shift: true } }, false), "CmdOrCtrl+Shift+PageUp");
+  });
+
   test("a Mac shortcut is used on a Mac, with the Control key where it asks for it", () => {
     const goto = { id: "g", label: "G", shortcut: { code: "KeyG" }, macShortcut: { code: "KeyG", control: true } };
     assert.equal(accelerator(goto, true), "Ctrl+G");
@@ -47,14 +54,29 @@ describe("menuTemplate", () => {
     assert.deepEqual(labels(mac), MENUS.map((menu) => menu.title));
     // The Window menu holds only macOS's items, so elsewhere it is left out.
     assert.deepEqual(labels(other), MENUS.map((menu) => menu.title).filter((title) => title !== "Window"));
-    const appMenu = mac[0].submenu as MenuItemConstructorOptions[];
-    assert.equal(appMenu[0].role, "services");
-    assert.equal(labels(other[0].submenu as MenuItemConstructorOptions[])[0], "Settings…");
+    const appMenu = labels(mac[0].submenu as MenuItemConstructorOptions[]);
+    assert.deepEqual(appMenu.slice(0, 5), ["About Humbug", "separator", "Settings…", "separator", "services"]);
+    assert.deepEqual(labels(other[0].submenu as MenuItemConstructorOptions[]), ["About Humbug", "separator", "Settings…", "separator", "Quit Humbug"]);
   });
 
   test("a separator is left out where it would have nothing to separate", () => {
-    const menus: MenuGroup[] = [{ title: "A", items: ["separator", { id: "a", label: "A" }, "separator", "edit"] }];
+    const menus: MenuGroup[] = [{ title: "A", items: ["separator", { id: "a", label: "A" }, "separator", "window"] }];
     assert.deepEqual(labels(menuTemplate(menus, false, () => undefined)[0].submenu as MenuItemConstructorOptions[]), ["A"]);
+  });
+
+  test("the clipboard is in the menu everywhere, its shortcuts left to the page except on a Mac", () => {
+    const menus: MenuGroup[] = [{ title: "Edit", items: ["edit"] }];
+    const roles = (mac: boolean): MenuItemConstructorOptions[] =>
+      (menuTemplate(menus, mac, () => undefined)[0].submenu as MenuItemConstructorOptions[]).filter((item) => item.role !== undefined);
+    assert.deepEqual(roles(false).map((item) => item.role), ["undo", "redo", "cut", "copy", "paste", "selectAll"]);
+    assert.ok(roles(false).every((item) => item.registerAccelerator === false));
+    assert.ok(roles(true).every((item) => item.registerAccelerator === undefined));
+  });
+
+  test("zoom is in the menu everywhere", () => {
+    const menus: MenuGroup[] = [{ title: "View", items: ["zoom"] }];
+    const items = menuTemplate(menus, false, () => undefined)[0].submenu as MenuItemConstructorOptions[];
+    assert.deepEqual(labels(items), ["zoomIn", "zoomOut", "resetZoom"]);
   });
 
   test("choosing an item reports its command", () => {
@@ -78,5 +100,16 @@ describe("pageFile", () => {
     assert.equal(pageFile(root, "/../secret"), null);
     assert.equal(pageFile(root, "/%2e%2e/%2e%2e/etc/passwd"), null);
     assert.equal(pageFile(root, "/%E0%A4%A"), null);
+  });
+});
+
+describe("windowFrame", () => {
+  test("on a Mac hides the frame's title, so the page's bar is the title bar", () => {
+    assert.equal(windowFrame(true).titleBarStyle, "hidden");
+    assert.ok(windowFrame(true).trafficLightPosition !== undefined);
+  });
+
+  test("elsewhere leaves the frame to the system", () => {
+    assert.deepEqual(windowFrame(false), {});
   });
 });

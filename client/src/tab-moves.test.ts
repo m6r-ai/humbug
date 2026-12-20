@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { tabMoves } from "./tab-moves.ts";
+import { MAX_COLUMNS, arrangements, tabMoves } from "./tab-moves.ts";
 
 describe("tabMoves", () => {
   test("a tab can move to either neighbour and to a new column", () => {
@@ -20,5 +20,24 @@ describe("tabMoves", () => {
 
   test("no new column is made when every column is in use", () => {
     assert.equal(tabMoves(2, 6, 3).newColumn, null);
+  });
+});
+
+describe("arrangements", () => {
+  test("a tab alone in the only column can be arranged no way", () => {
+    assert.deepEqual([...arrangements(0, 1, 0, 1)], []);
+  });
+
+  test("a column of several tabs can be split, and a tab moved within it", () => {
+    assert.deepEqual([...arrangements(0, 1, 1, 3)].sort(), ["move_end", "move_left", "move_right", "move_start", "split_left", "split_right"]);
+  });
+
+  test("a column merges and swaps only with the neighbours it has", () => {
+    assert.deepEqual([...arrangements(0, 2, 0, 1)].sort(), ["merge_right", "swap_right"]);
+    assert.deepEqual([...arrangements(1, 2, 0, 1)].sort(), ["merge_left", "swap_left"]);
+  });
+
+  test("no column is split past the most there can be", () => {
+    assert.equal(arrangements(0, MAX_COLUMNS, 0, 2).has("split_left"), false);
   });
 });

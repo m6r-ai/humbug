@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { offsetOf, visibleRange } from "./virtual-list.ts";
+import { offsetOf, stepTo, visibleRange } from "./virtual-list.ts";
 
 describe("visibleRange", () => {
   const heights = Array.from({ length: 100 }, () => 100);
@@ -39,5 +39,26 @@ describe("offsetOf", () => {
   test("gives where an item starts", () => {
     assert.equal(offsetOf([10, 20, 30], 2), 30);
     assert.equal(offsetOf([10, 20, 30], 0), 0);
+  });
+});
+
+describe("stepTo", () => {
+  const heights = [100, 0, 50, 200, 80];
+
+  test("the next item is the first shown one starting below the top", () => {
+    assert.equal(stepTo(heights, 0, 1), 2);
+    assert.equal(stepTo(heights, 100, 1), 3);
+    assert.equal(stepTo(heights, 120, 1), 3);
+  });
+
+  test("the previous item is the last shown one starting above the top", () => {
+    assert.equal(stepTo(heights, 150, -1), 2);
+    assert.equal(stepTo(heights, 120, -1), 2);
+    assert.equal(stepTo(heights, 100, -1), 0);
+  });
+
+  test("there is nothing to step to past either end", () => {
+    assert.equal(stepTo(heights, 0, -1), null);
+    assert.equal(stepTo(heights, 350, 1), null);
   });
 });

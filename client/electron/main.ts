@@ -2,9 +2,9 @@ import { fstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BrowserWindow, Menu, app, ipcMain, net, protocol, session } from "electron";
+import { BrowserWindow, Menu, app, ipcMain, nativeImage, net, protocol, session } from "electron";
 
-import { QUIT_ID, isPlainUrl, menuTemplate, pageFile } from "./shell.ts";
+import { QUIT_ID, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
 import type { MenuGroup } from "./shell.ts";
 
 /**
@@ -124,7 +124,8 @@ function openWindow(url: string): void {
     minWidth: 480,
     minHeight: 320,
     show: false,
-    icon: path.join(root, "icons", "128x128.png"),
+    ...windowFrame(process.platform === "darwin"),
+    icon: path.join(root, "icons", "128x128@2x.png"),
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
@@ -190,6 +191,8 @@ function main(): void {
     const menus = JSON.parse(readFileSync(path.join(root, "src", "menu.json"), "utf-8")) as MenuGroup[];
     const choose = (id: string): void => (id === QUIT_ID ? askToQuit() : runCommand(id));
     Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(menus, mac, choose)));
+    // A packaged app's Dock icon is its bundle's; Electron run from the build shows Electron's own without this.
+    app.dock?.setIcon(nativeImage.createFromPath(path.join(root, "icons", "128x128@2x.png")));
     servePage();
     openWindow(url);
   });

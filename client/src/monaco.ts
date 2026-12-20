@@ -30,6 +30,7 @@ import "monaco-editor/editor/contrib/wordPartOperations/browser/wordPartOperatio
 import "monaco-editor/features/find/register";
 import "monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess";
 import "monaco-editor/features/codicon/register";
+import "monaco-editor/editor/browser/widget/diffEditor/diffEditor.contribution";
 
 import { semanticTokens } from "./highlight.ts";
 import type { CodeSpan } from "./protocol.ts";
@@ -88,6 +89,22 @@ function hex(name: string): string {
     .join("")}`;
 }
 
+/** The font the editors draw in: its size in pixels, the height of a line, and whether code has ligatures. */
+let editorFont = { fontSize: 13, lineHeight: 20, fontLigatures: true };
+
+/** Return the font options an editor is made with, as the user's settings give them. */
+export function editorFontOptions(): { fontSize: number; lineHeight: number; fontLigatures: boolean } {
+  return { ...editorFont };
+}
+
+/** Draw every editor, and those made later, in the font size and with the ligatures the user's settings give. */
+export function setEditorFont(size: number, ligatures: boolean): void {
+  editorFont = { fontSize: size, lineHeight: Math.round(size * 1.54), fontLigatures: ligatures };
+  for (const editor of monaco.editor.getEditors()) {
+    editor.updateOptions(editorFont);
+  }
+}
+
 /**
  * Make Monaco's theme from the design system's tokens for the theme shown now, and use it.
  *
@@ -115,6 +132,14 @@ export function applyEditorTheme(light: boolean): void {
       "input.background": hex("--hb-bg-input"),
       "input.border": hex("--hb-border-input"),
       focusBorder: hex("--hb-focus-ring"),
+      "diffEditor.insertedLineBackground": `${hex("--hb-success")}1f`,
+      "diffEditor.insertedTextBackground": `${hex("--hb-success")}40`,
+      "diffEditor.removedLineBackground": `${hex("--hb-danger")}1f`,
+      "diffEditor.removedTextBackground": `${hex("--hb-danger")}40`,
+      "diffEditor.diagonalFill": `${hex("--hb-border-strong")}60`,
+      "diffEditor.unchangedRegionBackground": hex("--hb-bg-sunken"),
+      "diffEditorGutter.insertedLineBackground": `${hex("--hb-success")}30`,
+      "diffEditorGutter.removedLineBackground": `${hex("--hb-danger")}30`,
       "scrollbarSlider.background": `${hex("--hb-border-strong")}80`,
       "scrollbarSlider.hoverBackground": `${hex("--hb-text-subtle")}80`,
     },

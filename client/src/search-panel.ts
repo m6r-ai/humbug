@@ -1,5 +1,8 @@
 import { SearchRequests } from "./panels.ts";
 import type { SearchGroup, SearchMatch, SearchResultsMessage } from "./protocol.ts";
+import { fileIcon } from "./ui/file-icon.ts";
+import { fileIconFor } from "./file-icons.ts";
+import { icon } from "./ui/icons.ts";
 
 /**
  * What the Search panel asks of Humbug.
@@ -122,7 +125,8 @@ export class SearchPanel {
   private drawGroup(group: SearchGroup): HTMLElement[] {
     const heading = document.createElement("div");
     heading.className = "panel-heading search-file";
-    heading.textContent = group.label;
+    heading.append(group.kind === "file" ? fileIcon(fileIconFor(group.path.split("/").pop() ?? "")) : icon("conversations", 14));
+    heading.append(group.label);
     heading.title = group.label;
     const rows = group.matches.map((match) => {
       const row = document.createElement("div");

@@ -65,9 +65,9 @@ class UITabs:
 
         Args:
             path: The path, relative to the mindspace or absolute.
-            context_type: "editor" or "preview", or None for the tab the Qt
-                desktop opens from its Files panel: a preview for a folder or an
-                image, otherwise an editor.
+            context_type: "editor", "preview" or, for a .conv file,
+                "conversation"; or None for the tab the Qt desktop opens from its
+                Files panel: a preview for a folder or an image, otherwise an editor.
             ephemeral: Whether the tab closes when another opens in its column.
 
         Returns:
@@ -86,7 +86,12 @@ class UITabs:
             is_image = os.path.splitext(absolute)[1].lower() in IMAGE_EXTENSIONS
             context_type = "preview" if is_folder or is_image else "editor"
 
-        if context_type not in ("editor", "preview") or (is_folder and context_type == "editor"):
+        is_conversation = not is_folder and absolute.endswith(".conv")
+        if (
+            context_type not in ("editor", "preview", "conversation")
+            or (is_folder and context_type == "editor")
+            or (context_type == "conversation" and not is_conversation)
+        ):
             raise ValueError(f"{path} cannot be opened in an {context_type}")
 
         existing = self._registry.get_by_path_and_type(absolute, context_type)
@@ -98,13 +103,17 @@ class UITabs:
 
         return context_id
 
-    def open_conversation(self, path: str, ephemeral: bool) -> str:
+    def open_conversation(self, path: str, ephemeral: bool, context_type: str = "conversation") -> str:
         """
         Open a conversation from the Conversations panel, or bring forward the tab that already shows it.
+
+        As in the Qt desktop, a conversation's file can also be opened in an
+        editor or a preview, though it is inside .humbug.
 
         Args:
             path: The conversation file, relative to the conversations folder, with "/" between names.
             ephemeral: Whether the tab closes when another opens in its column.
+            context_type: "conversation", "editor" or "preview".
 
         Returns:
             The context showing the conversation.
@@ -121,7 +130,10 @@ class UITabs:
         ):
             raise ValueError(f"There is no conversation at {path}")
 
-        return self._open_or_focus("conversation", absolute, os.path.basename(absolute), ephemeral)
+        if context_type not in ("conversation", "editor", "preview"):
+            raise ValueError(f"A conversation cannot be opened in an {context_type}")
+
+        return self._open_or_focus(context_type, absolute, os.path.basename(absolute), ephemeral)
 
     def open_trashed_conversation(self, path: str, title: str, ephemeral: bool) -> str:
         """
@@ -156,11 +168,12 @@ class UITabs:
         Raises:
             MindspaceError: If the path is outside the mindspace or inside .humbug.
         """
-        absolute, _relative = self._mindspace.resolve_tool_path(os.path.join(self._mindspace.mindspace_path(), path))
+        absolute, relative = self._mindspace.resolve_tool_path(os.path.join(self._mindspace.mindspace_path(), path))
         title = os.path.basename(absolute)
         if journal_sequence is not None:
+            # The journal names files within the mindspace's path as it was opened, which may run through a link.
             context_id = self._open(
-                "diff", path=absolute, title=title, is_ephemeral=ephemeral,
+                "diff", path=os.path.join(self._mindspace.mindspace_path(), relative), title=title, is_ephemeral=ephemeral,
                 parameters={"journal_sequence": journal_sequence},
             )
 
@@ -334,6 +347,60 @@ class UITabs:
             raise ValueError(f"There is no column {column + 1}")
 
         self._registry.move(context_id, column)
+        self._registry.make_permanent(context_id)
+        self._registry.focus(context_id)
+
+    def arrange(self, context_id: str, action: str) -> None:
+        """
+        Rearrange a tab within its column, or the columns around it, as the View menu asks.
+
+        "split_left" and "split_right" move the tab to a new column beside its own;
+        "merge_left" and "merge_right" move every tab of its column into the
+        neighbouring one; "swap_left" and "swap_right" exchange its column with the
+        neighbouring one; "move_left", "move_right", "move_start" and "move_end"
+        move it within its column.  A tab moved this way is no longer ephemeral,
+        and it keeps the focus.
+
+        Raises:
+            ValueError: If there is no such tab, or the action cannot be done to it.
+        """
+        info = self._registry.get(context_id)
+        if info is None:
+            raise ValueError("That tab is no longer open")
+
+        members = self._registry.column_members(info.column)
+        position = next(index for index, member in enumerate(members) if member.context_id == context_id)
+        name, _, side = action.partition("_")
+        left = side == "left"
+        if name == "split" and side in ("left", "right"):
+            if len(members) < 2:
+                raise ValueError("A column with one tab cannot be split")
+
+            self._registry.split_column(context_id, left)
+
+        elif name in ("merge", "swap") and side in ("left", "right"):
+            neighbour = info.column + (-1 if left else 1)
+            if not 0 <= neighbour < self._registry.num_columns():
+                raise ValueError(f"There is no column to the {side}")
+
+            # The registry merges a column right into the wrong one, so the right
+            # neighbour is merged left instead: the same two columns are joined.
+            if name == "merge" and left:
+                self._registry.merge_column(info.column, True)
+
+            elif name == "merge":
+                self._registry.merge_column(neighbour, True)
+
+            else:
+                self._registry.swap_column(info.column, left)
+
+        elif name == "move" and side in ("left", "right", "start", "end"):
+            target = {"left": position - 1, "right": position + 1, "start": 0, "end": len(members) - 1}[side]
+            self._registry.reorder(context_id, max(0, min(target, len(members) - 1)))
+
+        else:
+            raise ValueError(f"Unknown arrangement: {action}")
+
         self._registry.make_permanent(context_id)
         self._registry.focus(context_id)
 

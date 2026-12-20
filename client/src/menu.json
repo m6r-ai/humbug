@@ -2,20 +2,29 @@
   {
     "title": "Humbug",
     "items": [
-      "app",
+      { "id": "about", "label": "About Humbug" },
+      "separator",
       { "id": "settings", "label": "Settings…", "shortcut": { "code": "Comma" } },
       "separator",
+      "app",
       { "id": "quit", "label": "Quit Humbug", "shortcut": { "code": "KeyQ" } }
     ]
   },
   {
     "title": "Mindspace",
     "items": [
+      { "id": "newMindspace", "label": "New Mindspace…", "shortcut": { "code": "KeyN", "alt": true } },
       { "id": "openMindspace", "label": "Open Mindspace…", "shortcut": { "code": "KeyO", "alt": true } },
+      { "id": "recentMindspaces", "label": "Recent Mindspaces…" },
+      { "id": "openInNewWindow", "label": "Open in New Window…" },
       { "id": "closeMindspace", "label": "Close Mindspace", "shortcut": { "code": "KeyW", "alt": true } },
       "separator",
+      { "id": "searchMindspace", "label": "Search Mindspace", "shortcut": { "code": "KeyF", "shift": true } },
       { "id": "quickSwitcher", "label": "Quick Switcher", "shortcut": { "code": "KeyP" } },
-      { "id": "searchMindspace", "label": "Search Mindspace", "shortcut": { "code": "KeyF", "shift": true } }
+      { "id": "mindspaceSettings", "label": "Mindspace Settings…", "shortcut": { "code": "Comma", "alt": true } },
+      "separator",
+      { "id": "mindspaceLog", "label": "Mindspace Log", "shortcut": { "code": "KeyL", "shift": true } },
+      { "id": "tokenUsage", "label": "Token Usage", "shortcut": { "code": "KeyU", "shift": true } }
     ]
   },
   {
@@ -40,21 +49,13 @@
     "title": "Edit",
     "items": [
       { "id": "submitMessage", "label": "Submit Message", "shortcut": { "code": "Enter" } },
+      "edit",
       "separator",
       { "id": "find", "label": "Find…", "shortcut": { "code": "KeyF" } },
-      {
-        "id": "findReplace",
-        "label": "Find and Replace…",
-        "shortcut": { "code": "KeyH" },
-        "macShortcut": { "code": "KeyF", "alt": true }
-      },
-      {
-        "id": "gotoLine",
-        "label": "Go to Line…",
-        "shortcut": { "code": "KeyG" },
-        "macShortcut": { "code": "KeyG", "control": true }
-      },
-      "edit"
+      { "id": "findReplace", "label": "Find and Replace…", "shortcut": { "code": "KeyH" }, "macShortcut": { "code": "KeyF", "alt": true } },
+      { "id": "gotoLine", "label": "Go to Line…", "shortcut": { "code": "KeyG" }, "macShortcut": { "code": "KeyG", "control": true } },
+      "separator",
+      { "id": "conversationSettings", "label": "Conversation Settings…", "shortcut": { "code": "Comma", "shift": true } }
     ]
   },
   {
@@ -67,17 +68,41 @@
           { "id": "theme:LIGHT", "label": "Light" },
           { "id": "theme:DARK", "label": "Dark" },
           { "id": "theme:OCEAN_LIGHT", "label": "Ocean Light" },
-          { "id": "theme:COLOR_BLIND", "label": "Colour-Blind" }
+          { "id": "theme:COLOR_BLIND", "label": "Colour-Blind" },
+          { "id": "theme:CUSTOM", "label": "Custom" },
+          "separator",
+          { "id": "customiseColours", "label": "Customise Colours…" }
         ]
       },
+      "separator",
+      "zoom",
+      "separator",
       "fullscreen",
+      { "id": "toggleSidebar", "label": "Toggle Sidebar", "shortcut": { "code": "KeyB" } },
+      "separator",
+      { "id": "showAllColumns", "label": "Show All Columns", "shortcut": { "code": "Backslash" } },
+      { "id": "splitColumnLeft", "label": "Split Column Left", "shortcut": { "code": "BracketLeft", "shift": true } },
+      { "id": "splitColumnRight", "label": "Split Column Right", "shortcut": { "code": "BracketRight", "shift": true } },
+      { "id": "mergeColumnLeft", "label": "Merge Column Left", "shortcut": { "code": "BracketLeft" } },
+      { "id": "mergeColumnRight", "label": "Merge Column Right", "shortcut": { "code": "BracketRight" } },
+      { "id": "swapColumnLeft", "label": "Swap Column Left", "shortcut": { "code": "BracketLeft", "alt": true } },
+      { "id": "swapColumnRight", "label": "Swap Column Right", "shortcut": { "code": "BracketRight", "alt": true } },
       "separator",
       { "id": "moveTabLeft", "label": "Move Tab to Left Column", "shortcut": { "code": "ArrowLeft", "alt": true } },
-      { "id": "moveTabRight", "label": "Move Tab to Right Column", "shortcut": { "code": "ArrowRight", "alt": true } }
+      { "id": "moveTabRight", "label": "Move Tab to Right Column", "shortcut": { "code": "ArrowRight", "alt": true } },
+      { "id": "moveTabEarlier", "label": "Move Tab Left", "shortcut": { "code": "PageUp", "shift": true } },
+      { "id": "moveTabLater", "label": "Move Tab Right", "shortcut": { "code": "PageDown", "shift": true } },
+      { "id": "moveTabToStart", "label": "Move Tab to Start" },
+      { "id": "moveTabToEnd", "label": "Move Tab to End" },
+      "separator",
+      { "id": "nextMessage", "label": "Next Message", "shortcut": { "code": "ArrowDown", "alt": true, "bare": true } },
+      { "id": "previousMessage", "label": "Previous Message", "shortcut": { "code": "ArrowUp", "alt": true, "bare": true } }
     ]
   },
   {
     "title": "Window",
-    "items": ["window"]
+    "items": [
+      "window"
+    ]
   }
 ]

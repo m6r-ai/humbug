@@ -1,4 +1,5 @@
 import { button } from "./dom.ts";
+import { makeButton } from "./ui/button.ts";
 import { findMatches, matchFrom } from "./find.ts";
 import type { FindOptions, FindResult } from "./find.ts";
 
@@ -182,12 +183,14 @@ export class FindBar {
     this.regexp = toggle(".*", "Regular expression", () => this.find());
     this.count = document.createElement("span");
     this.count.className = "find-count";
-    const previous = button("↑", "find-step", () => this.step(true));
-    previous.title = "Previous match (Shift+Enter)";
-    const next = button("↓", "find-step", () => this.step(false));
-    next.title = "Next match (Enter)";
-    const close = button("×", "find-step", () => this.close());
-    close.title = "Close (Escape)";
+    const step = (label: string, name: "chevronUp" | "chevronDown" | "close", shortcut: string, onClick: () => void): HTMLButtonElement => {
+      const node = makeButton({ label, kind: "ghost", size: "sm", icon: name, iconOnly: true, shortcut, onClick });
+      node.classList.add("find-step");
+      return node;
+    };
+    const previous = step("Previous match", "chevronUp", "Shift+Enter", () => this.step(true));
+    const next = step("Next match", "chevronDown", "Enter", () => this.step(false));
+    const close = step("Close", "close", "Escape", () => this.close());
     findRow.append(this.query, this.caseSensitive, this.wholeWord, this.regexp, this.count, previous, next, close);
     this.element.append(findRow);
   }

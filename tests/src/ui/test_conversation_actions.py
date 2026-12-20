@@ -110,7 +110,9 @@ class TestActions:
         context_id = mindspace.contexts().open("conversation", path=parent, title="parent.conv")
         asked = _act(mindspace, "delete", "parent.conv")
 
-        assert asked == [{"type": "conversation_confirm", "path": "parent.conv", "also": ["child"], "kept": []}]
+        assert asked == [
+            {"type": "conversation_confirm", "kind": "conversation", "path": "parent.conv", "also": ["child"], "kept": []}
+        ]
         assert _names(mindspace) == ["child.conv", "parent.conv"]
 
         _act(mindspace, "delete", "parent.conv", confirmed=True)
@@ -121,12 +123,15 @@ class TestActions:
         assert mindspace.contexts().get(context_id) is None
 
     def test_only_an_empty_folder_can_be_deleted(self, mindspace):
-        """A folder with conversations in it is not deleted; an empty one goes to the trash once confirmed."""
+        """A folder with conversations in it is not deleted; an empty one is confirmed as a folder, then trashed."""
         _conversation(mindspace, "full/a.conv", ["a"])
         os.makedirs(os.path.join(mindspace.conversations_dir(), "empty"))
         with pytest.raises(ValueError, match="Only an empty folder"):
             _act(mindspace, "delete", "full")
 
+        assert _act(mindspace, "delete", "empty") == [
+            {"type": "conversation_confirm", "kind": "folder", "path": "empty", "also": [], "kept": []}
+        ]
         _act(mindspace, "delete", "empty", confirmed=True)
         assert _names(mindspace) == ["full"]
 

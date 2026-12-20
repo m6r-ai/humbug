@@ -6,12 +6,15 @@ import json
 import logging
 import mimetypes
 import os
+import subprocess
+import sys
 import webbrowser
 from collections.abc import Callable, Coroutine
 from typing import Any, Protocol, TypeGuard
 from urllib.parse import parse_qs, urlsplit
 
 from ai import AIManager
+from ai_tool import AIToolManager
 from context.context_registry import ContextEvent
 from conversation_context.conversation_context import ConversationContext
 from diff_context.diff_context import DiffContext
@@ -27,13 +30,17 @@ from terminal_context.terminal_context import TerminalContext
 from user.color_theme import ColorTheme
 from user.user_settings import UserSettings
 from user.user_settings_store import UserError
+from version import CURRENT_VERSION
 
+from ui.backend_actions import BackendActions
+from ui.mindspace_reports import UsageRecorder, log_page, usage_report
 from ui.conversation_settings import settings_from_window, settings_options
 from ui.conversation_actions import ConversationActions
+from ui.conversation_activity import ConversationActivity, conversation_activity
 from ui.file_actions import FileActions
-from ui.conversation_panel import ConversationPanel
+from ui.conversation_panel import ConversationPanel, conversation_file
 from ui.folder_browser import browse_folders
-from ui.folder_listing import list_folder
+from ui.folder_listing import list_folder, mindspace_file
 from ui.quick_switch import QuickSwitch
 from ui.remote_conversation_view import RemoteConversationView
 from ui.remote_diff_view import RemoteDiffView
@@ -42,10 +49,11 @@ from ui.remote_preview_view import RemotePreviewView
 from ui.remote_terminal_view import RemoteTerminalView
 from ui.ui_file_watcher import UIFileWatcher
 from ui.journal_panel import JournalPanel
+from ui.mindspace_settings_form import mindspace_settings_for_window, mindspace_settings_from_window
 from ui.trash_panel import TrashPanel
 from ui.search_results import match_span, pattern_problem, search_mindspace
 from ui.ui_tabs import UITabs
-from ui.user_settings_form import changes_from_window, settings_for_window
+from ui.user_settings_form import changes_from_window, colours_from_window, settings_for_window
 from ui.vcs_panel import VCSPanel
 from ui.window_theme import window_theme
 from ui.websocket import WebSocket, WebSocketClosed, accept_key
@@ -59,7 +67,7 @@ MAX_REQUEST_SIZE = 8192
 REQUEST_TIMEOUT = 10.0
 TAB_MESSAGES = (
     "open_path", "open_conversation", "open_diff", "open_search_result",
-    "new_tab", "focus_tab", "keep_tab", "move_tab", "close_tab",
+    "new_tab", "focus_tab", "keep_tab", "move_tab", "arrange_tab", "close_tab",
 )
 SEARCH_OPTIONS = ("case_sensitive", "whole_word", "regexp", "include_hidden")
 MINDSPACE_MESSAGES = ("list_mindspaces", "browse_folders", "open_mindspace", "close_mindspace")
@@ -165,6 +173,8 @@ class UIServer:
         self._file_watcher = file_watcher
         self._views: dict[str, RemoteView] = {}
         self._tabs = UITabs(mindspace)
+        self._usage = UsageRecorder(mindspace)
+        self._activity = ConversationActivity(mindspace.contexts(), self._queue_layout)
         self._conversation_panel = ConversationPanel(mindspace, file_watcher, host.user_settings, self._queue)
         self._conversation_actions = ConversationActions(mindspace, self._tabs, self._queue)
         self._file_actions = FileActions(mindspace, self._tabs, self._queue)
@@ -182,6 +192,7 @@ class UIServer:
         self._shown_ids: list[str] = []
         self._folders: dict[str, tuple[str, Callable[[str], None]]] = {}
         self._actions: set[asyncio.Task] = set()
+        self._backend_actions = BackendActions(host.user_settings)
         self._quit = asyncio.Event()
         self._server: asyncio.Server | None = None
         self._client: WebSocket | None = None
@@ -200,6 +211,8 @@ class UIServer:
             The port the server is listening on.
         """
         self._tabs.start()
+        self._usage.start()
+        self._activity.start()
         self._server = await asyncio.start_server(self._handle_connection, LOOPBACK_HOST, port)
         return self._server.sockets[0].getsockname()[1]
 
@@ -218,6 +231,8 @@ class UIServer:
             self._server = None
 
         self._tabs.stop()
+        self._usage.stop()
+        self._activity.stop()
 
     def settings_changed(self) -> None:
         """Send the window what the user's settings decide: its colours, in the layout, and the order of files."""
@@ -472,8 +487,28 @@ class UIServer:
             self._set_theme(data.get("theme"))
             return
 
+        if message_type == "set_colours":
+            self._set_colours(data)
+            return
+
         if message_type in ("get_user_settings", "set_user_settings"):
             self._user_settings_message(message_type, data)
+            return
+
+        if message_type in ("get_mindspace_settings", "set_mindspace_settings"):
+            self._mindspace_settings_message(message_type, data)
+            return
+
+        if message_type == "backend_action":
+            self._backend_action(data)
+            return
+
+        if message_type in ("get_log", "get_usage", "reset_usage"):
+            self._report(message_type, data)
+            return
+
+        if message_type == "open_in_new_window":
+            self._open_in_new_window(data.get("path"))
             return
 
         if message_type == "file_action":
@@ -516,8 +551,13 @@ class UIServer:
         if message_type == "open_link":
             context_id = data.get("context_id")
             url = data.get("url")
-            if not isinstance(context_id, str) or not isinstance(url, str):
-                self._queue({"type": "error", "message": "An open_link message needs a context ID and a URL"})
+            if not isinstance(context_id, str | None) or not isinstance(url, str):
+                self._queue({"type": "error", "message": "An open_link message needs a URL, and a context ID if it has one"})
+                return
+
+            # A link with no tab, such as About's, is from the window itself, and only ever a web link.
+            if context_id is None:
+                self._open_web_link(url)
                 return
 
             self._open_link(context_id, url)
@@ -577,6 +617,9 @@ class UIServer:
 
         else:
             self._queue({"type": "error", "message": f"Unknown conversation action: {action!r}"})
+            return
+
+        self._queue_layout()
 
     def _editor_message(self, message_type: str, data: dict[str, Any]) -> None:
         """
@@ -941,6 +984,17 @@ class UIServer:
         except UserError as e:
             self._queue({"type": "error", "message": f"The theme was not changed: {e}"})
 
+    def _set_colours(self, data: dict[str, Any]) -> None:
+        """Change the theme, the custom theme's colours and the saved colour themes, as the colour picker chose."""
+        try:
+            self._host.update_user_settings(**colours_from_window(data.get("colours")))
+
+        except (ValueError, UserError) as e:
+            self._queue({"type": "error", "message": f"The colours were not saved: {e}"})
+            return
+
+        self._queue({"type": "user_settings", "settings": settings_for_window(self._host.user_settings())})
+
     def _user_settings_message(self, message_type: str, data: dict[str, Any]) -> None:
         """Send the user's settings, or change them as the window asks and send them again."""
         if message_type == "set_user_settings":
@@ -952,6 +1006,144 @@ class UIServer:
                 return
 
         self._queue({"type": "user_settings", "settings": settings_for_window(self._host.user_settings())})
+
+    def _report(self, message_type: str, data: dict[str, Any]) -> None:
+        """
+        Send a page of the mindspace's interaction log, or the tokens its conversations have used.
+
+        "get_log" sends the newest entries, or those before the sequence
+        number given as `before`; "get_usage" sends the usage, and
+        "reset_usage" forgets it first, as the Qt desktop's Token Usage does.
+        """
+        if not self._mindspace.has_mindspace():
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        mindspace = self._mindspace
+        if message_type == "get_log":
+            before = data.get("before")
+            if before is not None and (not isinstance(before, int) or isinstance(before, bool) or before < 1):
+                self._queue({"type": "error", "message": "A log page starts before a sequence number"})
+                return
+
+            self._queue({"type": "log", "before": before, **log_page(mindspace, before)})
+            return
+
+        if message_type == "reset_usage":
+            mindspace.reset_usage()
+
+        self._queue({"type": "usage", **usage_report(mindspace)})
+
+    def _open_in_new_window(self, path: Any) -> None:
+        """
+        Start another Humbug window with a mindspace open, as the Qt desktop's Open in New Window does.
+
+        The new window refuses the mindspace if this one, or any other, has it open.
+
+        Args:
+            path: The mindspace's folder, which may start with ~ for the home folder.
+        """
+        folder = os.path.expanduser(path) if isinstance(path, str) else ""
+        if not os.path.isabs(folder) or not os.path.isdir(folder):
+            self._queue({"type": "error", "message": "A new window opens a folder, given as an absolute path"})
+            return
+
+        try:
+            # The environment is inherited as it is: the new window reads the
+            # user's settings from their file, and needs nothing added.
+            subprocess.Popen(  # pylint: disable=consider-using-with
+                [sys.executable, "-m", "ui", folder],
+                close_fds=True,
+                start_new_session=True,
+            )
+
+        except OSError as e:
+            self._queue({"type": "error", "message": f"A new window could not be started: {e}"})
+
+    def _backend_action(self, data: dict[str, Any]) -> None:
+        """
+        Do what the AI Backends page asked of a backend, telling the window how it went.
+
+        "test" tests the connection, "update_models" adds the models the
+        backend lists, "fetched_models" lists those added, "remove_model"
+        removes one, and "pull" has a local Ollama pull one.  The window is sent
+        `backend_status` messages: "working" while a slow action runs, then
+        "success" or "error" with the message to show, and with each the
+        backend's fetched models.
+
+        Args:
+            data: The message, with the action, the backend, and the key, URL or model it needs.
+        """
+        action, backend = data.get("action"), data.get("backend")
+        api_key, url, model = data.get("api_key", ""), data.get("url", ""), data.get("model", "")
+        if (
+            action not in ("test", "update_models", "fetched_models", "remove_model", "pull")
+            or not isinstance(backend, str)
+            or not all(isinstance(value, str) for value in (api_key, url, model))
+        ):
+            self._queue({"type": "error", "message": "A backend_action message needs a known action and a backend"})
+            return
+
+        def status(state: str, message: str) -> None:
+            self._queue({
+                "type": "backend_status",
+                "backend": backend,
+                "action": action,
+                "state": state,
+                "message": message,
+                "models": self._backend_actions.fetched_models(backend),
+            })
+
+        if action in ("fetched_models", "remove_model"):
+            try:
+                if action == "remove_model":
+                    self._backend_actions.remove_model(backend, model)
+
+                status("success", "")
+
+            except ValueError as e:
+                status("error", str(e))
+
+            return
+
+        async def run() -> None:
+            try:
+                if action == "test":
+                    status("success", await self._backend_actions.test_connection(backend, api_key, url))
+
+                elif action == "update_models":
+                    status("success", await self._backend_actions.update_models(backend, api_key, url))
+
+                else:
+                    status("success", await self._backend_actions.pull_model(url, model, lambda text: status("working", text)))
+
+            except ValueError as e:
+                status("error", str(e))
+
+        status("working", {"test": "Testing connection…", "pull": f"Pulling {model}…"}.get(action, "Fetching…"))
+        self._run(run())
+
+    def _mindspace_settings_message(self, message_type: str, data: dict[str, Any]) -> None:
+        """Send the open mindspace's settings, or change them as the window asks and send them again."""
+        settings = self._mindspace.settings() if self._mindspace.has_mindspace() else None
+        if settings is None:
+            self._queue({"type": "error", "message": "No mindspace is open"})
+            return
+
+        backends = AIManager().get_backends()
+        if message_type == "set_mindspace_settings":
+            try:
+                settings = mindspace_settings_from_window(settings, data.get("settings"), backends, AIToolManager())
+                self._mindspace.update_settings(settings)
+
+            except (ValueError, MindspaceError) as e:
+                self._queue({"type": "error", "message": f"The mindspace settings were not saved: {e}"})
+                return
+
+        self._queue({
+            "type": "mindspace_settings",
+            "settings": mindspace_settings_for_window(settings, backends, AIToolManager()),
+        })
 
     def _conversation_file_action(self, data: dict[str, Any]) -> None:
         """Pin, rename, duplicate, delete or add to conversations, as the user asked from the Conversations panel."""
@@ -1176,15 +1368,16 @@ class UIServer:
         try:
             if message_type == "open_path":
                 path, kind, ephemeral = data.get("path"), data.get("context_type"), data.get("ephemeral")
-                if isinstance(path, str) and kind in ("editor", "preview", None) and isinstance(ephemeral, bool):
+                if isinstance(path, str) and kind in ("editor", "preview", "conversation", None) and isinstance(ephemeral, bool):
                     self._tabs.open_path(path, kind, ephemeral)
                     return
 
             elif message_type in ("open_conversation", "open_diff"):
                 path, ephemeral = data.get("path"), data.get("ephemeral")
-                if isinstance(path, str) and isinstance(ephemeral, bool):
+                kind = data.get("context_type", "conversation")
+                if isinstance(path, str) and isinstance(ephemeral, bool) and isinstance(kind, str):
                     if message_type == "open_conversation":
-                        self._tabs.open_conversation(path, ephemeral)
+                        self._tabs.open_conversation(path, ephemeral, kind)
 
                     else:
                         self._tabs.open_diff(path, ephemeral)
@@ -1228,6 +1421,13 @@ class UIServer:
 
         elif message_type == "keep_tab":
             self._tabs.keep(context_id)
+
+        elif message_type == "arrange_tab":
+            action = data.get("action")
+            if not isinstance(action, str):
+                raise ValueError("An arrange_tab message needs an action")
+
+            self._tabs.arrange(context_id, action)
 
         elif message_type == "move_tab":
             column = data.get("column")
@@ -1462,7 +1662,9 @@ class UIServer:
 
         diff = self._registry.get_model(context_id, DiffContext)
         if diff is not None:
-            return RemoteDiffView(context_id, info.path, diff, self._mindspace, self._file_watcher, self._queue)
+            # A diff opened from the journal names its file relative to the mindspace; one from version control, absolutely.
+            path = os.path.join(self._mindspace.mindspace_path(), info.path)
+            return RemoteDiffView(context_id, path, diff, self._mindspace, self._file_watcher, self._queue)
 
         preview = self._registry.get_model(context_id, PreviewContext)
         if preview is not None:
@@ -1534,9 +1736,16 @@ class UIServer:
         """
         Return the open contexts and how they are arranged.
 
+        Each context also names the file it is of as the Files panel names it,
+        relative to the mindspace, and a conversation names its file as the
+        Conversations panel does, so each panel can mark the focused tab's.  A
+        conversation says whether it is responding or waiting for an approval,
+        which the window's title bar counts.
+
         Returns:
             The contexts in column and position order, the focused context, the
-            number of columns, and the context visible in each column.
+            number of columns, the context visible in each column, and Humbug's
+            version, which the window's About Humbug shows.
         """
         contexts = sorted(self._registry.list_all(), key=lambda info: (info.column, info.position))
         return {
@@ -1545,9 +1754,14 @@ class UIServer:
                     "context_id": info.context_id,
                     "context_type": info.context_type,
                     "path": info.path,
+                    "file": mindspace_file(self._mindspace, info.path),
+                    "conversation": (
+                        conversation_file(self._mindspace, info.path) if info.context_type == "conversation" else ""
+                    ),
                     "title": info.title,
                     "is_modified": info.is_modified,
                     "is_ephemeral": info.is_ephemeral,
+                    "activity": self._activity_of(info.context_id),
                     "read_only": info.read_only,
                     "column": info.column,
                     "position": info.position,
@@ -1555,13 +1769,22 @@ class UIServer:
                 for info in contexts
             ],
             "mindspace": self._mindspace.mindspace_path() if self._mindspace.has_mindspace() else "",
-            "theme": window_theme(self._host.user_settings().theme),
+            "theme": window_theme(self._host.user_settings().theme, self._host.user_settings().custom_colors),
+            "palette": {"theme": self._host.user_settings().theme.name, "custom": self._host.user_settings().custom_colors},
+            "font_size": self._host.user_settings().font_size,
+            "font_ligatures": self._host.user_settings().font_ligatures,
+            "version": CURRENT_VERSION,
             "focused_id": self._registry.current_context_id(),
             "num_columns": self._registry.num_columns(),
             "current_by_column": {
                 str(column): context_id for column, context_id in self.current_by_column().items()
             },
         }
+
+    def _activity_of(self, context_id: str) -> str:
+        """Return what a conversation is doing, or "" for any other context or an idle conversation."""
+        model = self._registry.get_model(context_id, ConversationContext)
+        return conversation_activity(model) if model is not None else ""
 
     @staticmethod
     async def _close_writer(writer: asyncio.StreamWriter) -> None:

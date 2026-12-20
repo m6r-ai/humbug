@@ -30,7 +30,7 @@ describe("a response being streamed", () => {
     await form.waitFor();
     const choice = form.locator("select").nth(1);
     assert.match((await choice.locator("option:checked").textContent()) ?? "", /gemma/i);
-    await form.locator("button", { hasText: "OK" }).click();
+    await page.locator("dialog.hb-modal button", { hasText: "OK" }).click();
     await form.waitFor({ state: "detached" });
     await page.locator(".conversation-model", { hasText: /gemma/i }).waitFor();
   });
@@ -58,6 +58,20 @@ describe("a response being streamed", () => {
       return { top: scroller.scrollTop, atEnd: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40 };
     });
   }
+
+  test("is counted in the title bar for as long as it goes on", async () => {
+    const { page } = session;
+    const activity = page.locator(".hb-titlebar-activity");
+    model.reply(paragraphs("counted", 40), 15);
+    await ask("Write a reply to count.");
+    await activity.waitFor();
+    assert.equal(await activity.textContent(), "1");
+    await activity.click();
+    await page.locator(".hb-menu-item", { hasText: "Responding" }).waitFor();
+    await page.keyboard.press("Escape");
+    await stop().waitFor({ state: "hidden" });
+    await activity.waitFor({ state: "hidden" });
+  });
 
   test("arrives a piece at a time, with the view following the end while the user is at it", async () => {
     const { page } = session;
@@ -102,6 +116,6 @@ describe("a response being streamed", () => {
     await stop().waitFor({ state: "hidden", timeout: 10000 });
     await page.getByText("Paragraph 5 of the third reply.").waitFor();
     assert.equal(await page.getByText("Paragraph 399 of the third reply.").count(), 0);
-    assert.equal(model.requests(), 3);
+    assert.equal(model.requests(), 4);
   });
 });

@@ -47,5 +47,7 @@ services are not.
   the build.  The page never builds elements from HTML, so no text from a file or an AI can
   become a style element.
 - Monaco depends on DOMPurify; the window pins a patched release over the one Monaco names.
-- The diff tab does not use Monaco's diff editor yet: the server sends a diff as rows, and Monaco's
-  diff editor needs both texts.
+- The diff tab is Monaco's diff editor too.  The server sends the two versions a diff compares,
+  rebuilt from the rows Humbug's shared diff loader gives, each coloured by Humbug's highlighter,
+  and Monaco works out the differences as it draws them.  The diff loader decides whether there is
+  a diff and what it compares; the window only decides how it looks.

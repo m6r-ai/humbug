@@ -7,7 +7,7 @@ import os
 import pytest
 
 from mindspace.mindspace import Mindspace
-from ui.conversation_panel import ConversationPanel
+from ui.conversation_panel import ConversationPanel, conversation_file
 from ui.ui_file_watcher import UIFileWatcher
 from user.user_file_sort_order import UserFileSortOrder
 from user.user_settings import UserSettings
@@ -122,3 +122,18 @@ def test_pinned_conversations_are_sent_apart_and_left_out_of_their_folder(mindsp
     assert sorted(node["name"] for node in message["tree"]) == ["Work", "other"]
     assert all(node["pinned"] for node in message["pinned"])
     assert [node["can_pin"] for node in message["tree"]] == [True, True]
+
+
+def test_a_conversation_tab_names_its_file_as_the_panel_does(mindspace):
+    """A conversation in the conversations folder is named from that folder, with "/" between its parts."""
+    path = _conversation(mindspace, os.path.join("work", "a.conv"), ["1"])
+
+    assert conversation_file(mindspace, path) == "work/a.conv"
+
+
+def test_a_file_outside_the_conversations_folder_names_no_conversation(mindspace):
+    """A conversation file elsewhere in the mindspace, or a file that is not one, is not in the panel."""
+    elsewhere = os.path.join(mindspace.mindspace_path(), "saved.conv")
+
+    assert conversation_file(mindspace, elsewhere) == ""
+    assert conversation_file(mindspace, os.path.join(mindspace.conversations_dir(), "notes.txt")) == ""

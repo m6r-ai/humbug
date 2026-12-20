@@ -1,0 +1,104 @@
+import { h } from "../dom.ts";
+import { makeButton } from "../ui/button.ts";
+import { icon } from "../ui/icons.ts";
+
+/**
+ * What the title bar asks the window to do.
+ */
+export interface TitleBarActions {
+  back(): void;
+  forward(): void;
+  /** Open the Quick Switcher. */
+  search(): void;
+  newConversation(): void;
+  /** Show the conversations that are responding or waiting, under the given button. */
+  showActivity(anchor: HTMLElement): void;
+  /** Show the conversation commands, under the given button. */
+  showConversationMenu(anchor: HTMLElement): void;
+}
+
+/**
+ * The bar across the top of the window: back and forward through the tabs focused, a search box
+ * naming the mindspace, the conversations at work, and a button for a new conversation.
+ *
+ * On a Mac it is also the window's title bar, which the window is moved by.
+ */
+export class TitleBar {
+  readonly element: HTMLElement;
+  private readonly backButton: HTMLButtonElement;
+  private readonly forwardButton: HTMLButtonElement;
+  private readonly search: HTMLButtonElement;
+  private readonly searchName: HTMLElement;
+  private readonly activity: HTMLButtonElement;
+  private readonly controls: HTMLElement[];
+
+  constructor(actions: TitleBarActions, mac: boolean, searchShortcut: string) {
+    this.backButton = makeButton({ label: "Go Back", icon: "back", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.back() });
+    this.forwardButton = makeButton({
+      label: "Go Forward", icon: "forward", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.forward(),
+    });
+    this.searchName = h("span", { className: "hb-titlebar-search-name" });
+    this.search = h("button", {
+      className: "hb-titlebar-search",
+      attributes: { type: "button", title: `Quick Switcher${searchShortcut === "" ? "" : ` (${searchShortcut})`}` },
+      children: [icon("search", 14), this.searchName, h("kbd", { className: "hb-titlebar-shortcut", text: searchShortcut })],
+    });
+    this.search.addEventListener("click", () => actions.search());
+    this.activity = h("button", { className: "hb-titlebar-activity", attributes: { type: "button" } });
+    this.activity.addEventListener("click", () => actions.showActivity(this.activity));
+    const chat = makeButton({
+      label: "New Conversation", icon: "newConversation", kind: "ghost", size: "sm", iconOnly: true,
+      onClick: () => actions.newConversation(),
+    });
+    const more = makeButton({
+      label: "Conversation Commands", icon: "chevronDown", kind: "ghost", size: "sm", iconOnly: true,
+      onClick: () => actions.showConversationMenu(more),
+    });
+    more.setAttribute("aria-haspopup", "menu");
+    more.classList.add("hb-titlebar-more");
+    this.controls = [this.backButton, this.forwardButton, this.search, chat, more];
+    this.element = h("header", {
+      className: `hb-titlebar hb-chrome${mac ? " hb-titlebar-mac" : ""}`,
+      attributes: { "aria-label": "Title bar" },
+      children: [
+        h("div", { className: "hb-titlebar-nav", children: [this.backButton, this.forwardButton] }),
+        h("div", { className: "hb-titlebar-centre", children: [this.search, this.activity] }),
+        h("div", { className: "hb-titlebar-chat", children: [chat, more] }),
+      ],
+    });
+    this.setActivity(0, 0);
+  }
+
+  /** Name the open mindspace in the search box, or show no controls when none is open. */
+  setMindspace(name: string | null): void {
+    this.searchName.textContent = name === null ? "Humbug" : `Search ${name}`;
+    for (const control of this.controls) {
+      control.hidden = name === null;
+    }
+
+    if (name === null) {
+      this.setActivity(0, 0);
+    }
+  }
+
+  /** Enable Back and Forward as there are tabs to go to. */
+  setNavigation(canGoBack: boolean, canGoForward: boolean): void {
+    this.backButton.disabled = !canGoBack;
+    this.forwardButton.disabled = !canGoForward;
+  }
+
+  /** Show how many conversations are at work, marking those that wait for the user. */
+  setActivity(responding: number, waiting: number): void {
+    const count = responding + waiting;
+    this.activity.hidden = count === 0;
+    this.activity.dataset.state = waiting > 0 ? "waiting" : "responding";
+    const parts = [
+      responding > 0 ? `${responding} responding` : "",
+      waiting > 0 ? `${waiting} waiting for approval` : "",
+    ].filter((part) => part !== "");
+    const label = `Conversations at work: ${parts.join(", ")}`;
+    this.activity.setAttribute("aria-label", label);
+    this.activity.title = label;
+    this.activity.replaceChildren(h("span", { className: "hb-titlebar-dot" }), h("span", { text: String(count) }));
+  }
+}

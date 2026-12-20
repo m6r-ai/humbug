@@ -1,16 +1,24 @@
+import re
 from dataclasses import replace
 from typing import Any, TypeGuard
 
 from ai import AIBackendSettings, AIManager
 from user.color_theme import ColorTheme
+from user.language_code import LanguageCode
 from user.user_file_sort_order import UserFileSortOrder
 from user.user_settings import UserSettings
 
 
-SWITCHES = ("allow_external_file_access", "allow_external_http_access")
+SWITCHES = ("allow_external_file_access", "allow_external_http_access", "font_ligatures", "check_for_updates")
 LISTS = ("external_file_allowlist", "external_file_denylist", "external_http_allowlist", "external_http_denylist")
 MAX_LIST_ENTRIES = 1000
 MAX_TEXT = 4096
+FONT_SIZES = (8.0, 24.0)
+MAX_ROLES = 500
+MAX_SAVED_THEMES = 100
+MAX_THEME_NAME = 100
+_ROLE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def settings_for_window(settings: UserSettings) -> dict[str, Any]:
@@ -24,13 +32,23 @@ def settings_for_window(settings: UserSettings) -> dict[str, Any]:
         settings: The user's settings.
 
     Returns:
-        The theme and the themes to choose from, the file order, file and web
-        access with their lists, and each AI backend's state.
+        The theme and the themes to choose from, with the custom theme's
+        colours and the colour themes saved, the language and the languages,
+        the font size (None for the system's) and its limits, ligatures,
+        whether to check for updates, the file order, file and web access with
+        their lists, and each AI backend's state.
     """
     manager = AIManager()
     return {
         "theme": settings.theme.name,
         "themes": [theme.name for theme in ColorTheme],
+        "custom_colors": settings.custom_colors,
+        "saved_color_themes": settings.saved_color_themes,
+        "active_custom_theme_name": settings.active_custom_theme_name,
+        "language": settings.language.name,
+        "languages": [language.name for language in LanguageCode],
+        "font_size": settings.font_size,
+        "font_sizes": list(FONT_SIZES),
         "file_sort_order": settings.file_sort_order.value,
         **{name: getattr(settings, name) for name in SWITCHES},
         **{name: list(getattr(settings, name)) for name in LISTS},
@@ -55,6 +73,78 @@ def _is_text(value: Any) -> TypeGuard[str]:
 def _is_list(value: Any) -> TypeGuard[list[str]]:
     """Return True if a value is a list of patterns."""
     return isinstance(value, list) and len(value) <= MAX_LIST_ENTRIES and all(_is_text(entry) for entry in value)
+
+
+def _colours(value: Any) -> dict[str, dict[str, str]]:
+    """
+    Check colours chosen for the custom theme: by colour role, then by mode, a `#rrggbb` colour.
+
+    Raises:
+        ValueError: If they are not colours the colour picker could choose.
+    """
+    if not isinstance(value, dict) or len(value) > MAX_ROLES:
+        raise ValueError("Colours must be sent as an object of roles")
+
+    colours: dict[str, dict[str, str]] = {}
+    for role, by_mode in value.items():
+        if not isinstance(role, str) or not _ROLE.fullmatch(role) or not isinstance(by_mode, dict):
+            raise ValueError(f"Not a colour role: {role!r}")
+
+        valid = (
+            mode in ("LIGHT", "DARK") and isinstance(colour, str) and _COLOUR.fullmatch(colour)
+            for mode, colour in by_mode.items()
+        )
+        if not all(valid):
+            raise ValueError(f"The colours for {role} are not #rrggbb colours for LIGHT or DARK")
+
+        if by_mode:
+            colours[role] = dict(by_mode)
+
+    return colours
+
+
+def colours_from_window(value: Any) -> dict[str, Any]:
+    """
+    Check what the colour picker sends, and return it as fields to change.
+
+    Args:
+        value: The theme, the custom theme's colours, the saved colour themes,
+            and which saved theme is in use, or None for none.
+
+    Returns:
+        The fields to change, by name.
+
+    Raises:
+        ValueError: If anything sent is not something the colour picker could choose.
+    """
+    if not isinstance(value, dict):
+        raise ValueError("Colours must be sent as an object")
+
+    theme = value.get("theme")
+    if not isinstance(theme, str) or theme not in ColorTheme.__members__:
+        raise ValueError(f"Unknown theme: {theme!r}")
+
+    saved = value.get("saved_color_themes")
+    if not isinstance(saved, dict) or len(saved) > MAX_SAVED_THEMES:
+        raise ValueError("Saved colour themes must be sent as an object")
+
+    saved_themes: dict[str, dict[str, dict[str, str]]] = {}
+    for name, colours in saved.items():
+        if not isinstance(name, str) or not name.strip() or len(name) > MAX_THEME_NAME:
+            raise ValueError(f"Not a colour theme's name: {name!r}")
+
+        saved_themes[name] = _colours(colours)
+
+    active = value.get("active_custom_theme_name")
+    if active is not None and active not in saved_themes:
+        raise ValueError(f"No colour theme is saved as {active!r}")
+
+    return {
+        "theme": ColorTheme[theme],
+        "custom_colors": _colours(value.get("custom_colors")),
+        "saved_color_themes": saved_themes,
+        "active_custom_theme_name": active,
+    }
 
 
 def changes_from_window(settings: UserSettings, value: Any) -> dict[str, Any]:
@@ -84,6 +174,20 @@ def changes_from_window(settings: UserSettings, value: Any) -> dict[str, Any]:
         raise ValueError(f"Unknown theme: {theme!r}")
 
     changes["theme"] = ColorTheme[theme]
+    language = value.get("language")
+    if not isinstance(language, str) or language not in LanguageCode.__members__:
+        raise ValueError(f"Unknown language: {language!r}")
+
+    changes["language"] = LanguageCode[language]
+    font_size = value.get("font_size")
+    if font_size is not None and (
+        isinstance(font_size, bool)
+        or not isinstance(font_size, (int, float))
+        or not FONT_SIZES[0] <= font_size <= FONT_SIZES[1]
+    ):
+        raise ValueError(f"The font size must be between {FONT_SIZES[0]:g} and {FONT_SIZES[1]:g}, or none")
+
+    changes["font_size"] = None if font_size is None else float(font_size)
     try:
         changes["file_sort_order"] = UserFileSortOrder(value.get("file_sort_order"))
 

@@ -29,7 +29,7 @@ describe("FolderTree", () => {
     assert.deepEqual(tree.openFolders(), ["", "docs"]);
     assert.deepEqual(
       tree.rows().map((row) => [row.path, row.depth, row.expanded]),
-      [["docs", 0, true], ["docs/b.md", 1, false], ["a.md", 0, false]],
+      [["", 0, true], ["docs", 1, true], ["docs/b.md", 2, false], ["a.md", 1, false]],
     );
   });
 
@@ -49,6 +49,35 @@ describe("FolderTree", () => {
     tree.receive(folder("docs", [], true));
 
     assert.deepEqual(tree.openFolders(), [""]);
-    assert.deepEqual(tree.rows().map((row) => row.expanded), [false]);
+    assert.deepEqual(tree.rows().map((row) => row.expanded), [true, false]);
+  });
+
+  test("the mindspace is the first row, named as its folder is", () => {
+    const tree = new FolderTree("project");
+    tree.receive(folder("", [["a.md", false]]));
+
+    assert.deepEqual(tree.rows()[0], { path: "", name: "project", depth: 0, isDir: true, expanded: true });
+  });
+
+  test("closing the mindspace hides its contents and keeps which folders were open", () => {
+    const tree = new FolderTree("project");
+    tree.receive(folder("", [["docs", true]]));
+    tree.toggle("docs");
+    tree.toggle("");
+
+    assert.deepEqual(tree.rows().map((row) => row.path), [""]);
+    assert.deepEqual(tree.openFolders(), ["", "docs"]);
+    tree.toggle("");
+    assert.deepEqual(tree.rows().map((row) => row.path), ["", "docs"]);
+  });
+
+  test("revealing a file opens the folders it is in", () => {
+    const tree = new FolderTree();
+    tree.toggle("");
+
+    assert.equal(tree.reveal("src/util/strings.py"), true);
+    assert.deepEqual(tree.openFolders(), ["", "src", "src/util"]);
+    assert.equal(tree.rows()[0].expanded, true);
+    assert.equal(tree.reveal("src/util/other.py"), false);
   });
 });

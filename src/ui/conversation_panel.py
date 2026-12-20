@@ -19,6 +19,29 @@ def _created(path: str) -> float:
     return float(getattr(status, "st_birthtime", status.st_ctime))
 
 
+
+def conversation_file(mindspace: Mindspace, path: str) -> str:
+    """
+    Return a conversation tab's file as the Conversations panel names it, so the panel can mark it.
+
+    Args:
+        mindspace: The open mindspace.
+        path: The tab's path.
+
+    Returns:
+        The path relative to the conversations folder, with "/" between its
+        parts, or "" if it is not a conversation file in that folder.
+    """
+    if not path.endswith(CONVERSATION_SUFFIX) or not mindspace.has_mindspace():
+        return ""
+
+    root = os.path.realpath(mindspace.conversations_dir())
+    absolute = os.path.realpath(path)
+    if os.path.commonpath([absolute, root]) != root:
+        return ""
+
+    return os.path.relpath(absolute, root).replace(os.sep, "/")
+
 class ConversationPanel:
     """
     Sends the window the mindspace's conversations, as the Qt desktop's Conversations panel shows them.

@@ -28,18 +28,20 @@ The tokens are CSS custom properties in `client/src/styles/tokens.css`, all pref
 | Sizes | `--hb-control-sm/md/lg`, `--hb-rail-width`, `--hb-tab-height`, `--hb-status-height`, `--hb-sash-size`, `--hb-row-height` | |
 | Motion | `--hb-duration-fast/normal`, `--hb-ease` | Both durations become 0 when the system asks for reduced motion |
 | Layers | `--hb-z-sash`, `-overlay`, `-menu`, `-dialog`, `-toast`, `-tooltip` | |
-| Brand | `--hb-brand`, `--hb-brand-gradient` | Violet, and the cyan-to-magenta gradient of Humbug's icon |
-| Surfaces | `--hb-bg-canvas`, `-sunken`, `-surface`, `-raised`, `-overlay`, `-chrome`, `-rail`, `-hover`, `-pressed`, `-selected`, `-input`, `-user-message` | From darkest to lightest in the dark theme: canvas is the editor's background, overlay a menu's |
+| Brand | `--hb-brand`, `--hb-brand-gradient`, `--hb-brand-soft`, `--hb-brand-border` | Violet, and the cyan-to-magenta gradient of Humbug's icon; the soft and border tints are mixed from the brand, so they follow the theme |
+| Surfaces | `--hb-bg-canvas`, `-sunken`, `-surface`, `-raised`, `-overlay`, `-chrome`, `-rail`, `-hover`, `-pressed`, `-selected`, `-input`, `-user-message`, `-sidebar`, `-tabbar`, `-code` | From darkest to lightest in the dark theme: canvas is the editor's background, overlay a menu's |
 | Lines | `--hb-border`, `--hb-border-strong`, `--hb-border-input` | |
 | Text | `--hb-text`, `-strong`, `-muted`, `-subtle`, `-heading`, `-link`, `-on-accent`, `-ephemeral` | Headings are warm in the dark theme and blue in the light one, as in Qt |
-| Intent | `--hb-accent(-hover/-pressed)`, `--hb-danger(-hover/-text)`, `--hb-success`, `--hb-warning`, `--hb-ai` | |
+| Intent | `--hb-accent(-hover/-pressed)`, `--hb-danger(-hover/-text/-soft/-border)`, `--hb-success`, `--hb-warning`, `--hb-ai` | The accent is Qt's blue, for the main action; the brand marks where Humbug and its AI are |
+| Measure | `--hb-measure` | The widest a column of text runs: a conversation, a preview |
 | Find | `--hb-found`, `--hb-found-current` | |
 | Elevation | `--hb-shadow-1/2/3`, `--hb-scrim` | |
 
 The older names the window's first styles used (`--background`, `--surface`, `--text` and the rest)
 are kept as aliases of the tokens while those styles move over; new code uses the `--hb-` names.
-The syntax colours (`--syntax-0` … `--syntax-21`) and diff colours stay in `style.css`, since they
-follow Humbug's highlighter's styles rather than the design system's roles.
+The syntax colours (`--syntax-0` … `--syntax-21`) stay in `style.css`, since they follow Humbug's
+highlighter's styles rather than the design system's roles.  A diff's added and removed lines are
+tints of `--hb-success` and `--hb-danger`, given to Monaco's theme in `src/monaco.ts`.
 
 ## Themes
 
@@ -48,6 +50,14 @@ user's theme is a user setting the server sends with the layout; `theme.ts` reso
 the page sets `data-theme` on the root element.  A theme is a block of surface, text and intent
 tokens in `tokens.css`; adding one means adding a block and a value of the setting, and no component
 changes.
+
+The Qt desktop's other themes (colour-blind, Ocean Light and a custom theme) are colours for its
+palette roles.  `palette.ts` maps each token to the role it is coloured from (`TOKEN_ROLES`), and
+the page sets the resolved colours on the root element as inline custom properties, over the dark
+or light block the theme is lightest or darkest like.  So a component still names only tokens.
+Some tokens are defined from others in a block of their own (`--hb-bg-tab-active`, `--hb-vcs-*`,
+`--hb-switch-on`), so a palette that colours the role they come from colours them too.  The font
+size scales the `--hb-text-*` tokens, and `--hb-code-ligatures` turns code ligatures on or off.
 
 ## Components
 
@@ -59,12 +69,61 @@ Components live in `client/src/ui/` and are plain functions or classes that buil
 | Icon | `ui/icons.ts` | Line icons on a 16-unit grid, drawn in the text colour, hidden from screen readers |
 | Button | `ui/button.ts` | `primary`, `secondary`, `ghost` and `danger`, in two sizes; an icon-only button carries its label for screen readers and as a tooltip, with its shortcut |
 | Dialog | `ui/dialog.ts`, used by `confirm.ts` | Native modal `<dialog>`: the rest of the window is inert, Escape cancels, focus returns to where it was; the main choice is on the right and first for the keyboard; a choice that deletes, discards or stops is drawn as danger |
+| Modal | `ui/modal.ts`, used by Settings, a conversation's settings and About | A native modal `<dialog>` holding a pane rather than a question: a titled header with a close button, a body that scrolls, and an optional footer of actions; Escape closes it and focus returns to where it was |
+| Switch, select, badge | `components.css` (`hb-switch`, `hb-select`, `hb-badge`) | A switch is a checkbox with the `switch` role, drawn as a track and knob; a select and a number field share the fields' look; a badge is a small rounded label, green when it reports something done |
+| Logo | `ui/logo.ts` | Humbug's icon from the build, decorative, for the empty column, the picker and About |
 | Menu | `menu.ts` | Context menu with roving focus: arrow keys, Home and End, first-letter search; opens below the focused element when opened from the keyboard; Escape and Tab close it and give the keyboard back |
 | Notifications | `ui/notifications.ts` | Toasts in the bottom right: info, success, warning, error; errors last longest and are announced at once; none closes under the pointer; a repeated message renews rather than stacks; at most four at a time |
 | Sash | `ui/sash.ts` | Resizes what is either side of it: pointer capture while dragging, arrow keys as a `separator`, double click to reset |
 | Activity rail | `main.ts` (`rail`) | The sidebar's panels as a vertical tab list: arrow keys move, Enter shows, choosing the shown panel again hides the sidebar |
 | Status bar | `workbench/status-bar.ts` | The open mindspace, and the focused tab's kind, place and state |
 | Code editor | `editor.ts`, `monaco.ts` | Monaco, themed from the tokens when the theme changes: canvas background, brand cursor, the find colours, and Humbug's syntax colours for its semantic tokens |
+
+## Patterns
+
+How the panes use the tokens and components, so a new pane looks like the others.
+
+- **Rows.** A sidebar row is 26px, inset from the sidebar's edges, rounded, with a chevron for a
+  folder and a kind icon before its name; folders' icons are in the brand colour.  Group headings
+  are small capitals in the subtle text colour.
+- **Tabs.** Each tab shows its kind's icon; the shown tab takes the canvas colour and a line along
+  its top, in the brand's gradient while its column has the keyboard focus.  The close button is
+  an icon-only ghost button, shown on hover and on the shown tab.
+- **Conversations.** Each message has a round avatar for who wrote it: the gradient for the AI,
+  the brand tint for the user, quiet grey for everything else.  The AI's text runs on the canvas;
+  the user's sits in a brand-tinted card.  Reasoning is quieter and set off by a rule; tool calls
+  and their results are folded pills until opened; an error is a danger-tinted card.  A response
+  still arriving pulses beside its author.  The prompt, the model, Settings, Stop and Send are one
+  rounded box that takes the brand's ring while the prompt has focus, and the prompt grows with
+  what is written.
+- **Markdown.** Headings in the theme's heading colour, code blocks with their language in a strip
+  along their top, tables with a shaded header and rounded border, quotations in a brand-tinted
+  block.  The same styles serve conversations and previews.
+- **Fields.** Every text field and choice outside Monaco shares one look: the strong border, the
+  input background, and the brand's ring on focus.
+- **Overlays.** The find bar floats over the top right of its tab; the Quick Switcher, menus and
+  dialogs are raised with the larger shadows and come in with a short movement.
+- **Empty states.** An empty column shows Humbug's logo and name, and the commands that open
+  something, with their shortcuts, each a button.
+- **Settings.** A page list on the left in two groups, all mindspaces and this mindspace, and each
+  page a title, a sentence on what it is for, and rows of a label, a description and a control.
+  Apply is enabled only once something has changed.  A smaller form, such as a conversation's
+  settings, groups its rows under section headings (`settings-section`) and shows values it does
+  not edit as text (`settings-value`).  An action that reports back, such as testing a backend's
+  connection, shows its state under its row (`settings-action-status`, working, success or error).
+- **Reports.** The Mindspace Log and Token Usage are modals with a refresh and, for the usage, a
+  total, stat cards and a bar per model; an action that cannot be undone confirms inline.
+- **Menus.** Items can be split into groups by a separator (`hb-menu-separator`).
+- **The title bar.** Navigation on the left, a search box in the centre with the conversations at
+  work joined to its right edge (a pulsing brand dot while responding, a still warning dot while
+  one waits for the user), and the conversation button on the right.  Its height is
+  `--hb-titlebar-height`; on a Mac it starts after `--hb-titlebar-inset`, the room the window's
+  own buttons take.
+- **The file tree.** The mindspace is the first row, in small capitals.  The row the keyboard is on
+  is shaded; the focused tab's file takes the brand tint and a gradient bar on its left.
+
+`npm run screenshots` saves every main screen in both themes (`client/e2e/screenshot.ts`), and is
+how a change to the design is checked by eye.
 
 ## Accessibility
 

@@ -6,7 +6,7 @@ import type { JournalMessage, JournalRow } from "./protocol.ts";
  * What the Journal panel asks of Humbug.
  */
 export interface JournalPanelActions {
-  act(action: "view" | "compare" | "revert" | "restore", sequence: number): void;
+  act(action: "view" | "view_replaced" | "compare" | "revert" | "restore" | "forget_through" | "forget_all", sequence: number): void;
 }
 
 function when(timestamp: string): string {
@@ -33,6 +33,10 @@ export class JournalPanel {
     this.list = document.createElement("div");
     this.list.className = "panel-list";
     this.element.append(this.list);
+    // Outside a row, as in the Qt desktop, the whole history can be forgotten.
+    this.element.addEventListener("contextmenu", (event) => {
+      showMenu(event, [{ label: "Forget All Changes…", action: () => this.actions.act("forget_all", 0) }]);
+    });
   }
 
   receive(message: JournalMessage): void {
@@ -94,14 +98,22 @@ export class JournalPanel {
       }
     });
     item.addEventListener("contextmenu", (event) => {
+      event.stopPropagation();
       showMenu(event, [
-        { label: "Compare with Current", action: file ? () => this.actions.act("compare", entry.sequence) : null },
         {
-          label: "View This Version",
+          label: "View the Version This Change Produced",
           action: file && entry.operation !== "delete" ? () => this.actions.act("view", entry.sequence) : null,
         },
+        {
+          label: "View the Version This Change Replaced",
+          action: file && entry.replaced ? () => this.actions.act("view_replaced", entry.sequence) : null,
+        },
+        { label: "Compare with Current", action: file && entry.replaced ? () => this.actions.act("compare", entry.sequence) : null },
+        "separator",
         { label: "Revert This Change…", action: entry.revertable ? () => this.actions.act("revert", entry.sequence) : null },
         { label: "Restore to This Point…", action: () => this.actions.act("restore", entry.sequence) },
+        "separator",
+        { label: "Forget This Change and Everything Before It…", action: () => this.actions.act("forget_through", entry.sequence) },
       ]);
     });
     return item;

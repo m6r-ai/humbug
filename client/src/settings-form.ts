@@ -1,4 +1,6 @@
-import { button } from "./dom.ts";
+import { makeButton } from "./ui/button.ts";
+import { h } from "./dom.ts";
+import { display, section, setting } from "./settings-rows.ts";
 import type { ConversationSettings, ConversationSettingsMessage, ModelChoice } from "./protocol.ts";
 import {
   chosenModel,
@@ -19,6 +21,8 @@ export interface SettingsFormActions {
   apply(settings: ConversationSettings, all: boolean): void;
   /** Put the form away. */
   close(): void;
+  /** Where the form's buttons go, if not at its end: a dialog's footer. */
+  footer?: HTMLElement;
 }
 
 const ALL_PROVIDERS = "";
@@ -30,25 +34,21 @@ function option(value: string, text: string): HTMLOptionElement {
   return element;
 }
 
-function field(label: string, control: HTMLElement): HTMLLabelElement {
-  const row = document.createElement("label");
-  row.className = "settings-field";
-  const name = document.createElement("span");
-  name.textContent = label;
-  row.append(name, control);
-  return row;
-}
-
 /**
  * A conversation's settings: its model, reasoning, effort and temperature.
  *
  * It offers what the Qt desktop's conversation settings offer, from the
- * choices Humbug sends; which model supports what is decided there, not here.
+ * choices Humbug sends, laid out as it lays them out: the model's settings,
+ * and then what the model can take in and give out.  Which model supports
+ * what is decided there, not here.  Given actions, it has its own buttons:
+ * Apply keeps it open and OK puts it away, and the settings can be applied to
+ * every open conversation and made the default.  Without actions it is part
+ * of a larger form, such as the mindspace's settings, which reads its value.
  */
 export class SettingsForm {
   readonly element: HTMLElement;
   private readonly models: ModelChoice[];
-  private readonly actions: SettingsFormActions;
+  private readonly actions: SettingsFormActions | undefined;
   private settings: ConversationSettings;
   private readonly provider: HTMLSelectElement;
   private readonly model: HTMLSelectElement;
@@ -56,43 +56,49 @@ export class SettingsForm {
   private readonly effort: HTMLSelectElement;
   private readonly effortField: HTMLElement;
   private readonly temperature: HTMLInputElement;
-  private readonly limits: HTMLElement;
+  private readonly contextWindow: HTMLElement;
+  private readonly maxOutput: HTMLElement;
   private readonly allRow: HTMLElement;
   private readonly okButton: HTMLButtonElement;
+  private readonly applyButton: HTMLButtonElement;
+  /** The settings as last applied, to tell whether Apply has anything to do. */
+  private applied: string;
 
-  constructor(message: ConversationSettingsMessage, actions: SettingsFormActions) {
+  constructor(message: Pick<ConversationSettingsMessage, "settings" | "models">, actions?: SettingsFormActions) {
     this.models = message.models;
     this.actions = actions;
     this.settings = message.settings;
 
     this.element = document.createElement("div");
     this.element.className = "settings-form";
-    const heading = document.createElement("div");
-    heading.className = "settings-heading";
-    heading.textContent = "Conversation Settings";
-    this.element.append(heading);
 
-    this.provider = document.createElement("select");
-    this.model = document.createElement("select");
-    this.reasoning = document.createElement("select");
-    this.effort = document.createElement("select");
-    this.temperature = document.createElement("input");
+    this.provider = h("select", { className: "hb-select" });
+    this.model = h("select", { className: "hb-select" });
+    this.reasoning = h("select", { className: "hb-select" });
+    this.effort = h("select", { className: "hb-select" });
+    this.temperature = h("input", { className: "hb-input hb-input-number" });
     this.temperature.type = "number";
     this.temperature.min = "0";
     this.temperature.max = "1";
     this.temperature.step = "0.1";
     this.temperature.value = String(this.settings.temperature);
-    this.limits = document.createElement("div");
-    this.limits.className = "settings-limits";
-    this.effortField = field("Reasoning Effort", this.effort);
-    this.allRow = document.createElement("div");
-    this.allRow.className = "settings-all";
-    this.okButton = button("OK", "primary", () => this.apply(false));
+    this.contextWindow = h("span", { className: "settings-value" });
+    this.maxOutput = h("span", { className: "settings-value" });
+    this.effortField = setting("Reasoning Effort", this.effort);
+    this.allRow = h("div", { className: "settings-row-control settings-all" });
+    this.okButton = makeButton({ label: "OK", kind: "primary", onClick: () => this.apply(true) });
+    this.applyButton = makeButton({ label: "Apply", kind: "secondary", disabled: true, onClick: () => this.apply(false) });
+    this.applied = JSON.stringify(this.settings);
 
     if (this.models.length === 0) {
       const none = document.createElement("p");
+      none.className = "settings-none";
       none.textContent = "No AI backend is configured, so there are no models to choose from.";
-      this.element.append(none, this.buttonRow());
+      this.element.append(none);
+      if (actions !== undefined) {
+        (actions.footer ?? this.element).append(...this.buttons(actions));
+      }
+
       return;
     }
 
@@ -113,28 +119,77 @@ export class SettingsForm {
     });
 
     this.element.append(
-      field("Provider", this.provider),
-      field("AI Model", this.model),
-      field("Reasoning Capabilities", this.reasoning),
+      section("Model Settings"),
+      setting("Provider", this.provider),
+      setting("AI Model", this.model),
+      setting("Reasoning Capabilities", this.reasoning),
       this.effortField,
-      field("Temperature", this.temperature),
-      this.limits,
-      this.allRow,
-      this.buttonRow(),
+      setting("Temperature", this.temperature),
     );
-    this.fillModels();
-    this.showApplyToAll();
-  }
-
-  private buttonRow(): HTMLElement {
-    const row = document.createElement("div");
-    row.className = "settings-buttons";
-    row.append(button("Cancel", "", () => this.actions.close()));
-    if (this.models.length > 0) {
-      row.append(this.okButton);
+    if (actions !== undefined) {
+      this.element.append(
+        h("div", {
+          className: "settings-row",
+          children: [
+            h("div", {
+              className: "settings-row-text",
+              children: [
+                h("span", { className: "settings-row-label", text: "Apply to All Open Conversations" }),
+                h("p", { className: "settings-row-description", text: "Use these settings in every open conversation, and for new ones." }),
+              ],
+            }),
+            this.allRow,
+          ],
+        }),
+      );
+      this.showApplyToAll();
     }
 
-    return row;
+    this.element.append(
+      section("Model Information"),
+      display("Context Window", this.contextWindow),
+      display("Max Output Tokens", this.maxOutput),
+    );
+    if (actions !== undefined) {
+      (actions.footer ?? this.element).append(...this.buttons(actions));
+    }
+
+    for (const control of [this.provider, this.model, this.reasoning, this.effort, this.temperature]) {
+      control.addEventListener("change", () => this.noteChange());
+      control.addEventListener("input", () => this.noteChange());
+    }
+
+    this.fillModels();
+  }
+
+  /**
+   * Return the settings chosen, or null if there is no model to choose or the temperature is out of range.
+   */
+  value(): ConversationSettings | null {
+    if (this.selected() === undefined) {
+      return null;
+    }
+
+    const temperature = Number(this.temperature.value);
+    if (!Number.isFinite(temperature) || temperature < 0 || temperature > 1) {
+      this.temperature.setCustomValidity("The temperature must be between 0 and 1");
+      this.temperature.reportValidity();
+      return null;
+    }
+
+    this.temperature.setCustomValidity("");
+    return { ...this.settings, temperature };
+  }
+
+  private buttons(actions: SettingsFormActions): HTMLElement[] {
+    const cancel = makeButton({ label: "Cancel", kind: "ghost", onClick: () => actions.close() });
+    return this.models.length > 0 ? [cancel, this.applyButton, this.okButton] : [cancel];
+  }
+
+  /** Enable Apply when the settings differ from those last applied. */
+  private noteChange(): void {
+    const current = this.selected() === undefined ? null : { ...this.settings, temperature: Number(this.temperature.value) };
+    this.applyButton.disabled = current === null || JSON.stringify(current) === this.applied;
   }
 
   private fillModels(): void {
@@ -194,36 +249,54 @@ export class SettingsForm {
     this.effort.disabled = model.efforts.length < 2;
     this.effortField.hidden = model.efforts.length === 0;
     this.temperature.disabled = !takesTemperature(model, this.settings);
-    this.limits.textContent =
-      `Context Window: ${tokens(model.context_window)}  ·  Max Output Tokens: ${tokens(model.max_output_tokens)}`;
+    this.contextWindow.textContent = tokens(model.context_window);
+    this.maxOutput.textContent = tokens(model.max_output_tokens);
+    this.noteChange();
   }
 
-  private showApplyToAll(): void {
+  private showApplyToAll(status = ""): void {
     this.allRow.replaceChildren(
-      button("Set as default for this and all open conversations", "", () => this.confirmApplyToAll()),
+      ...(status === "" ? [] : [h("span", { className: "settings-status", text: status })]),
+      makeButton({ label: "Apply to All…", kind: "secondary", disabled: this.models.length === 0, onClick: () => this.confirmApplyToAll() }),
     );
   }
 
   private confirmApplyToAll(): void {
-    const question = document.createElement("span");
-    question.textContent = "Apply these settings to every open conversation, and make them the default? ";
     this.allRow.replaceChildren(
-      question,
-      button("Yes", "primary", () => this.apply(true)),
-      button("No", "", () => this.showApplyToAll()),
+      h("span", { className: "settings-status", text: "Apply to every open conversation, and make the default?" }),
+      makeButton({ label: "Yes", kind: "primary", onClick: () => this.applyToAll() }),
+      makeButton({ label: "No", kind: "ghost", onClick: () => this.showApplyToAll() }),
     );
   }
 
-  private apply(all: boolean): void {
-    const temperature = Number(this.temperature.value);
-    if (!Number.isFinite(temperature) || temperature < 0 || temperature > 1) {
-      this.temperature.setCustomValidity("The temperature must be between 0 and 1");
-      this.temperature.reportValidity();
+  private applyToAll(): void {
+    const settings = this.value();
+    if (settings === null || this.actions === undefined) {
+      this.showApplyToAll();
       return;
     }
 
-    this.temperature.setCustomValidity("");
-    this.actions.apply({ ...this.settings, temperature }, all);
-    this.actions.close();
+    this.actions.apply(settings, true);
+    this.applied = JSON.stringify(settings);
+    this.noteChange();
+    this.showApplyToAll("Applied to all open conversations.");
+  }
+
+  /** Use the settings for this conversation, and put the form away if asked. */
+  private apply(close: boolean): void {
+    const settings = this.value();
+    if (settings === null || this.actions === undefined) {
+      return;
+    }
+
+    if (JSON.stringify(settings) !== this.applied) {
+      this.actions.apply(settings, false);
+      this.applied = JSON.stringify(settings);
+    }
+
+    this.noteChange();
+    if (close) {
+      this.actions.close();
+    }
   }
 }

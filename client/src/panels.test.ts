@@ -6,7 +6,7 @@ import type { JournalRow } from "./protocol.ts";
 
 function row(sequence: number, timestamp: string): JournalRow {
   return {
-    sequence, path: "a", operation: "write", actor: "ai", timestamp, conversation: "", revertable: true, is_directory: false,
+    sequence, path: "a", operation: "write", actor: "ai", timestamp, conversation: "", revertable: true, replaced: true, is_directory: false,
   };
 }
 

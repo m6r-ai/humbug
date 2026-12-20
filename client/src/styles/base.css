@@ -18,6 +18,11 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* The hidden attribute always hides, whatever display a component gives the element. */
+[hidden] {
+  display: none !important;
+}
+
 /* A desktop window: the chrome's labels are not selected as text; content is. */
 .hb-chrome,
 .tab-bar,
@@ -59,4 +64,9 @@ button {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--hb-text-subtle) padding-box;
+}
+
+/* Code is drawn with ligatures, or without, as the user's settings say. */
+:where(code, pre, kbd, samp, .terminal) {
+  font-variant-ligatures: var(--hb-code-ligatures, normal);
 }

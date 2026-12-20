@@ -221,7 +221,10 @@ class FileActions:
             raise ValueError("Cannot delete folder: folder is not empty.")
 
         if not confirmed:
-            self._send({"type": "file_confirm", "action": "delete", "path": path, "name": os.path.basename(absolute)})
+            self._send({
+                "type": "file_confirm", "action": "delete", "path": path, "name": os.path.basename(absolute),
+                "kind": "folder" if os.path.isdir(absolute) else "file",
+            })
             return
 
         # The tabs showing the path are closed first, as a tab watching a missing
