@@ -107,6 +107,31 @@ describe("what the Qt desktop offers", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("shows the open tabs as an overview and a carousel, to choose one or close one", async () => {
+    const { page } = session;
+    const views = page.locator(".tab-views");
+    const cards = views.locator(".tab-card");
+    const titles = () => cards.locator(".tab-card-title").allTextContents();
+    await command(session, "tabOverview");
+    await views.locator(".tab-views-grid").waitFor();
+    assert.deepEqual(await titles(), ["notes.md", "app.py"]);
+    assert.equal(await views.locator(".tab-card.selected .tab-card-title").textContent(), "app.py");
+
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await views.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.querySelector(".hb-status-focused")?.textContent === "notes.md");
+
+    await page.locator(".hb-rail-action[aria-label='Tab Carousel']").click();
+    await views.locator(".tab-views-stage").waitFor();
+    assert.equal(await views.locator(".tab-card.selected .tab-card-title").textContent(), "notes.md");
+    await page.keyboard.press("Delete");
+    await page.waitForFunction(() => document.querySelectorAll(".tab-views .tab-card").length === 1);
+    assert.deepEqual(await titles(), ["app.py"]);
+    await page.keyboard.press("Escape");
+    await views.waitFor({ state: "detached" });
+  });
+
   test("lays the conversation settings out as the Qt desktop does, with Apply", async () => {
     const { page } = session;
     await command(session, "newConversation");

@@ -207,3 +207,34 @@ export function pageFile(root: string, requestPath: string): string | null {
 export function windowFrame(mac: boolean): BrowserWindowConstructorOptions {
   return mac ? { titleBarStyle: "hidden", trafficLightPosition: { x: 14, y: 12 } } : {};
 }
+
+/**
+ * An area of the window, in the page's own pixels.
+ */
+export interface CaptureArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The largest area the page may ask to be photographed, on each side. */
+const MAX_CAPTURE_SIDE = 16384;
+
+/**
+ * Return the area of the window the page asked to be photographed, or null if what it sent is not one.
+ */
+export function captureArea(value: unknown): CaptureArea | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+
+  const { x, y, width, height } = value as Record<string, unknown>;
+  const sides = [x, y, width, height];
+  if (!sides.every((side) => typeof side === "number" && Number.isFinite(side) && side >= 0 && side <= MAX_CAPTURE_SIDE)) {
+    return null;
+  }
+
+  const area = { x: Math.round(x as number), y: Math.round(y as number), width: Math.round(width as number), height: Math.round(height as number) };
+  return area.width > 0 && area.height > 0 ? area : null;
+}

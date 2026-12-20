@@ -116,7 +116,7 @@ describe("a diff", () => {
     await page.keyboard.press(`${MOD}+End`);
     await page.keyboard.type("\ntotal = count + 41");
     await page.keyboard.press(`${MOD}+s`);
-    await page.waitForFunction(() => !document.querySelector(".tab-item.active .tab-title")?.textContent?.includes("●"));
+    await page.waitForFunction(() => document.querySelector(".tab-item.active.modified") === null);
 
     await page.locator(".hb-rail-tab[aria-label='Journal']").click();
     await page.locator(".panel-list .journal-row", { hasText: "notes.py" }).first().click();

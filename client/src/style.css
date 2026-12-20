@@ -361,6 +361,9 @@ input[type="radio"] {
   display: flex;
   height: var(--hb-tab-height);
   flex: none;
+  align-items: flex-end;
+  gap: 2px;
+  padding: var(--hb-space-1) var(--hb-space-2) 0;
   overflow-x: auto;
   overflow-y: hidden;
   border-bottom: var(--hb-border-width) solid var(--hb-border);
@@ -372,14 +375,42 @@ input[type="radio"] {
   display: none;
 }
 
+/*
+ * A tab is a card whose top corners are rounded.  The shown tab takes the
+ * content's colour and borders, and covers the bar's lower edge, so it reads
+ * as the front of what is below it.
+ */
 .tab-item {
   position: relative;
   display: flex;
+  height: 100%;
   flex: none;
   align-items: center;
   margin-bottom: -1px;
-  border-right: var(--hb-border-width) solid var(--hb-border);
-  transition: background-color var(--hb-duration-fast) var(--hb-ease);
+  border: var(--hb-border-width) solid transparent;
+  border-bottom: none;
+  border-radius: var(--hb-radius-md) var(--hb-radius-md) 0 0;
+  transition:
+    background-color var(--hb-duration-fast) var(--hb-ease),
+    border-color var(--hb-duration-fast) var(--hb-ease);
+}
+
+/* A hairline between two tabs in the back, which the shown tab and the pointer remove. */
+.tab-item + .tab-item::after {
+  position: absolute;
+  top: 30%;
+  bottom: 30%;
+  left: -2px;
+  width: var(--hb-border-width);
+  background: var(--hb-border);
+  content: "";
+}
+
+.tab-item.active::after,
+.tab-item.active + .tab-item::after,
+.tab-item:hover::after,
+.tab-item:hover + .tab-item::after {
+  display: none;
 }
 
 .tab-item:hover {
@@ -387,16 +418,18 @@ input[type="radio"] {
 }
 
 .tab-item.active {
+  border-color: var(--hb-border);
   background: var(--hb-bg-tab-active);
 }
 
 /* The shown tab is marked along its top; in the column being worked in, with the brand's gradient. */
 .tab-item.active::before {
   position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
+  top: -1px;
+  right: -1px;
+  left: -1px;
   height: 2px;
+  border-radius: var(--hb-radius-md) var(--hb-radius-md) 0 0;
   background: var(--hb-border-strong);
   content: "";
 }
@@ -408,16 +441,21 @@ input[type="radio"] {
 .tab {
   display: inline-flex;
   height: 100%;
-  max-width: 240px;
+  max-width: 260px;
   align-items: center;
   gap: var(--hb-space-2);
-  padding: 0 var(--hb-space-1) 0 var(--hb-space-4);
+  padding: 0 var(--hb-space-1) 0 var(--hb-space-3);
   border: none;
   background: none;
   color: var(--hb-text-muted);
   font: inherit;
+  font-size: var(--hb-text-sm);
   white-space: nowrap;
   cursor: pointer;
+}
+
+.tab > svg {
+  flex: none;
 }
 
 .tab .hb-icon {
@@ -426,6 +464,15 @@ input[type="radio"] {
 
 .tab-title {
   overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Where a tab's file is, when another tab has the same name. */
+.tab-hint {
+  overflow: hidden;
+  flex-shrink: 1;
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
   text-overflow: ellipsis;
 }
 
@@ -438,16 +485,20 @@ input[type="radio"] {
   color: var(--hb-brand);
 }
 
+/* A tab that opening another file replaces is shown in italics, its name a little quieter. */
 .tab.ephemeral .tab-title {
   font-style: italic;
+  opacity: 0.85;
 }
 
 .hb-button.tab-close {
+  position: relative;
   width: 20px;
   height: 20px;
-  margin: 0 var(--hb-space-2) 0 var(--hb-space-1);
+  margin: 0 var(--hb-space-1);
   border-radius: var(--hb-radius-sm);
-  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--hb-duration-fast) var(--hb-ease);
 }
 
 .hb-button.tab-close .hb-icon {
@@ -457,8 +508,29 @@ input[type="radio"] {
 
 .tab-item:hover .tab-close,
 .tab-item.active .tab-close,
+.tab-item.modified .tab-close,
 .tab-close:focus-visible {
-  visibility: visible;
+  opacity: 1;
+}
+
+/* A tab with unsaved changes has a dot where its close button is, until the pointer is on the button. */
+.tab-item.modified .tab-close:not(:hover):not(:focus-visible) .hb-icon {
+  visibility: hidden;
+}
+
+.tab-item.modified .tab-close:not(:hover):not(:focus-visible)::after {
+  position: absolute;
+  inset: 0;
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-text-muted);
+  content: "";
+}
+
+.tab-item.active.modified .tab-close:not(:hover):not(:focus-visible)::after {
+  background: var(--hb-text-strong);
 }
 
 .tab-content {

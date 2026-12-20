@@ -328,3 +328,267 @@
     animation: none;
   }
 }
+
+/*
+ * The tab overview and carousel: the open tabs as cards over the columns.
+ * The window behind is dimmed and blurred, so the cards are what is seen.
+ */
+.tab-views {
+  position: fixed;
+  z-index: var(--hb-z-overlay);
+  inset: var(--hb-titlebar-height) 0 0;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--hb-bg-canvas) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  animation: tab-views-in var(--hb-duration-normal) var(--hb-ease);
+  outline: none;
+}
+
+@keyframes tab-views-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.tab-views-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-5) var(--hb-space-7) var(--hb-space-3);
+}
+
+.tab-views-title {
+  margin: 0;
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-lg);
+  font-weight: var(--hb-weight-bold);
+}
+
+.tab-views-count {
+  padding: 0 var(--hb-space-2);
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-bg-raised);
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+  line-height: 20px;
+}
+
+.tab-views-spacer {
+  flex: 1;
+}
+
+.tab-views-keys {
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
+}
+
+.tab-views-modes {
+  display: flex;
+  padding: 2px;
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-sunken);
+}
+
+.tab-views-modes .hb-button[aria-pressed="true"] {
+  background: var(--hb-bg-raised);
+  color: var(--hb-text-strong);
+  box-shadow: var(--hb-shadow-1);
+}
+
+.tab-views-body {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.tab-views-grid {
+  display: grid;
+  align-content: start;
+  gap: var(--hb-space-6);
+  padding: var(--hb-space-4) var(--hb-space-7) var(--hb-space-7);
+  overflow-y: auto;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.tab-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-lg);
+  background: var(--hb-bg-surface);
+  box-shadow: var(--hb-shadow-2);
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: none;
+  transition:
+    border-color var(--hb-duration-fast) var(--hb-ease),
+    box-shadow var(--hb-duration-normal) var(--hb-ease),
+    translate var(--hb-duration-normal) var(--hb-ease),
+    opacity var(--hb-duration-normal) var(--hb-ease);
+}
+
+.tab-views-grid .tab-card:hover {
+  border-color: var(--hb-border-strong);
+  box-shadow: var(--hb-shadow-3);
+  translate: 0 -2px;
+}
+
+/* The card the keyboard is on is ringed in the brand's colour; the focused tab's has the brand's line along its top. */
+.tab-card.selected {
+  border-color: var(--hb-brand);
+  box-shadow: 0 0 0 2px var(--hb-brand), var(--hb-shadow-3);
+}
+
+.tab-card.current .tab-card-header {
+  background-image: var(--hb-brand-gradient);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+}
+
+.tab-card-header {
+  display: flex;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-1) 0 var(--hb-space-3);
+  border-bottom: var(--hb-border-width) solid var(--hb-border);
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-sm);
+}
+
+.tab-card-header > svg {
+  flex: none;
+}
+
+.tab-card-header .hb-icon {
+  color: var(--hb-brand);
+}
+
+.tab-card-title {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-card-modified {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-text-muted);
+}
+
+.hb-button.tab-card-close {
+  opacity: 0;
+  transition: opacity var(--hb-duration-fast) var(--hb-ease);
+}
+
+.tab-card:hover .tab-card-close,
+.tab-card.selected .tab-card-close {
+  opacity: 1;
+}
+
+.tab-card-picture {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: var(--hb-bg-canvas);
+  overflow: hidden;
+}
+
+.tab-card-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+
+/* A tab with no picture yet shows its kind, large and faint. */
+.tab-card-placeholder {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--hb-brand) 14%, transparent), transparent 60%),
+    var(--hb-bg-sunken);
+  color: var(--hb-text-subtle);
+}
+
+.tab-card-placeholder svg {
+  width: 48px;
+  height: 48px;
+  opacity: 0.7;
+}
+
+.tab-card-where {
+  overflow: hidden;
+  padding: var(--hb-space-2) var(--hb-space-3);
+  color: var(--hb-text-subtle);
+  font-family: var(--hb-font-code);
+  font-size: var(--hb-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The carousel: the cards turn past one at a time, in perspective, the one in front large and centred. */
+.tab-views-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  perspective: 1600px;
+}
+
+.tab-views-stage .tab-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(46vw, 680px);
+  transition: border-color var(--hb-duration-fast) var(--hb-ease), box-shadow var(--hb-duration-normal) var(--hb-ease);
+  will-change: transform;
+}
+
+.tab-views-stage .tab-card:not(.selected) {
+  box-shadow: var(--hb-shadow-2);
+}
+
+.tab-views-dots {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: var(--hb-space-2);
+  padding: var(--hb-space-4) 0 var(--hb-space-6);
+}
+
+.tab-views-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: none;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-border-strong);
+  cursor: pointer;
+  transition: width var(--hb-duration-normal) var(--hb-ease), background-color var(--hb-duration-normal) var(--hb-ease);
+}
+
+.tab-views-dot.active {
+  width: 22px;
+  background: var(--hb-brand-gradient);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-views,
+  .tab-card {
+    animation: none;
+    transition: none;
+  }
+}

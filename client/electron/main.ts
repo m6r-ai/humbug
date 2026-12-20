@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { BrowserWindow, Menu, app, ipcMain, nativeImage, net, protocol, session } from "electron";
 
-import { QUIT_ID, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
+import { QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
 import type { MenuGroup } from "./shell.ts";
 
 /**
@@ -138,6 +138,24 @@ function openWindow(url: string): void {
 
   ipcMain.on("humbug:url", (event) => {
     event.returnValue = event.sender === opened.webContents ? url : null;
+  });
+  // A picture of part of the window, for the tab overview's cards.  Only the
+  // window's own page may ask, only for an area of itself, and it is given a
+  // small image of what it already shows.
+  ipcMain.handle("humbug:capture", async (event, value: unknown) => {
+    const area = captureArea(value);
+    if (event.sender !== opened.webContents || area === null) {
+      return null;
+    }
+
+    const zoom = opened.webContents.getZoomFactor();
+    const image = await opened.webContents.capturePage({
+      x: Math.round(area.x * zoom),
+      y: Math.round(area.y * zoom),
+      width: Math.round(area.width * zoom),
+      height: Math.round(area.height * zoom),
+    });
+    return image.isEmpty() ? null : image.resize({ width: Math.min(640, image.getSize().width) }).toDataURL();
   });
   opened.webContents.on("will-navigate", (event) => event.preventDefault());
   opened.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

@@ -56,6 +56,8 @@ const PATHS = {
   newFile: ["M8.5 13.5H3v-11h5.5l3.5 3.5V8", "M12 10.5v4", "M10 12.5h4"],
   newFolder: ["M9 12.5H1.5v-8h4l1.2 1.5h6.8v3", "M12 9.5v5", "M9.5 12h5"],
   newConversation: ["M9 11.5H5.5L3 13.5v-2H2.5v-8h11v4.5", "M12 9.5v5", "M9.5 12h5"],
+  overview: ["M2.5 2.5h4.5v4.5h-4.5z", "M9 2.5h4.5v4.5H9z", "M2.5 9h4.5v4.5h-4.5z", "M9 9h4.5v4.5H9z"],
+  carousel: ["M5 3h6v10H5z", "M2.5 4.5v7", "M13.5 4.5v7"],
   back: ["M13 8H3", "M7 4L3 8l4 4"],
   forward: ["M3 8h10", "M9 4l4 4l-4 4"],
 } as const;

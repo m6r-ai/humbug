@@ -30,6 +30,13 @@ import { makeSash } from "./ui/sash.ts";
 import { StatusBar } from "./workbench/status-bar.ts";
 import { TitleBar } from "./workbench/title-bar.ts";
 import { TabHistory } from "./tab-history.ts";
+import { tabHints } from "./tab-labels.ts";
+import { tabCards } from "./tab-cards.ts";
+import type { TabCard } from "./tab-cards.ts";
+import { TabViews } from "./tab-views.ts";
+import type { TabViewMode } from "./tab-views.ts";
+import { fileIconFor } from "./file-icons.ts";
+import { fileIcon } from "./ui/file-icon.ts";
 import { SIDEBAR_DEFAULT, clampSidebar, dragBoundary, sharesFor } from "./workbench/sizes.ts";
 import type { MenuItem } from "./menu.ts";
 import { arrangements, tabMoves } from "./tab-moves.ts";
@@ -62,6 +69,8 @@ declare global {
   interface Window {
     /** The backend's address, with its token, set by the window before the page loads. */
     __HUMBUG_UI_URL__?: string;
+    /** A picture of an area of the window, as a data URL, which the window's shell takes; absent outside it. */
+    __humbugCapture?: (area: { x: number; y: number; width: number; height: number }) => Promise<unknown>;
   }
 }
 
@@ -266,7 +275,15 @@ const railButtons = PANELS.map((panel, index) => {
 railTabs.append(...railButtons);
 const settingsButton = makeButton({ label: "Settings", icon: "settings", iconOnly: true, kind: "ghost", onClick: () => showSettings() });
 settingsButton.classList.add("hb-rail-action");
-rail.append(railTabs, element("div", "hb-rail-spacer"), settingsButton);
+const overviewButton = makeButton({
+  label: "Tab Overview", icon: "overview", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabOverview")?.(),
+});
+const carouselButton = makeButton({
+  label: "Tab Carousel", icon: "carousel", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabCarousel")?.(),
+});
+overviewButton.classList.add("hb-rail-action");
+carouselButton.classList.add("hb-rail-action");
+rail.append(railTabs, element("div", "hb-rail-spacer"), overviewButton, carouselButton, settingsButton);
 
 const SIDEBAR_WIDTH_KEY = "humbug.sidebar.width";
 const SIDEBAR_HIDDEN_KEY = "humbug.sidebar.hidden";
@@ -671,7 +688,18 @@ function commandAction(id: string): (() => void) | null {
   const open = layout !== null && layout.mindspace !== "";
   const showing = open && workspace.isConnected;
   const tab = focusedTab();
+  // Over the tab views, a command that acts on a tab is not run, as the user cannot see the tab it would act on.
+  if (tabViews.isOpen() && !TAB_VIEWS_COMMANDS.has(id) && !id.startsWith("theme:")) {
+    return null;
+  }
+
   switch (id) {
+    case "tabOverview":
+    case "tabCarousel":
+      return showing && layout !== null && layout.contexts.length > 0
+        ? () => showTabViews(id === "tabOverview" ? "overview" : "carousel")
+        : null;
+
     case "settings":
       return () => showSettings();
 
@@ -1031,8 +1059,13 @@ function send(message: object): void {
   }
 }
 
-function tabLabel(tab: ContextSummary): string {
-  return tab.is_modified ? `${tab.title} ●` : tab.title;
+/**
+ * Return the icon a tab is drawn with: an editor's file's own, by its name, or the kind of tab it is.
+ */
+function tabIcon(tab: ContextSummary): SVGSVGElement {
+  return tab.context_type === "editor" && tab.path !== ""
+    ? fileIcon(fileIconFor(tab.title), 14)
+    : icon(TAB_ICONS[tab.context_type] ?? "editor", 14);
 }
 
 /**
@@ -1214,13 +1247,33 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   const node = element("section", "column");
   const bar = element("div", "tab-bar");
   bar.setAttribute("role", "tablist");
+  // A mouse wheel that only scrolls up and down moves along the tabs instead.
+  bar.addEventListener("wheel", (event) => {
+    if (event.deltaX === 0 && event.deltaY !== 0 && bar.scrollWidth > bar.clientWidth) {
+      bar.scrollLeft += event.deltaY;
+      event.preventDefault();
+    }
+  }, { passive: false });
+  const hints = tabHints(layout?.contexts ?? []);
+  let shown: HTMLElement | null = null;
   for (const tab of column.tabs) {
     const active = tab.context_id === column.visibleId;
-    const item = element("div", active ? "tab-item active" : "tab-item");
+    const item = element("div", ["tab-item", active ? "active" : "", tab.is_modified ? "modified" : ""].filter((name) => name !== "").join(" "));
+    if (active) {
+      shown = item;
+    }
+
     const label = element("button", "tab");
     label.type = "button";
-    label.append(icon(TAB_ICONS[tab.context_type] ?? "editor", 14), h("span", { className: "tab-title", text: tabLabel(tab) }));
-    label.title = tab.path || tab.title;
+    label.append(tabIcon(tab), h("span", { className: "tab-title", text: tab.title }));
+    const hint = hints.get(tab.context_id);
+    if (hint !== undefined) {
+      label.append(h("span", { className: "tab-hint", text: hint }));
+    }
+
+    label.title = [tab.path || tab.title, tab.is_modified ? "Unsaved changes" : "", tab.is_ephemeral ? "Preview: opening another file replaces it" : ""]
+      .filter((line) => line !== "")
+      .join("\n");
     label.setAttribute("role", "tab");
     label.setAttribute("aria-selected", String(active));
     if (tab.is_ephemeral) {
@@ -1243,11 +1296,21 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
       }
     });
     item.addEventListener("contextmenu", (event) => showMenu(event, tabMenu(tab, column, columnCount)));
-    const close = makeButton({ label: `Close ${tab.title}`, kind: "ghost", size: "sm", icon: "close", iconOnly: true, onClick: () => closeTab(tab.context_id) });
+    const close = makeButton({
+      label: `Close ${tab.title}${tab.is_modified ? " (unsaved changes)" : ""}`,
+      kind: "ghost",
+      size: "sm",
+      icon: "close",
+      iconOnly: true,
+      onClick: () => closeTab(tab.context_id),
+    });
     close.classList.add("tab-close");
     item.append(label, close);
     bar.append(item);
   }
+
+  // The shown tab is scrolled into the bar once the bar is in the page.
+  requestAnimationFrame(() => shown?.scrollIntoView({ block: "nearest", inline: "nearest" }));
 
   // Working in a tab's content makes it the focused tab, so the window's
   // commands act on the tab the user is working in.
@@ -1264,7 +1327,12 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   }
 
   const visible = column.tabs.find((tab) => tab.context_id === column.visibleId);
-  node.append(visible ? renderTabContent(visible) : emptyColumn());
+  const content = visible ? renderTabContent(visible) : emptyColumn();
+  if (visible) {
+    shownContent.set(visible.context_id, content);
+  }
+
+  node.append(content);
   return node;
 }
 
@@ -1389,12 +1457,97 @@ function render(): void {
     shownIds = visibleIds.join("\n");
     send({ type: "show", context_ids: visibleIds });
   }
+
+  schedulePictures();
+}
+
+/** The commands that can be run over the tab views, as none of them acts on a tab. */
+const TAB_VIEWS_COMMANDS = new Set(["tabOverview", "tabCarousel", "settings", "about", "customiseColours"]);
+
+/** The element each shown tab's content is drawn in, for taking its picture. */
+const shownContent = new Map<string, HTMLElement>();
+
+/** The picture of each tab as it last looked, for the tab views' cards. */
+const pictures = new Map<string, string>();
+let pictureTimer = 0;
+
+/**
+ * Take pictures of the shown tabs once the window has been still for a moment, as the Qt desktop keeps its thumbnails.
+ */
+function schedulePictures(): void {
+  window.clearTimeout(pictureTimer);
+  pictureTimer = window.setTimeout(() => void takePictures(), 700);
+}
+
+/**
+ * Take a picture of each tab that is shown, unless something covers the columns.
+ */
+async function takePictures(): Promise<void> {
+  const capture = window.__humbugCapture;
+  if (capture === undefined || tabViews.isOpen() || document.querySelector("dialog[open], .hb-menu, .quick-switcher-overlay") !== null) {
+    return;
+  }
+
+  const shown = [...shownContent].filter(([, content]) => content.isConnected);
+  shownContent.clear();
+  for (const [contextId, content] of shown) {
+    shownContent.set(contextId, content);
+    const { x, y, width, height } = content.getBoundingClientRect();
+    if (width < 1 || height < 1) {
+      continue;
+    }
+
+    try {
+      const picture = await capture({ x, y, width, height });
+      if (typeof picture === "string" && picture.startsWith("data:image/png;base64,")) {
+        pictures.set(contextId, picture);
+      }
+    } catch {
+      // A picture that cannot be taken leaves the card with its icon instead.
+    }
+  }
+}
+
+/** The overview and the carousel of the open tabs. */
+const tabViews = new TabViews({
+  focus: (contextId) => {
+    picked.clear();
+    send({ type: "focus_tab", context_id: contextId });
+  },
+  close: (contextId) => closeTab(contextId),
+  iconFor: (card: TabCard) => card.contextType === "editor" ? fileIcon(fileIconFor(card.title), 16) : icon(TAB_ICONS[card.contextType] ?? "editor", 16),
+  pictureOf: (contextId) => pictures.get(contextId),
+});
+
+/**
+ * Show the open tabs as an overview or a carousel, with a fresh picture of the tabs on screen.
+ */
+function showTabViews(mode: TabViewMode): void {
+  if (layout === null) {
+    return;
+  }
+
+  const opening = !tabViews.isOpen();
+  window.clearTimeout(pictureTimer);
+  const show = (): void => tabViews.toggle(mode, tabCards(layout?.contexts ?? [], layout?.focused_id ?? null));
+  if (opening) {
+    void takePictures().then(show);
+  } else {
+    show();
+  }
 }
 
 function onLayout(message: LayoutMessage): void {
   const previous = layout;
   layout = message;
   const open = new Set(message.contexts.map((context) => context.context_id));
+  for (const contextId of [...pictures.keys()]) {
+    if (!open.has(contextId)) {
+      pictures.delete(contextId);
+    }
+  }
+
+  tabViews.update(tabCards(message.contexts, message.focused_id));
   const finding = findBar.contextId();
   if (finding !== null && !open.has(finding)) {
     findReturn = null;
@@ -1440,6 +1593,11 @@ function connect(url: string): void {
 
       case "layout":
         drawTitleBar(message);
+        // Pictures of the tabs taken in other colours no longer show them as they look.
+        if (message.theme !== theme || JSON.stringify(message.palette) !== JSON.stringify(palette)) {
+          pictures.clear();
+        }
+
         theme = message.theme;
         palette = message.palette;
         applyTheme();

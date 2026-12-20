@@ -114,6 +114,18 @@ How the panes use the tokens and components, so a new pane looks like the others
 - **Reports.** The Mindspace Log and Token Usage are modals with a refresh and, for the usage, a
   total, stat cards and a bar per model; an action that cannot be undone confirms inline.
 - **Menus.** Items can be split into groups by a separator (`hb-menu-separator`).
+- **Tabs.** Each tab is a card with rounded top corners.  The shown tab takes the content's
+  colour and border and covers the bar's lower edge, with a line along its top, in the brand's
+  gradient in the column being worked in.  Tabs behind it are divided by short hairlines.  An
+  editor's tab carries its file's icon; two tabs of the same name add the end of their folders'
+  paths, quietly.  A tab with unsaved changes has a dot where its close button is, which becomes the
+  button under the pointer.  A tab that opening another file will replace is in italics.
+- **Tab overview and carousel.** Over the columns, which are dimmed and blurred: a header naming
+  the open tabs with a switch between the two, and the tabs as cards, each a header with its icon,
+  name and close button, its picture or a large faint icon, and where its file is.  The card the
+  keyboard is on is ringed in the brand's colour; the focused tab's has the brand's line along its
+  top.  The overview is a grid; the carousel turns the cards past in perspective, the one in front
+  centred, with dots below for where it is.
 - **The title bar.** Navigation on the left, a search box in the centre with the conversations at
   work joined to its right edge (a pulsing brand dot while responding, a still warning dot while
   one waits for the user), and the conversation button on the right.  Its height is

@@ -119,8 +119,11 @@ response and keeps what had arrived.
 - The window has been checked on macOS; Windows and Linux builds are produced by the same commands
   but have not yet been exercised.
 - Features the backend does not offer to any front end are not in the window.
-- Some of the Qt desktop's menu items are not in the window: Humbug Shell, the tab overview and
-  carousel, Check for Updates, and the tour.  Recent Mindspaces opens the mindspace picker, which
+- Some of the Qt desktop's menu items are not in the window: Humbug Shell, Check for Updates, and
+  the tour.
+- The tab overview's and carousel's pictures of the tabs are taken by the window's shell a moment
+  after a tab is drawn, so a tab that has not been shown since the window opened, or since the
+  theme changed, has its icon instead.  Recent Mindspaces opens the mindspace picker, which
   lists them, rather than a submenu, because the menu bar is fixed when the window starts; for the
   same reason saved colour themes are chosen in the colour picker rather than the View menu.
 - The Mindspace Log and Token Usage open in a modal rather than a tab.  The window records token

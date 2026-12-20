@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import { accelerator, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
+import { accelerator, captureArea, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
 import type { MenuGroup } from "./shell.ts";
 
 const MENUS = JSON.parse(readFileSync(new URL("../src/menu.json", import.meta.url), "utf-8")) as MenuGroup[];
@@ -111,5 +111,18 @@ describe("windowFrame", () => {
 
   test("elsewhere leaves the frame to the system", () => {
     assert.deepEqual(windowFrame(false), {});
+  });
+});
+
+describe("captureArea", () => {
+  test("takes an area of the window, in whole pixels", () => {
+    assert.deepEqual(captureArea({ x: 10.4, y: 0, width: 300.6, height: 200 }), { x: 10, y: 0, width: 301, height: 200 });
+  });
+
+  test("refuses anything that is not an area of the window", () => {
+    for (const value of [null, "area", { x: 0, y: 0, width: 0, height: 10 }, { x: -1, y: 0, width: 10, height: 10 },
+      { x: 0, y: 0, width: Infinity, height: 10 }, { x: 0, y: 0, width: 99999, height: 10 }, { x: "0", y: 0, width: 10, height: 10 }]) {
+      assert.equal(captureArea(value), null);
+    }
   });
 });

@@ -172,6 +172,16 @@ try {
   await page.waitForTimeout(1200);
   await shoot(page, "terminal");
 
+  await page.waitForTimeout(900);
+  await command(page, "tabOverview");
+  await page.locator(".tab-views-grid .tab-card").first().waitFor();
+  await page.waitForTimeout(300);
+  await shoot(page, "tab-overview");
+  await page.locator(".tab-views-modes button", { hasText: "Carousel" }).click();
+  await page.waitForTimeout(600);
+  await shoot(page, "tab-carousel");
+  await page.keyboard.press("Escape");
+
   await command(page, "settings");
   await page.locator(".settings-dialog").waitFor();
   await page.waitForTimeout(500);
