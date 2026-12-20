@@ -491,11 +491,18 @@
 }
 
 .conversation-messages {
-  display: flex;
   max-width: 960px;
   margin: 0 auto;
-  flex-direction: column;
-  gap: 10px;
+}
+
+/* Each message's slot holds the gap below it, so a slot's measured height is all the room it takes. */
+.message-slot {
+  padding-bottom: 10px;
+}
+
+/* The spacers stand in for messages not drawn; the browser keeps the user's place by a message, never by them. */
+.conversation-spacer {
+  overflow-anchor: none;
 }
 
 .message {
@@ -713,87 +720,11 @@
   flex-direction: column;
 }
 
-.editor-body {
-  display: flex;
-  flex: 1;
+.editor-host {
+  position: relative;
   min-height: 0;
-}
-
-.editor-gutter,
-.editor-text {
-  margin: 0;
-  padding: 8px 0;
-  font-family: var(--hb-font-code);
-  font-size: 13px;
-  line-height: 18px;
-}
-
-.editor-gutter {
-  overflow: hidden;
-  min-width: 48px;
-  padding-right: 10px;
-  padding-left: 8px;
-  border-right: 1px solid var(--border);
-  color: var(--text-muted);
-  text-align: right;
-  white-space: pre;
-  user-select: none;
-}
-
-.editor-code {
-  position: relative;
-  display: flex;
   flex: 1;
-  min-width: 0;
-  background: var(--background);
-}
-
-/*
- * The coloured text is drawn under the textarea, whose own text is transparent, so the
- * browser still does all the editing, selecting and caret drawing.  Both must lay text
- * out identically: same font, size, line height, tab size and padding.
- */
-.editor-text,
-.editor-colours {
-  padding-left: 10px;
-  font-family: var(--hb-font-code);
-  font-size: 13px;
-  line-height: 18px;
-  tab-size: 4;
-}
-
-.editor-text {
-  position: relative;
-  flex: 1;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text);
-}
-
-.editor-code.coloured .editor-text {
-  color: transparent;
-  caret-color: var(--text);
-}
-
-.editor-code.coloured .editor-text::selection {
-  background: var(--hb-bg-selected);
-  color: transparent;
-}
-
-.editor-colours {
-  position: absolute;
-  inset: 0;
   overflow: hidden;
-  pointer-events: none;
-  white-space: pre;
-}
-
-.editor-colours > div {
-  position: absolute;
-  left: 10px;
-  min-height: 18px;
 }
 
 .syntax-0 {
@@ -1224,8 +1155,7 @@
 }
 
 .find-toggle,
-.find-step,
-.find-action {
+.find-step {
   padding: 2px 6px;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -1244,13 +1174,8 @@
   background: var(--hb-bg-selected);
 }
 
-.find-action {
-  border-color: var(--border);
-}
-
 .find-toggle:hover,
-.find-step:hover,
-.find-action:hover {
+.find-step:hover {
   background: var(--hb-bg-hover);
 }
 
@@ -1264,19 +1189,6 @@
 
 .find-count.problem {
   color: var(--hb-danger-text);
-}
-
-.editor-colours .find-match {
-  background: var(--hb-found);
-}
-
-.editor-colours .find-current {
-  background: var(--hb-found-current);
-}
-
-/* Without colours the layer draws only the matches; the textarea draws the text. */
-.editor-colours.marks-only {
-  color: transparent;
 }
 
 ::highlight(find-match) {

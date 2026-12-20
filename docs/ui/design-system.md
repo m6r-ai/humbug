@@ -64,6 +64,7 @@ Components live in `client/src/ui/` and are plain functions or classes that buil
 | Sash | `ui/sash.ts` | Resizes what is either side of it: pointer capture while dragging, arrow keys as a `separator`, double click to reset |
 | Activity rail | `main.ts` (`rail`) | The sidebar's panels as a vertical tab list: arrow keys move, Enter shows, choosing the shown panel again hides the sidebar |
 | Status bar | `workbench/status-bar.ts` | The open mindspace, and the focused tab's kind, place and state |
+| Code editor | `editor.ts`, `monaco.ts` | Monaco, themed from the tokens when the theme changes: canvas background, brand cursor, the find colours, and Humbug's syntax colours for its semantic tokens |
 
 ## Accessibility
 

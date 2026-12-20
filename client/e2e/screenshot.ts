@@ -21,7 +21,10 @@ try {
   await page.locator(".panel-list").getByText("README.md", { exact: true }).click({ button: "right" });
   await page.waitForTimeout(600);
   for (const theme of ["dark", "light"]) {
-    await page.evaluate((name) => (document.documentElement.dataset.theme = name), theme);
+    // Chosen as the View menu chooses it, so Humbug saves it and the whole window, the editor included, follows.
+    await page.evaluate((name) => (window as unknown as { __humbugCommand(id: string): void }).__humbugCommand(`theme:${name.toUpperCase()}`), theme);
+    await page.waitForFunction((name) => document.documentElement.dataset.theme === name, theme);
+    await page.waitForTimeout(300);
     await page.screenshot({ path: `${out}/workbench-${theme}.png` });
   }
 } finally {

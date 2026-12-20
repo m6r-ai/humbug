@@ -615,7 +615,8 @@ a history trimmed from the front is sent as a count of lines to drop.  The windo
 as the browser names them, and `terminal_keys.py` turns them into the bytes the Qt terminal
 sends, following the program's cursor-key mode.  Markdown is parsed on the server with Humbug's own
 parser and sent as a tree of nodes (`markdown_tree.py`), so the window adds no Markdown
-library and draws the same structure the Qt desktop does.  `UIFileWatcher` gives the
+library and draws the same structure the Qt desktop does.  A code block in a language Humbug
+colours carries its colours, from the same highlighter as an editor's text.  `UIFileWatcher` gives the
 shared `FileChangeTracker` a clock on the event loop.
 
 The server also answers `GET /image?token=…&path=…` with an image file for a preview.  It
@@ -749,9 +750,12 @@ be done then; since which of the page and the menu bar sees a shortcut differs b
 platforms, the menu bar's report of a command the page has just run is ignored
 (`CommandRunner`).  Working in a tab's content makes it the focused tab, so a command acts on
 the tab the user is working in.  A command may have its own Mac shortcut (`macShortcut`), with
-`control` for the Control key, as Qt's "Meta" is.  Find works in every tab, in the window itself,
-since what it searches is the text the tab shows; only an editor replaces and goes to a line, and a
-replacement is an edit like any other, sent to the server and undone with the editor's undo.
+`control` for the Control key, as Qt's "Meta" is.  An editor is Monaco (ADR-0029), with only its
+editing features bundled: the server's colours reach it as semantic tokens (`src/monaco.ts`), a
+change the server makes is applied as an edit so the user's undo survives it, and Find, Find and
+Replace and Go to Line in an editor are Monaco's own.  Other tabs have the window's find bar, which
+searches the text the tab shows and replaces nothing.  Monaco writes its own style elements, so the
+content security policy allows inline styles; scripts and workers still come only from the build.
 
 - `npm install`, then `npm run app:build`, builds the window `python -m ui` runs, packaged for
   this machine into `out/Humbug-<platform>-<architecture>`.
@@ -759,7 +763,9 @@ replacement is an edit like any other, sent to the server and undone with the ed
   build` type-checks and builds the page, and `npm run shell:build` the shell.
 - `npm run e2e` runs the end-to-end tests (`e2e/`): each starts Humbug's server on a new mindspace
   with a home folder of its own (`python -m tools.ui_test_server`, from the repository's `venv`) and
-  drives the built Electron window with Playwright.  `npm run screenshots` saves pictures of the
+  drives the built Electron window with Playwright.  A test can give that home folder user
+  settings; the streaming tests configure the vLLM backend to use a stand-in model server
+  (`e2e/fake-model.ts`) that streams the replies the test sets.  `npm run screenshots` saves pictures of the
   window in both themes.  The shell watches its input for Humbug closing it only when that input
   is a pipe, as `python -m ui` gives it, so a window started any other way keeps running.
 - The window has its own design system (`docs/ui/design-system.md`; the architecture is in
@@ -780,7 +786,10 @@ replacement is an edit like any other, sent to the server and undone with the ed
   live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
   `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`, `src/files-panel.ts`,
   `src/conversations-panel.ts`, `src/vcs-panel.ts`, `src/journal-panel.ts`, `src/trash-panel.ts`, `src/search-panel.ts`,
-  `src/picker.ts`, `src/menu.ts`, `src/confirm.ts`, `src/find-bar.ts`, `src/ui/`, `src/workbench/status-bar.ts`) draw.  The page builds its DOM with `textContent`,
+  `src/picker.ts`, `src/menu.ts`, `src/confirm.ts`, `src/find-bar.ts`, `src/ui/`, `src/workbench/status-bar.ts`) draw.  A
+  conversation (`src/conversation.ts`) keeps only the messages near its view in the page, with
+  spacers for the rest (`src/virtual-list.ts` works out which), draws changes once a frame, and
+  searches every message, drawn or not, when the find bar is open on it.  The page builds its DOM with `textContent`,
   never from HTML strings.
 
 ## `tools/` Directory

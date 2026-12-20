@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { applyHighlight, colourLine } from "./highlight.ts";
+import { applyHighlight, colourLine, semanticTokens } from "./highlight.ts";
 import type { EditorHighlightMessage } from "./protocol.ts";
 
 function message(fields: Partial<EditorHighlightMessage>): EditorHighlightMessage {
@@ -40,5 +40,17 @@ describe("colourLine", () => {
 
   test("an empty line has no runs", () => {
     assert.deepEqual(colourLine("", []), []);
+  });
+});
+
+describe("semanticTokens", () => {
+  test("gives each run its line and start relative to the run before, in UTF-16 units", () => {
+    const tokens = semanticTokens(["ab cd", "", "x😀y"], [[[2, 1], [1, 0], [2, 3]], [], [[1, 4], [1, 5], [1, 4]]]);
+    assert.deepEqual([...tokens], [0, 0, 2, 1, 0, 0, 2, 1, 0, 0, 0, 1, 2, 3, 0, 2, 0, 1, 4, 0, 0, 1, 2, 5, 0, 0, 2, 1, 4, 0]);
+  });
+
+  test("gives no runs for a line whose colours were made for other text", () => {
+    const tokens = semanticTokens(["changed line", "ok"], [[[3, 1]], [[2, 2]]]);
+    assert.deepEqual([...tokens], [1, 0, 2, 2, 0]);
   });
 });

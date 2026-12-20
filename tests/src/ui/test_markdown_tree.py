@@ -48,6 +48,23 @@ def test_blocks_carry_their_kind_details_and_source_line():
     assert (code["kind"], code["language"], code["text"], code["line"]) == ("code_block", "python", "print(1)", 4)
 
 
+def test_a_code_block_in_a_language_humbug_colours_carries_its_colours():
+    """A code block's lines are coloured as an editor's would be: runs covering each line."""
+    tree = markdown_tree("```python\nx = 1\nprint(x)\n```\n", "/m/a.md")
+    code = tree["children"][0]
+
+    assert len(code["lines"]) == 2
+    assert [sum(length for length, _ in line) for line in code["lines"]] == [5, 8]
+    assert len({style for line in code["lines"] for _, style in line}) > 1
+
+
+def test_a_code_block_in_plain_text_or_an_unknown_language_has_no_colours():
+    """Only languages Humbug colours are given colours."""
+    tree = markdown_tree("```\nplain\n```\n\n```nosuchlanguage\nplain\n```\n", "/m/a.md")
+
+    assert all("lines" not in code for code in tree["children"])
+
+
 def test_a_table_keeps_its_header_and_alignment():
     """Table cells say whether they are headers and how they are aligned."""
     tree = markdown_tree("| A | B |\n|---|--:|\n| 1 | 2 |\n", "/m/a.md")

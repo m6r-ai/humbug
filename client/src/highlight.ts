@@ -39,3 +39,40 @@ export function colourLine(line: string, spans: CodeSpan[] | undefined): [string
 
   return runs;
 }
+
+/**
+ * Return an editor's colours as semantic tokens: five numbers for each run, as the editor component reads them.
+ *
+ * Each run gives the lines it moves down from the run before, its start
+ * (counted from the run before on the same line, or from the line's start),
+ * its length, its style and no modifiers.  Positions and lengths are in UTF-16
+ * units, as the editor indexes text, though Humbug counts characters.  A line
+ * whose colours were made for other text gets no runs, as colourLine draws it
+ * plain.
+ */
+export function semanticTokens(lines: string[], colours: CodeSpan[][]): Uint32Array {
+  const data: number[] = [];
+  let lastLine = 0;
+  let lastStart = 0;
+  const count = Math.min(lines.length, colours.length);
+  for (let index = 0; index < count; index++) {
+    const runs = colourLine(lines[index], colours[index]);
+    if (runs === null) {
+      continue;
+    }
+
+    let start = 0;
+    for (const [text, style] of runs) {
+      if (text.length > 0) {
+        const sameLine = index === lastLine && data.length > 0;
+        data.push(index - lastLine, sameLine ? start - lastStart : start, text.length, style, 0);
+        lastLine = index;
+        lastStart = start;
+      }
+
+      start += text.length;
+    }
+  }
+
+  return Uint32Array.from(data);
+}

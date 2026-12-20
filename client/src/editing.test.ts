@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { characterCount, lineCount, offsetAt, positionAt, textEdit } from "./editing.ts";
+import { changedRange, characterCount, lineCount, offsetAt, positionAt, textEdit } from "./editing.ts";
 
 describe("characterCount", () => {
   test("characters outside the basic plane count once", () => {
@@ -65,5 +65,16 @@ describe("lineCount", () => {
     assert.equal(lineCount(""), 1);
     assert.equal(lineCount("a\nb"), 2);
     assert.equal(lineCount("a\n"), 2);
+  });
+});
+
+describe("changedRange", () => {
+  test("gives what differs between two texts in UTF-16 units", () => {
+    assert.deepEqual(changedRange("hello world", "hello there world"), [6, 6, "there "]);
+    assert.deepEqual(changedRange("abc", "abc"), [3, 3, ""]);
+  });
+
+  test("never splits a character made of two UTF-16 units", () => {
+    assert.deepEqual(changedRange("a😀b", "a😃b"), [1, 3, "😃"]);
   });
 });

@@ -33,23 +33,18 @@ export function characterCount(text: string): number {
 }
 
 /**
- * Return the single edit that turns one text into another, or null if they are the same.
+ * Return the part of one text that differs from another, in UTF-16 units: its start and end in the first, and what replaces it.
  *
- * The edit spans from the first character that differs to the last, so a
- * change made by typing, deleting or pasting is sent as just what changed.
+ * It spans from the first unit that differs to the last, and never starts or
+ * ends between the two halves of a character.
  */
-export function textEdit(before: string, after: string): TextEdit | null {
-  if (before === after) {
-    return null;
-  }
-
+export function changedRange(before: string, after: string): [number, number, string] {
   const shorter = Math.min(before.length, after.length);
   let prefix = 0;
   while (prefix < shorter && before.charCodeAt(prefix) === after.charCodeAt(prefix)) {
     prefix++;
   }
 
-  // An edit never starts between the two halves of a character.
   if (prefix > 0 && isHighSurrogate(before.charCodeAt(prefix - 1))) {
     prefix--;
   }
@@ -66,12 +61,23 @@ export function textEdit(before: string, after: string): TextEdit | null {
     suffix--;
   }
 
-  const start = characterCount(before.slice(0, prefix));
-  return {
-    start,
-    end: start + characterCount(before.slice(prefix, before.length - suffix)),
-    text: after.slice(prefix, after.length - suffix),
-  };
+  return [prefix, before.length - suffix, after.slice(prefix, after.length - suffix)];
+}
+
+/**
+ * Return the single edit that turns one text into another, or null if they are the same.
+ *
+ * The edit spans from the first character that differs to the last, so a
+ * change made by typing, deleting or pasting is sent as just what changed.
+ */
+export function textEdit(before: string, after: string): TextEdit | null {
+  if (before === after) {
+    return null;
+  }
+
+  const [startUnit, endUnit, text] = changedRange(before, after);
+  const start = characterCount(before.slice(0, startUnit));
+  return { start, end: start + characterCount(before.slice(startUnit, endUnit)), text };
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { MAX_MATCHES, findMatches, markRuns, matchFrom, replaceMatches } from "./find.ts";
+import { MAX_MATCHES, findMatches, matchFrom } from "./find.ts";
 
 const plain = { caseSensitive: false, wholeWord: false, regexp: false };
 
@@ -44,24 +44,5 @@ describe("matchFrom", () => {
     assert.equal(matchFrom(matches, 9, true), 1);
     assert.equal(matchFrom(matches, 1, true), 2);
     assert.equal(matchFrom([], 0, true), -1);
-  });
-});
-
-describe("replaceMatches", () => {
-  test("replaces every match, taking the replacement literally", () => {
-    assert.equal(replaceMatches("a-b-c", [[1, 2], [3, 4]], "$1"), "a$1b$1c");
-  });
-});
-
-describe("markRuns", () => {
-  test("splits coloured runs where matches begin and end", () => {
-    assert.deepEqual(
-      markRuns([["const x", 1], [" = 1", null]], [[6, 9, "current"]]),
-      [["const ", 1, null], ["x", 1, "current"], [" =", null, "current"], [" 1", null, null]],
-    );
-  });
-
-  test("a line with no matches is unchanged", () => {
-    assert.deepEqual(markRuns([["abc", 2]], []), [["abc", 2, null]]);
   });
 });

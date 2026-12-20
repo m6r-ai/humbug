@@ -27,8 +27,7 @@ describe("the workbench", () => {
   test("lists the mindspace's files and opens one in an editor", async () => {
     const { page } = session;
     await page.locator(".panel-list").getByText("notes.md", { exact: true }).dblclick();
-    await page.locator(".editor textarea").waitFor();
-    assert.match(await page.locator(".editor textarea").inputValue(), /Hello from the mindspace/);
+    await page.locator(".editor .view-lines").getByText("Hello from the mindspace.").waitFor();
     assert.equal(await page.locator(".hb-status-focused").textContent(), "notes.md");
   });
 

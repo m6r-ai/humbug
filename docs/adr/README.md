@@ -98,3 +98,4 @@ What costs, risks, or constraints does this decision impose?
 | [0026](0026-backend-creates-context-models.md) | The backend creates context models; a frontend attaches views to them | Accepted |
 | [0027](0027-backend-server-web-client-tauri.md) | A second frontend — a backend server, one web client, and a Tauri shell | Proposed |
 | [0028](0028-electron-desktop-shell.md) | Electron as the desktop shell for the second frontend | Proposed |
+| [0029](0029-monaco-code-editor.md) | Monaco as the second frontend's code editor | Proposed |

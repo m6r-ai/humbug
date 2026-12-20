@@ -25,9 +25,17 @@ const URL_VARIABLE = "HUMBUG_UI_URL";
 /** The scheme the page is served under, so its modules load as they would from a web server. */
 const SCHEME = "humbug";
 
-/** The page may talk only to the backend on this machine, and load only its own files and the backend's images. */
+/**
+ * The page may talk only to the backend on this machine, and load only its own files and the backend's images.
+ *
+ * Scripts and workers come only from the build.  Styles may also be set in
+ * the page, because the code editor writes its own style elements as it runs;
+ * the page never builds elements from HTML, so no text from a file or an AI
+ * can become a style.
+ */
 const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; connect-src ws://127.0.0.1:*; img-src 'self' data: http://127.0.0.1:*; style-src 'self'";
+  "default-src 'self'; script-src 'self'; worker-src 'self'; connect-src ws://127.0.0.1:*; " +
+  "img-src 'self' data: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'";
 
 /**
  * The script that asks the page to quit, which is true if the page has taken charge of quitting.

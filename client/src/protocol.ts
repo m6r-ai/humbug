@@ -419,6 +419,8 @@ export interface MarkdownNode {
   title?: string | null;
   alt?: string;
   language?: string;
+  /** A code block's colours, one list of runs per line, when its language is one Humbug colours. */
+  lines?: CodeSpan[][];
   header?: boolean;
   align?: string;
 }
@@ -804,6 +806,7 @@ function isMarkdownNode(value: unknown, depth = 0): value is MarkdownNode {
     optional(value.title, (title) => title === null || isString(title)) &&
     optional(value.alt, isString) &&
     optional(value.language, isString) &&
+    optional(value.lines, (lines) => Array.isArray(lines) && lines.every((line) => Array.isArray(line) && line.every(isCodeSpan))) &&
     optional(value.header, (header) => typeof header === "boolean") &&
     optional(value.align, isString) &&
     value.children.every((child) => isMarkdownNode(child, depth + 1))

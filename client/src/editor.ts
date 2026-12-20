@@ -1,8 +1,6 @@
-import { lineCount, offsetAt, positionAt, textEdit } from "./editing.ts";
-import { findMatches, markRuns, replaceMatches } from "./find.ts";
-import type { FindOptions, FindResult } from "./find.ts";
-import type { FindTarget } from "./find-bar.ts";
-import { applyHighlight, colourLine } from "./highlight.ts";
+import { changedRange, characterCount, offsetAt, positionAt, textEdit } from "./editing.ts";
+import { applyHighlight } from "./highlight.ts";
+import { HUMBUG_LANGUAGE, colourModel, coloursHaveChanged, monaco } from "./monaco.ts";
 import type { CodeSpan, EditorHighlightMessage, EditorMessage } from "./protocol.ts";
 
 /**
@@ -15,95 +13,106 @@ export interface EditorActions {
 const EDIT_SEND_DELAY_MS = 100;
 const CURSOR_SEND_DELAY_MS = 250;
 
-// These match .editor-text in style.css: the colours are drawn where the textarea draws its text.
-const LINE_HEIGHT = 18;
-const TOP_PADDING = 8;
-const LEFT_PADDING = 10;
-
 /**
- * An editor drawn in the window: the text, its line numbers, and a status line.
+ * An editor drawn in the window: the text in a code editor, and a status line.
  *
  * Edits are gathered for EDIT_SEND_DELAY_MS and sent as one change to the text
  * Humbug last received.  Each names the version of the text it was made to, so
  * when Humbug changes the text itself, edits made before the window received
- * the change are recognised as out of date and dropped.
+ * the change are recognised as out of date and dropped.  A change Humbug makes
+ * is applied as an edit, so the user's undo history survives it, and undoing
+ * it is an edit like any other.
  *
- * Humbug colours the text and sends the colours of the lines that change.
- * They are drawn in a layer under the textarea, whose own text is then
- * transparent, and only for the lines in view.  A line whose colours were made
- * for different text, because the user has typed in it since, is drawn plain
- * until its new colours arrive.  A find's matches are marked in the same layer.
+ * Humbug colours the text and sends the colours of the lines that change; the
+ * editor draws them as semantic tokens, keeping them in place as the user
+ * types until new colours arrive.  A line whose colours were made for other
+ * text is drawn plain.
  */
-export class EditorPane implements FindTarget {
+export class EditorPane {
   readonly element: HTMLElement;
-  readonly scroller: HTMLTextAreaElement;
-  private readonly gutter: HTMLElement;
-  private readonly code: HTMLElement;
-  private readonly colours: HTMLElement;
-  private colourSpans: CodeSpan[][] = [];
-  private drawFrame: number | null = null;
+  /** What holds the editor; the editor keeps its own scroll position. */
+  readonly scroller: HTMLElement;
+  private readonly editor: monaco.editor.IStandaloneCodeEditor;
+  private readonly model: monaco.editor.ITextModel;
   private readonly status: HTMLElement;
   private readonly contextId: string;
   private readonly actions: EditorActions;
   private readonly language: string;
-  private readonly indent: string;
+  private readonly readOnly: boolean;
+  private colourSpans: CodeSpan[][] = [];
   private version: number;
   private sentText: string;
-  private shownLines = 0;
+  private applyingHumbugChange = false;
   private editTimer: number | null = null;
   private cursorTimer: number | null = null;
-  private found: [number, number][] = [];
-  private current = -1;
 
   constructor(message: EditorMessage, actions: EditorActions) {
     this.contextId = message.context_id;
     this.actions = actions;
     this.language = message.language;
-    this.indent = message.indent;
+    this.readOnly = message.read_only;
     this.version = message.version;
     this.sentText = message.text;
 
     this.element = document.createElement("div");
     this.element.className = "editor";
-    const body = document.createElement("div");
-    body.className = "editor-body";
-    this.gutter = document.createElement("div");
-    this.gutter.className = "editor-gutter";
-    this.gutter.setAttribute("aria-hidden", "true");
-    this.code = document.createElement("div");
-    this.code.className = "editor-code";
-    this.colours = document.createElement("div");
-    this.colours.className = "editor-colours";
-    this.colours.setAttribute("aria-hidden", "true");
-    this.scroller = document.createElement("textarea");
-    this.scroller.className = "editor-text";
-    this.scroller.wrap = "off";
-    this.scroller.spellcheck = false;
-    this.scroller.readOnly = message.read_only;
-    this.scroller.value = message.text;
+    this.scroller = document.createElement("div");
+    this.scroller.className = "editor-host";
     this.status = document.createElement("div");
     this.status.className = "editor-status";
-    this.code.append(this.colours, this.scroller);
-    body.append(this.gutter, this.code);
-    this.element.append(body, this.status);
+    this.element.append(this.scroller, this.status);
 
-    this.scroller.addEventListener("input", () => this.onInput());
-    this.scroller.addEventListener("scroll", () => {
-      this.gutter.scrollTop = this.scroller.scrollTop;
-      this.scheduleColours();
+    this.model = monaco.editor.createModel(message.text, HUMBUG_LANGUAGE);
+    const tabs = message.indent === "\t";
+    const size = tabs ? 4 : Math.max(1, message.indent.length);
+    this.model.updateOptions({ insertSpaces: !tabs, tabSize: size, indentSize: size });
+    colourModel(this.model, () => this.colourSpans);
+    this.editor = monaco.editor.create(this.scroller, {
+      model: this.model,
+      readOnly: message.read_only,
+      automaticLayout: true,
+      fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--hb-font-code").trim(),
+      fontSize: 13,
+      lineHeight: 20,
+      fontLigatures: true,
+      "semanticHighlighting.enabled": true,
+      minimap: { enabled: true, renderCharacters: false },
+      scrollBeyondLastLine: false,
+      smoothScrolling: true,
+      cursorBlinking: "smooth",
+      renderWhitespace: "selection",
+      stickyScroll: { enabled: true },
+      folding: true,
+      foldingStrategy: "indentation",
+      showFoldingControls: "mouseover",
+      quickSuggestions: false,
+      wordBasedSuggestions: "off",
+      fixedOverflowWidgets: true,
+      padding: { top: 8 },
+      ariaLabel: `${message.language || "Text"} editor`,
     });
-    new ResizeObserver(() => this.scheduleColours()).observe(this.scroller);
-    this.scroller.addEventListener("keydown", (event) => this.onKeyDown(event));
-    for (const name of ["select", "keyup", "mouseup", "focus"]) {
-      this.scroller.addEventListener(name, () => this.onCursorMoved());
-    }
 
-    this.drawLineNumbers();
+    this.model.onDidChangeContent(() => this.onInput());
+    this.editor.onDidChangeCursorSelection(() => this.onCursorMoved());
     this.drawStatus();
   }
 
   /**
-   * Replace the text with a new version from Humbug, keeping the cursor and scroll where they were.
+   * Put the keyboard in the editor.
+   */
+  focus(): void {
+    this.editor.focus();
+  }
+
+  /**
+   * Return how many lines the text has.
+   */
+  lineCount(): number {
+    return this.model.getLineCount();
+  }
+
+  /**
+   * Replace the text with a new version from Humbug, as one edit, keeping the cursor and scroll where they were.
    */
   replaceText(text: string, version: number): void {
     this.version = version;
@@ -114,15 +123,21 @@ export class EditorPane implements FindTarget {
       this.editTimer = null;
     }
 
-    if (this.scroller.value !== text) {
-      const { selectionStart, selectionEnd, scrollTop } = this.scroller;
-      this.scroller.value = text;
-      this.scroller.setSelectionRange(Math.min(selectionStart, text.length), Math.min(selectionEnd, text.length));
-      this.scroller.scrollTop = scrollTop;
-      this.drawLineNumbers();
-      this.drawStatus();
-      this.scheduleColours();
+    const current = this.model.getValue();
+    if (current === text) {
+      return;
     }
+
+    const [start, end, inserted] = changedRange(current, text);
+    const range = monaco.Range.fromPositions(this.model.getPositionAt(start), this.model.getPositionAt(end));
+    this.applyingHumbugChange = true;
+    try {
+      this.model.pushEditOperations(this.editor.getSelections(), [{ range, text: inserted }], () => null);
+    } finally {
+      this.applyingHumbugChange = false;
+    }
+
+    this.drawStatus();
   }
 
   /**
@@ -130,112 +145,43 @@ export class EditorPane implements FindTarget {
    */
   highlight(message: EditorHighlightMessage): void {
     this.colourSpans = applyHighlight(this.colourSpans, message);
-    this.code.classList.toggle("coloured", this.colourSpans.length > 0);
-    this.scheduleColours();
+    coloursHaveChanged();
   }
 
   /**
-   * Move the cursor to a line and column, and bring it into the middle of the view.
+   * Move the cursor to a line and column, counted in characters, and bring it into the middle of the view.
    */
   goto(line: number, column: number): void {
-    const offset = offsetAt(this.scroller.value, line, column);
-    this.scroller.setSelectionRange(offset, offset);
-    const lineHeight = parseFloat(getComputedStyle(this.scroller).lineHeight) || 18;
-    this.scroller.scrollTop = Math.max(0, (line - 1) * lineHeight - this.scroller.clientHeight / 2);
-    this.gutter.scrollTop = this.scroller.scrollTop;
-    this.drawStatus();
-    this.onCursorMoved();
+    const position = this.positionAt(line, column);
+    this.editor.setPosition(position);
+    this.editor.revealPositionInCenter(position);
   }
 
   /**
-   * Select characters on a line, as a search match is shown, and put the cursor in the editor.
+   * Select characters on a line, as a search match is shown, and put the keyboard in the editor.
    */
   select(line: number, column: number, length: number): void {
-    const text = this.scroller.value;
-    this.scroller.focus();
-    this.scroller.setSelectionRange(offsetAt(text, line, column), offsetAt(text, line, column + length));
-    this.drawStatus();
-    this.onCursorMoved();
-  }
-
-  /** Find a query in the text, marking every match. */
-  search(query: string, options: FindOptions): FindResult {
-    const result = findMatches(this.scroller.value, query, options);
-    this.found = result.matches;
-    this.current = -1;
-    this.scheduleColours();
-    return result;
-  }
-
-  /** Return where a find starts from: the start of the selection. */
-  position(): number {
-    return this.scroller.selectionStart;
-  }
-
-  /** Make a match the current one: select it, and bring it into the middle of the view. */
-  show(index: number): void {
-    const [start, end] = this.found[index];
-    this.current = index;
-    this.scroller.setSelectionRange(start, end);
-    const text = this.scroller.value;
-    const { line, column } = positionAt(text, start);
-    this.scroller.scrollTop = Math.max(0, TOP_PADDING + (line - 1) * LINE_HEIGHT - this.scroller.clientHeight / 2);
-    const left = LEFT_PADDING + (column - 1) * this.characterWidth();
-    if (left < this.scroller.scrollLeft || left > this.scroller.scrollLeft + this.scroller.clientWidth - 40) {
-      this.scroller.scrollLeft = Math.max(0, left - this.scroller.clientWidth / 2);
-    }
-
-    this.gutter.scrollTop = this.scroller.scrollTop;
-    this.drawStatus();
-    this.scheduleColours();
-  }
-
-  /** Stop marking a find's matches. */
-  clear(): void {
-    this.found = [];
-    this.current = -1;
-    this.scheduleColours();
-  }
-
-  /** Return whether matches can be replaced: not in a read-only editor. */
-  canReplace(): boolean {
-    return !this.scroller.readOnly;
+    const range = monaco.Range.fromPositions(this.positionAt(line, column), this.positionAt(line, column + length));
+    this.editor.setSelection(range);
+    this.editor.revealRangeInCenter(range);
+    this.editor.focus();
   }
 
   /**
-   * Replace one match, or every match, as typing would, so the change can be undone and reaches Humbug.
+   * Open the editor's own find, or find and replace, looking for the selected text.
    */
-  replace(index: number | "all", replacement: string): void {
-    const text = this.scroller.value;
-    const [start, end, inserted] =
-      index === "all" ? [0, text.length, replaceMatches(text, this.found, replacement)] : [...this.found[index], replacement];
-    this.scroller.focus();
-    this.scroller.setSelectionRange(start, end);
-    // Inserting as the user would is what puts the change in the undo history.
-    if (!document.execCommand("insertText", false, inserted)) {
-      this.scroller.setRangeText(inserted, start, end, "end");
-    }
-
-    this.onInput();
+  find(replacing: boolean): void {
+    this.editor.focus();
+    const action = replacing && !this.readOnly ? "editor.action.startFindReplaceAction" : "actions.find";
+    void this.editor.getAction(action)?.run();
   }
 
-  private characterWidth(): number {
-    const context = document.createElement("canvas").getContext("2d");
-    if (context === null) {
-      return 8;
-    }
-
-    context.font = getComputedStyle(this.scroller).font;
-    return context.measureText("0").width || 8;
-  }
-
-  private onInput(): void {
-    this.drawLineNumbers();
-    this.drawStatus();
-    this.scheduleColours();
-    if (this.editTimer === null) {
-      this.editTimer = window.setTimeout(() => this.sendEdit(), EDIT_SEND_DELAY_MS);
-    }
+  /**
+   * Ask for a line to go to, in the editor's own prompt.
+   */
+  askLine(): void {
+    this.editor.focus();
+    void this.editor.getAction("editor.action.gotoLine")?.run();
   }
 
   /**
@@ -247,7 +193,7 @@ export class EditorPane implements FindTarget {
       this.editTimer = null;
     }
 
-    const text = this.scroller.value;
+    const text = this.model.getValue();
     const edit = textEdit(this.sentText, text);
     if (edit === null) {
       return;
@@ -266,11 +212,30 @@ export class EditorPane implements FindTarget {
     this.actions.send({ type: "editor_save", context_id: this.contextId });
   }
 
-  private onKeyDown(event: KeyboardEvent): void {
-    if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !this.scroller.readOnly) {
-      event.preventDefault();
-      this.scroller.setRangeText(this.indent, this.scroller.selectionStart, this.scroller.selectionEnd, "end");
-      this.onInput();
+  /**
+   * Release the editor and its text, once its tab has closed.
+   */
+  dispose(): void {
+    for (const timer of [this.editTimer, this.cursorTimer]) {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+    }
+
+    this.editor.dispose();
+    this.model.dispose();
+  }
+
+  private positionAt(line: number, column: number): monaco.Position {
+    const clampedLine = Math.min(Math.max(1, line), this.model.getLineCount());
+    const lineText = this.model.getLineContent(clampedLine);
+    return new monaco.Position(clampedLine, offsetAt(lineText, 1, column) + 1);
+  }
+
+  private onInput(): void {
+    this.drawStatus();
+    if (!this.applyingHumbugChange && this.editTimer === null) {
+      this.editTimer = window.setTimeout(() => this.sendEdit(), EDIT_SEND_DELAY_MS);
     }
   }
 
@@ -287,104 +252,33 @@ export class EditorPane implements FindTarget {
   }
 
   private cursorInfo(): Record<string, unknown> {
-    const text = this.scroller.value;
-    const { selectionStart, selectionEnd, selectionDirection } = this.scroller;
-    const cursorOffset = selectionDirection === "backward" ? selectionStart : selectionEnd;
-    const cursor = positionAt(text, cursorOffset);
-    const info: Record<string, unknown> = { ...cursor, has_selection: selectionStart !== selectionEnd };
-    if (selectionStart !== selectionEnd) {
-      const start = positionAt(text, selectionStart);
-      const end = positionAt(text, selectionEnd);
+    const selection = this.editor.getSelection();
+    if (selection === null) {
+      return { line: 1, column: 1, has_selection: false };
+    }
+
+    const text = this.model.getValue();
+    const at = (position: monaco.IPosition): { line: number; column: number } => positionAt(text, this.model.getOffsetAt(position));
+    const info: Record<string, unknown> = { ...at(selection.getPosition()), has_selection: !selection.isEmpty() };
+    if (!selection.isEmpty()) {
+      const start = at(selection.getStartPosition());
+      const end = at(selection.getEndPosition());
       info.selection_start_line = start.line;
       info.selection_start_column = start.column;
       info.selection_end_line = end.line;
       info.selection_end_column = end.column;
-      info.selected_text = text.slice(selectionStart, selectionEnd);
+      info.selected_text = this.model.getValueInRange(selection);
     }
 
     return info;
   }
 
-  private scheduleColours(): void {
-    if (this.drawFrame === null) {
-      this.drawFrame = window.requestAnimationFrame(() => {
-        this.drawFrame = null;
-        this.drawColours();
-      });
-    }
-  }
-
-  private drawColours(): void {
-    const coloured = this.colourSpans.length > 0;
-    if (!coloured && this.found.length === 0) {
-      this.colours.replaceChildren();
-      return;
-    }
-
-    // Without colours, the layer draws only the matches, under the textarea's own text.
-    this.colours.classList.toggle("marks-only", !coloured);
-    const { scrollTop, scrollLeft, clientHeight } = this.scroller;
-    const lines = this.scroller.value.split("\n");
-    const first = Math.max(0, Math.floor((scrollTop - TOP_PADDING) / LINE_HEIGHT));
-    const last = Math.min(lines.length, first + Math.ceil(clientHeight / LINE_HEIGHT) + 2);
-    let lineStart = 0;
-    for (let index = 0; index < first; index++) {
-      lineStart += lines[index].length + 1;
-    }
-
-    let match = 0;
-    const rows: HTMLElement[] = [];
-    for (let index = first; index < last; index++) {
-      const line = lines[index];
-      const lineEnd = lineStart + line.length;
-      while (match < this.found.length && this.found[match][1] <= lineStart) {
-        match++;
-      }
-
-      const marks: [number, number, "match" | "current"][] = [];
-      for (let next = match; next < this.found.length && this.found[next][0] <= lineEnd; next++) {
-        const [start, end] = this.found[next];
-        marks.push([start - lineStart, end - lineStart, next === this.current ? "current" : "match"]);
-      }
-
-      const row = document.createElement("div");
-      row.style.top = `${TOP_PADDING + index * LINE_HEIGHT - scrollTop}px`;
-      row.style.left = `${LEFT_PADDING - scrollLeft}px`;
-      const runs: [string, number | null][] = (coloured ? colourLine(line, this.colourSpans[index]) : null) ?? [[line, null]];
-      for (const [text, style, mark] of markRuns(runs, marks)) {
-        const run = document.createElement("span");
-        run.className = [style === null ? "" : `syntax-${style}`, mark === null ? "" : `find-${mark}`].join(" ").trim();
-        run.textContent = text;
-        row.append(run);
-      }
-
-      rows.push(row);
-      lineStart = lineEnd + 1;
-    }
-
-    this.colours.replaceChildren(...rows);
-  }
-
-  private drawLineNumbers(): void {
-    const lines = lineCount(this.scroller.value);
-    if (lines === this.shownLines) {
-      return;
-    }
-
-    this.shownLines = lines;
-    const numbers: string[] = [];
-    for (let line = 1; line <= lines; line++) {
-      numbers.push(String(line));
-    }
-
-    this.gutter.textContent = numbers.join("\n");
-    this.gutter.scrollTop = this.scroller.scrollTop;
-  }
-
   private drawStatus(): void {
-    const { line, column } = positionAt(this.scroller.value, this.scroller.selectionEnd);
-    const parts = [this.language, `Ln ${line}, Col ${column}`];
-    if (this.scroller.readOnly) {
+    // The editor is not made yet when the model first reports its text.
+    const position = (this.editor as monaco.editor.IStandaloneCodeEditor | undefined)?.getPosition() ?? new monaco.Position(1, 1);
+    const column = characterCount(this.model.getLineContent(position.lineNumber).slice(0, position.column - 1)) + 1;
+    const parts = [this.language, `Ln ${position.lineNumber}, Col ${column}`];
+    if (this.readOnly) {
       parts.push("Read-only");
     }
 

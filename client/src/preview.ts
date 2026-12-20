@@ -1,5 +1,6 @@
 import { imageSource } from "./address.ts";
-import type { MarkdownNode, PreviewBlock, PreviewMessage } from "./protocol.ts";
+import { colourLine } from "./highlight.ts";
+import type { CodeSpan, MarkdownNode, PreviewBlock, PreviewMessage } from "./protocol.ts";
 
 /**
  * What drawn Markdown does when the user follows a link in it.
@@ -119,7 +120,7 @@ export function renderNode(node: MarkdownNode, actions: PreviewActions): Node {
     case "code_block": {
       element = document.createElement("pre");
       const code = document.createElement("code");
-      code.textContent = node.text ?? "";
+      appendCode(code, node.text ?? "", node.lines);
       element.append(code);
       if (node.language) {
         element.dataset.language = node.language;
@@ -156,6 +157,37 @@ export function renderNode(node: MarkdownNode, actions: PreviewActions): Node {
   }
 
   return element;
+}
+
+/**
+ * Put a code block's text in an element, in Humbug's colours where it has them.
+ *
+ * A line whose colours do not fit its text is drawn plain, as an editor draws one.
+ */
+function appendCode(code: HTMLElement, text: string, colours: CodeSpan[][] | undefined): void {
+  if (colours === undefined) {
+    code.textContent = text;
+    return;
+  }
+
+  text.split("\n").forEach((line, index) => {
+    if (index > 0) {
+      code.append("\n");
+    }
+
+    const runs = colourLine(line, colours[index]);
+    if (runs === null) {
+      code.append(line);
+      return;
+    }
+
+    for (const [run, style] of runs) {
+      const span = document.createElement("span");
+      span.className = `syntax-${style}`;
+      span.textContent = run;
+      code.append(span);
+    }
+  });
 }
 
 function renderFile(text: string): HTMLElement {

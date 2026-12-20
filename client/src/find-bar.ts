@@ -3,7 +3,7 @@ import { findMatches, matchFrom } from "./find.ts";
 import type { FindOptions, FindResult } from "./find.ts";
 
 /**
- * Something a find bar searches: an editor, or the text another tab shows.
+ * Something a find bar searches: the text a tab shows.
  */
 export interface FindTarget {
   /** Find a query, marking every match. */
@@ -14,10 +14,6 @@ export interface FindTarget {
   show(index: number): void;
   /** Stop marking matches. */
   clear(): void;
-  /** Return whether matches can be replaced. */
-  canReplace(): boolean;
-  /** Replace one match, or every match. */
-  replace(index: number | "all", replacement: string): void;
 }
 
 const MATCH_HIGHLIGHT = "find-match";
@@ -134,14 +130,6 @@ export class TextFindTarget implements FindTarget {
       CSS.highlights.delete(CURRENT_HIGHLIGHT);
     }
   }
-
-  canReplace(): boolean {
-    return false;
-  }
-
-  replace(): void {
-    // Text shown outside an editor cannot be changed.
-  }
 }
 
 function toggle(label: string, title: string, onChange: () => void): HTMLButtonElement {
@@ -156,7 +144,7 @@ function toggle(label: string, title: string, onChange: () => void): HTMLButtonE
 }
 
 /**
- * The bar that finds, and in an editor replaces, text in a tab.
+ * The bar that finds text in a tab other than an editor, which has its own find.
  *
  * Enter goes to the next match and Shift-Enter to the one before; Escape
  * closes the bar.  Each change to the query or its options finds again, from
@@ -165,8 +153,6 @@ function toggle(label: string, title: string, onChange: () => void): HTMLButtonE
 export class FindBar {
   readonly element: HTMLElement;
   private readonly query: HTMLInputElement;
-  private readonly replacement: HTMLInputElement;
-  private readonly replaceRow: HTMLElement;
   private readonly count: HTMLElement;
   private readonly caseSensitive: HTMLButtonElement;
   private readonly wholeWord: HTMLButtonElement;
@@ -203,21 +189,7 @@ export class FindBar {
     const close = button("×", "find-step", () => this.close());
     close.title = "Close (Escape)";
     findRow.append(this.query, this.caseSensitive, this.wholeWord, this.regexp, this.count, previous, next, close);
-
-    this.replaceRow = document.createElement("div");
-    this.replaceRow.className = "find-row";
-    this.replacement = document.createElement("input");
-    this.replacement.type = "text";
-    this.replacement.className = "find-input";
-    this.replacement.placeholder = "Replace";
-    this.replacement.setAttribute("aria-label", "Replace");
-    this.replacement.addEventListener("keydown", (event) => this.onKey(event, () => this.replace(false)));
-    this.replaceRow.append(
-      this.replacement,
-      button("Replace", "find-action", () => this.replace(false)),
-      button("Replace All", "find-action", () => this.replace(true)),
-    );
-    this.element.append(findRow, this.replaceRow);
+    this.element.append(findRow);
   }
 
   /** Return the tab the bar finds in, or null if it is closed. */
@@ -226,16 +198,15 @@ export class FindBar {
   }
 
   /**
-   * Open the bar on a tab, with replacing if asked for and the tab can, and find what it held or the text given.
+   * Open the bar on a tab, and find what it held or the text given.
    */
-  open(contextId: string, target: FindTarget, replacing: boolean, text: string): void {
+  open(contextId: string, target: FindTarget, text: string): void {
     if (this.target !== null && this.target !== target) {
       this.target.clear();
     }
 
     this.owner = contextId;
     this.target = target;
-    this.replaceRow.hidden = !(replacing && target.canReplace());
     if (text !== "") {
       this.query.value = text;
     }
@@ -283,21 +254,6 @@ export class FindBar {
     this.drawCount(result.problem);
   }
 
-  /**
-   * Find again after the text has changed, without moving the cursor.
-   */
-  refresh(): void {
-    if (this.target === null) {
-      return;
-    }
-
-    const result = this.target.search(this.query.value, this.options());
-    this.matches = result.matches;
-    const position = this.target.position();
-    this.current = this.matches.findIndex(([start, end]) => start <= position && position <= end);
-    this.drawCount(result.problem);
-  }
-
   private step(backward: boolean): void {
     if (this.target === null) {
       return;
@@ -313,16 +269,6 @@ export class FindBar {
     }
 
     this.drawCount(result.problem);
-  }
-
-  private replace(all: boolean): void {
-    if (this.target === null || this.current === -1 || !this.target.canReplace()) {
-      return;
-    }
-
-    this.target.replace(all ? "all" : this.current, this.replacement.value);
-    this.find();
-    this.replacement.focus();
   }
 
   private onKey(event: KeyboardEvent, enter: () => void): void {

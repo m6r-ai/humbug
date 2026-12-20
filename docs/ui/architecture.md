@@ -26,11 +26,12 @@ desktop`) is not changed by it and runs independently.
 | Shell | Electron, pinned | One Chromium on Windows, macOS and Linux, so the window looks and behaves the same everywhere |
 | Language | TypeScript, `strict`, with `erasableSyntaxOnly` | Type safety; Node runs the tests directly with no compile step |
 | UI | Native DOM, custom components, CSS custom properties | No framework (React, Vue, Svelte, Tailwind and the like are excluded), so nothing stands between the page and the browser |
+| Code editor | Monaco, core and editing features only (ADR-0029) | Folding, multiple cursors, find and replace, minimap; coloured by Humbug's own highlighter as semantic tokens |
 | Build | Vite for the page, `tsc` for the shell, `@electron/packager` for the app | |
 | Tests | Node's built-in test runner; Playwright driving the built Electron window for end-to-end tests | |
 
-Every npm package is a development dependency, pinned in `package-lock.json`.  The page ships no
-third-party code.
+Every npm package is a development dependency, pinned in `package-lock.json`.  The only
+third-party code the page ships is Monaco (and the DOMPurify it uses, pinned to a patched release).
 
 ## Where the logic lives
 
@@ -55,8 +56,8 @@ needs them, not ahead of time, following Humbug's YAGNI rule.
 - The page is isolated and sandboxed, with no Node access; its preload script gives it only the
   server's address.
 - It is served from the build under the window's own `humbug:` scheme, with a content security
-  policy that allows scripts and styles only from the build and connections only to the loopback
-  interface.
+  policy that allows scripts and workers only from the build and connections only to the loopback
+  interface.  Inline styles are allowed, because the code editor writes its own style elements.
 - It cannot navigate, open windows or be granted permissions.  Web links are opened by the server,
   `http` and `https` only.
 - The server listens only on loopback and requires the token it generated on every connection.  The
@@ -84,14 +85,36 @@ python -m ui [mindspace] # opens it
 
 The end-to-end tests need the repository's `venv`.
 
+## Performance
+
+A conversation keeps only the messages in and near its view in the page; the rest are held by
+spacers at their measured or estimated heights, and the browser's scroll anchoring keeps the
+user's place as estimates become measurements.  Changes to messages are drawn once a frame, and the
+view follows the end only while the user is at it.  Find searches every message, drawn or not.
+
+Measured by `e2e/conversation.e2e.ts` on an Apple silicon Mac, with a conversation of 2,000
+messages, each response a few paragraphs, a list and a code block:
+
+| Measure | Result |
+| --- | --- |
+| Opening the conversation, from the double click to its last message drawn | about 310 ms |
+| Messages in the page once open | 7 |
+| Scrolling the whole conversation, 120 steps of most of a screen | median frame 16.7 ms (60 frames a second), worst 18 to 25 ms in most runs; one run had a single 196 ms frame |
+
+`e2e/streaming.e2e.ts` streams responses from a stand-in model server, served to Humbug as a vLLM
+backend, in pieces 15 ms apart.  It checks that the view stays at the end while the user is there,
+stays where the user scrolled to while the response goes on arriving, and that Stop ends the
+response and keeps what had arrived.
+
 ## Known limitations
 
-- The editor is a text area coloured by the server; it has no code folding, minimap or multiple
-  cursors.
-- A long conversation is drawn whole rather than virtualised.
+- The diff tab is drawn from the server's rows, not with Monaco's diff editor.
+- The editor offers no completions, hovers or go-to-definition: Humbug has no language services
+  for a front end to use.
 - The sidebar's width and whether it is hidden are kept in the window's own storage; the columns'
   widths are not kept between sessions.
-- Startup and rendering times have not yet been measured systematically.
+- Selecting text across more of a conversation than is drawn (about three screens) selects only
+  what is drawn.
 - The window has been checked on macOS; Windows and Linux builds are produced by the same commands
   but have not yet been exercised.
 - Features the backend does not offer to any front end are not in the window.

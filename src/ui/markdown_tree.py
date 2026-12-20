@@ -10,6 +10,10 @@ from markdown_.markdown_ast_node import (
     MarkdownASTTableBodyNode, MarkdownASTTableCellNode, MarkdownASTTableHeaderNode, MarkdownASTTableNode,
     MarkdownASTTableRowNode, MarkdownASTTextNode, MarkdownASTUnorderedListNode,
 )
+from syntax.programming_language import ProgrammingLanguage
+from syntax.programming_language_utils import ProgrammingLanguageUtils
+
+from ui.code_highlighter import CodeHighlighter
 
 
 NodeTree = dict[str, Any]
@@ -106,12 +110,29 @@ def _attributes(node: MarkdownASTNode, source_dir: str) -> NodeTree:
         return {"url": _image_url(node.url, source_dir), "alt": node.alt_text, "title": node.title}
 
     if isinstance(node, MarkdownASTCodeBlockNode):
-        return {"language": node.language_name, "text": node.content}
+        return _code_block(node)
 
     if isinstance(node, MarkdownASTTableCellNode):
         return {"header": node.is_header, "align": node.alignment}
 
     return {}
+
+
+def _code_block(node: MarkdownASTCodeBlockNode) -> NodeTree:
+    """
+    Return a code block's language and text, and its colours if its language is one Humbug colours.
+
+    The colours are those an editor's text is given, so code looks the same in
+    a conversation, a preview and an editor.
+    """
+    block: NodeTree = {"language": node.language_name, "text": node.content}
+    language = ProgrammingLanguageUtils.from_name(node.language_name)
+    if language not in (ProgrammingLanguage.TEXT, ProgrammingLanguage.UNKNOWN):
+        coloured = CodeHighlighter(language).update(node.content)
+        if coloured is not None:
+            block["lines"] = coloured[2]
+
+    return block
 
 
 def _image_url(url: str, source_dir: str) -> str:

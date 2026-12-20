@@ -3,7 +3,7 @@ import { ask, askText, confirmClose } from "./confirm.ts";
 import type { Choice } from "./confirm.ts";
 import { ConversationPane } from "./conversation.ts";
 import { EditorPane } from "./editor.ts";
-import { lineCount, positionAt } from "./editing.ts";
+import { applyEditorTheme } from "./monaco.ts";
 import { FindBar, TextFindTarget } from "./find-bar.ts";
 import type { FindTarget } from "./find-bar.ts";
 import { TerminalPane } from "./terminal.ts";
@@ -337,7 +337,9 @@ function showStatus(text: string): void {
 }
 
 function applyTheme(): void {
-  document.documentElement.dataset.theme = resolveTheme(theme, systemLight.matches);
+  const shown = resolveTheme(theme, systemLight.matches);
+  document.documentElement.dataset.theme = shown;
+  applyEditorTheme(shown === "light");
 }
 
 systemLight.addEventListener("change", applyTheme);
@@ -359,6 +361,10 @@ function forgetMindspace(): void {
   picked.clear();
   views.clear();
   conversations.clear();
+  for (const pane of editors.values()) {
+    pane.dispose();
+  }
+
   editors.clear();
   terminals.clear();
   shownIds = "";
@@ -488,13 +494,22 @@ function commandAction(id: string): (() => void) | null {
 
     case "find":
     case "findReplace": {
-      const target = tab === undefined ? null : findTarget(tab.context_id);
-      return target === null || tab === undefined ? null : () => openFind(tab.context_id, target, id === "findReplace");
+      // An editor has its own find; other tabs use the find bar, over the text they show.
+      const editor = tab === undefined ? undefined : editors.get(tab.context_id);
+      if (editor !== undefined) {
+        return () => editor.find(id === "findReplace");
+      }
+
+      // A conversation searches all its messages, including those it has not drawn.
+      const shown = tab !== undefined && views.has(tab.context_id) && id === "find";
+      const conversation = tab === undefined ? undefined : conversations.get(tab.context_id);
+      const target = !shown || tab === undefined ? null : (conversation ?? new TextFindTarget(() => views.get(tab.context_id)));
+      return target === null || tab === undefined ? null : () => openFind(tab.context_id, target);
     }
 
     case "gotoLine": {
       const pane = tab !== undefined ? editors.get(tab.context_id) : undefined;
-      return pane !== undefined ? () => askLine(pane) : null;
+      return pane !== undefined ? () => pane.askLine() : null;
     }
 
     case "submitMessage": {
@@ -520,27 +535,12 @@ function commandAction(id: string): (() => void) | null {
 }
 
 /**
- * Return what a find in a tab searches: an editor's text, or the text another tab shows.
- */
-function findTarget(contextId: string): FindTarget | null {
-  const editor = editors.get(contextId);
-  if (editor !== undefined) {
-    return editor;
-  }
-
-  return views.has(contextId) ? new TextFindTarget(() => views.get(contextId)) : null;
-}
-
-/**
  * Open the find bar on a tab, looking for the text selected in it if there is one on a single line.
  */
-function openFind(contextId: string, target: FindTarget, replacing: boolean): void {
-  const editor = editors.get(contextId);
-  const selected = editor !== undefined
-    ? editor.scroller.value.slice(editor.scroller.selectionStart, editor.scroller.selectionEnd)
-    : (window.getSelection()?.toString() ?? "");
+function openFind(contextId: string, target: FindTarget): void {
+  const selected = window.getSelection()?.toString() ?? "";
   findReturn = contextId;
-  findBar.open(contextId, target, replacing, selected.includes("\n") ? "" : selected);
+  findBar.open(contextId, target, selected.includes("\n") ? "" : selected);
   render();
   findBar.focus();
 }
@@ -567,7 +567,7 @@ function askSaveAs(contextId: string, path: string, title: string): void {
       send({ type: "editor_save_as", context_id: contextId, path: answer.trim() });
     }
 
-    editor?.scroller.focus({ preventScroll: true });
+    editor?.focus();
   });
 }
 
@@ -585,8 +585,8 @@ function pickFromSwitcher(entry: QuickSwitcherEntry, purpose: SwitcherPurpose): 
     const tab = focusedTab();
     const pane = tab !== undefined ? editors.get(tab.context_id) : undefined;
     if (pane !== undefined) {
-      pane.goto(Math.min(Number(value), lineCount(pane.scroller.value)), 1);
-      pane.scroller.focus({ preventScroll: true });
+      pane.goto(Math.min(Number(value), pane.lineCount()), 1);
+      pane.focus();
     }
 
     return;
@@ -594,32 +594,6 @@ function pickFromSwitcher(entry: QuickSwitcherEntry, purpose: SwitcherPurpose): 
 
   switcherReturn = null;
   send({ type: "quick_switcher_pick", id: entry.id, as_diff: purpose === "diff" });
-}
-
-/**
- * Find again in a tab whose text has changed, if the find bar is open on it.
- */
-function refreshFind(contextId: string): void {
-  if (findBar.contextId() === contextId) {
-    findBar.refresh();
-  }
-}
-
-/**
- * Ask for a line to move an editor's cursor to.
- */
-function askLine(pane: EditorPane): void {
-  const text = pane.scroller.value;
-  const lines = lineCount(text);
-  const current = positionAt(text, pane.scroller.selectionStart).line;
-  askText(`Go to line (1–${lines}):`, String(current), "Go", (answer) => {
-    const line = answer === null ? NaN : Number(answer.trim());
-    if (Number.isInteger(line) && line > 0) {
-      pane.goto(Math.min(line, lines), 1);
-    }
-
-    pane.scroller.focus({ preventScroll: true });
-  });
 }
 
 /**
@@ -866,12 +840,10 @@ function onEditor(message: EditorMessage): void {
   if (existing !== undefined) {
     // Shown again: the pane, its cursor and its place in the text are kept.
     existing.replaceText(message.text, message.version);
-    refreshFind(contextId);
     return;
   }
 
   const pane = new EditorPane(message, { send });
-  pane.element.addEventListener("input", () => refreshFind(contextId));
   editors.set(contextId, pane);
   const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null, rows: [] };
   const { line, column } = message;
@@ -1099,6 +1071,7 @@ function onLayout(message: LayoutMessage): void {
     if (!open.has(id)) {
       views.delete(id);
       conversations.delete(id);
+      editors.get(id)?.dispose();
       editors.delete(id);
       terminals.delete(id);
     }
@@ -1379,7 +1352,6 @@ function connect(url: string): void {
 
       case "editor_text":
         editors.get(message.context_id)?.replaceText(message.text, message.version);
-        refreshFind(message.context_id);
         return;
 
       case "editor_select": {

@@ -109,7 +109,7 @@ describe("parseServerMessage for previews", () => {
     children: [
       { kind: "heading", level: 2, anchor: "intro", line: 0, children: [{ kind: "text", text: "Intro", children: [] }] },
       { kind: "paragraph", line: 2, children: [{ kind: "link", url: "b.md", title: null, children: [] }] },
-      { kind: "code_block", language: "python", text: "x = 1", line: 4, children: [] },
+      { kind: "code_block", language: "python", text: "x = 1", line: 4, lines: [[[1, 3], [4, 0]]], children: [] },
       { kind: "table_cell", header: true, align: "right", children: [] },
     ],
   };
@@ -126,6 +126,14 @@ describe("parseServerMessage for previews", () => {
       initial_line: 3,
     };
     assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("a code block whose colours are not runs of a length and a style is not understood", () => {
+    for (const lines of [[[[1]]], [[["a", 1]]], [[[1, 9999]]], "x"]) {
+      const bad = { kind: "document", children: [{ kind: "code_block", text: "x", lines, children: [] }] };
+      const message = { type: "preview", context_id: "p1", blocks: [{ kind: "markdown", tree: bad, source: false }], message: null, initial_line: null };
+      assert.equal(parseServerMessage(JSON.stringify(message)), null);
+    }
   });
 
   test("scroll requests are decoded", () => {

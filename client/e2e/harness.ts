@@ -26,15 +26,22 @@ export interface Session {
 /**
  * Start Humbug's server on a new mindspace holding the given files, and open the built window on it.
  *
+ * The user's settings, such as an AI backend to use, can be given too.
+ *
  * Nothing outside a temporary folder is read or written: the server and the
  * window are given a home folder of their own.
  */
-export async function openSession(files: Record<string, string> = {}): Promise<Session> {
+export async function openSession(files: Record<string, string> = {}, userSettings?: object): Promise<Session> {
   const root = mkdtempSync(join(tmpdir(), "humbug-e2e-"));
   const home = join(root, "home");
   const mindspace = join(root, "mindspace");
   mkdirSync(home);
   mkdirSync(mindspace);
+  if (userSettings !== undefined) {
+    mkdirSync(join(home, ".humbug"));
+    writeFileSync(join(home, ".humbug", "user-settings.json"), JSON.stringify(userSettings));
+  }
+
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(mindspace, name)), { recursive: true });
     writeFileSync(join(mindspace, name), text);
@@ -57,7 +64,20 @@ export async function openSession(files: Record<string, string> = {}): Promise<S
     env: { ...env, HUMBUG_UI_URL: url },
   });
   const page = await app.firstWindow();
-  await page.waitForSelector(".hb-workbench-body");
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      problems.push(message.text());
+    }
+  });
+  try {
+    await page.waitForSelector(".hb-workbench-body", { timeout: 15000 });
+  } catch (error) {
+    await app.close().catch(() => undefined);
+    server.kill();
+    throw new Error(`The window did not show the mindspace: ${problems.join("; ") || String(error)}`);
+  }
   return {
     app,
     page,
