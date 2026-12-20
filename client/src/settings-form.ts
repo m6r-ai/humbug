@@ -1,5 +1,6 @@
 import { makeButton } from "./ui/button.ts";
 import { h } from "./dom.ts";
+import { t } from "./i18n.ts";
 import { display, section, setting } from "./settings-rows.ts";
 import type { ConversationSettings, ConversationSettingsMessage, ModelChoice } from "./protocol.ts";
 import {
@@ -84,16 +85,16 @@ export class SettingsForm {
     this.temperature.value = String(this.settings.temperature);
     this.contextWindow = h("span", { className: "settings-value" });
     this.maxOutput = h("span", { className: "settings-value" });
-    this.effortField = setting("Reasoning Effort", this.effort);
+    this.effortField = setting(t("Reasoning Effort"), this.effort);
     this.allRow = h("div", { className: "settings-row-control settings-all" });
-    this.okButton = makeButton({ label: "OK", kind: "primary", onClick: () => this.apply(true) });
-    this.applyButton = makeButton({ label: "Apply", kind: "secondary", disabled: true, onClick: () => this.apply(false) });
+    this.okButton = makeButton({ label: t("OK"), kind: "primary", onClick: () => this.apply(true) });
+    this.applyButton = makeButton({ label: t("Apply"), kind: "secondary", disabled: true, onClick: () => this.apply(false) });
     this.applied = JSON.stringify(this.settings);
 
     if (this.models.length === 0) {
       const none = document.createElement("p");
       none.className = "settings-none";
-      none.textContent = "No AI backend is configured, so there are no models to choose from.";
+      none.textContent = t("No AI backend is configured, so there are no models to choose from.");
       this.element.append(none);
       if (actions !== undefined) {
         (actions.footer ?? this.element).append(...this.buttons(actions));
@@ -102,7 +103,7 @@ export class SettingsForm {
       return;
     }
 
-    this.provider.append(option(ALL_PROVIDERS, "All Providers"));
+    this.provider.append(option(ALL_PROVIDERS, t("All Providers")));
     for (const provider of providersOf(this.models)) {
       this.provider.append(option(provider, providerName(provider)));
     }
@@ -119,12 +120,12 @@ export class SettingsForm {
     });
 
     this.element.append(
-      section("Model Settings"),
-      setting("Provider", this.provider),
-      setting("AI Model", this.model),
-      setting("Reasoning Capabilities", this.reasoning),
+      section(t("Model Settings")),
+      setting(t("Provider"), this.provider),
+      setting(t("AI Model"), this.model),
+      setting(t("Reasoning Capabilities"), this.reasoning),
       this.effortField,
-      setting("Temperature", this.temperature),
+      setting(t("Temperature"), this.temperature),
     );
     if (actions !== undefined) {
       this.element.append(
@@ -134,8 +135,8 @@ export class SettingsForm {
             h("div", {
               className: "settings-row-text",
               children: [
-                h("span", { className: "settings-row-label", text: "Apply to All Open Conversations" }),
-                h("p", { className: "settings-row-description", text: "Use these settings in every open conversation, and for new ones." }),
+                h("span", { className: "settings-row-label", text: t("Apply to All Open Conversations") }),
+                h("p", { className: "settings-row-description", text: t("Use these settings in every open conversation, and for new ones.") }),
               ],
             }),
             this.allRow,
@@ -146,9 +147,9 @@ export class SettingsForm {
     }
 
     this.element.append(
-      section("Model Information"),
-      display("Context Window", this.contextWindow),
-      display("Max Output Tokens", this.maxOutput),
+      section(t("Model Information")),
+      display(t("Context Window"), this.contextWindow),
+      display(t("Max Output Tokens"), this.maxOutput),
     );
     if (actions !== undefined) {
       (actions.footer ?? this.element).append(...this.buttons(actions));
@@ -172,7 +173,7 @@ export class SettingsForm {
 
     const temperature = Number(this.temperature.value);
     if (!Number.isFinite(temperature) || temperature < 0 || temperature > 1) {
-      this.temperature.setCustomValidity("The temperature must be between 0 and 1");
+      this.temperature.setCustomValidity(t("The temperature must be between 0 and 1"));
       this.temperature.reportValidity();
       return null;
     }
@@ -182,7 +183,7 @@ export class SettingsForm {
   }
 
   private buttons(actions: SettingsFormActions): HTMLElement[] {
-    const cancel = makeButton({ label: "Cancel", kind: "ghost", onClick: () => actions.close() });
+    const cancel = makeButton({ label: t("Cancel"), kind: "ghost", onClick: () => actions.close() });
     return this.models.length > 0 ? [cancel, this.applyButton, this.okButton] : [cancel];
   }
 
@@ -257,15 +258,15 @@ export class SettingsForm {
   private showApplyToAll(status = ""): void {
     this.allRow.replaceChildren(
       ...(status === "" ? [] : [h("span", { className: "settings-status", text: status })]),
-      makeButton({ label: "Apply to All…", kind: "secondary", disabled: this.models.length === 0, onClick: () => this.confirmApplyToAll() }),
+      makeButton({ label: t("Apply to All…"), kind: "secondary", disabled: this.models.length === 0, onClick: () => this.confirmApplyToAll() }),
     );
   }
 
   private confirmApplyToAll(): void {
     this.allRow.replaceChildren(
-      h("span", { className: "settings-status", text: "Apply to every open conversation, and make the default?" }),
-      makeButton({ label: "Yes", kind: "primary", onClick: () => this.applyToAll() }),
-      makeButton({ label: "No", kind: "ghost", onClick: () => this.showApplyToAll() }),
+      h("span", { className: "settings-status", text: t("Apply to every open conversation, and make the default?") }),
+      makeButton({ label: t("Yes"), kind: "primary", onClick: () => this.applyToAll() }),
+      makeButton({ label: t("No"), kind: "ghost", onClick: () => this.showApplyToAll() }),
     );
   }
 
@@ -279,7 +280,7 @@ export class SettingsForm {
     this.actions.apply(settings, true);
     this.applied = JSON.stringify(settings);
     this.noteChange();
-    this.showApplyToAll("Applied to all open conversations.");
+    this.showApplyToAll(t("Applied to all open conversations."));
   }
 
   /** Use the settings for this conversation, and put the form away if asked. */

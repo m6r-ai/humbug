@@ -22,7 +22,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, language: "EN", version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("arrangeColumns", () => {

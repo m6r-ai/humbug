@@ -1,6 +1,7 @@
 import { showMenu } from "./menu.ts";
 import { deletedAgo } from "./panels.ts";
 import type { TrashMessage, TrashRow } from "./protocol.ts";
+import { t } from "./i18n.ts";
 
 /**
  * What the Trash panel asks of Humbug.
@@ -31,7 +32,7 @@ export class TrashPanel {
     this.list.className = "panel-list";
     this.list.addEventListener("contextmenu", (event) => {
       if (event.target === this.list) {
-        showMenu(event, [{ label: "Empty Trash", action: this.entries.length > 0 ? () => this.actions.act("empty", "") : null }]);
+        showMenu(event, [{ label: t("Empty Trash"), action: this.entries.length > 0 ? () => this.actions.act("empty", "") : null }]);
       }
     });
     this.element.append(this.list);
@@ -52,7 +53,7 @@ export class TrashPanel {
     if (this.entries.length === 0) {
       const empty = document.createElement("div");
       empty.className = "panel-empty";
-      empty.textContent = "Trash is empty.";
+      empty.textContent = t("Trash is empty.");
       this.list.replaceChildren(empty);
       return;
     }
@@ -69,9 +70,9 @@ export class TrashPanel {
     name.textContent = entry.title;
     const detail = document.createElement("span");
     detail.className = "trash-detail";
-    detail.textContent = `${entry.location === null ? "Unknown location" : entry.location || "/"} · ${deletedAgo(entry.deleted_at, now)}`;
+    detail.textContent = `${entry.location === null ? t("Unknown location") : entry.location || "/"} · ${deletedAgo(entry.deleted_at, now)}`;
     row.append(name, detail);
-    const location = entry.location === null ? "Unknown location" : `${entry.location}/${entry.title}`;
+    const location = entry.location === null ? t("Unknown location") : `${entry.location}/${entry.title}`;
     row.title = entry.prompt === "" ? location : `${entry.prompt}\n\n${location}`;
     if (entry.is_conversation) {
       row.addEventListener("click", () => this.actions.act("open", entry.name, true));
@@ -80,9 +81,9 @@ export class TrashPanel {
 
     row.addEventListener("contextmenu", (event) =>
       showMenu(event, [
-        { label: "Open", action: entry.is_conversation ? () => this.actions.act("open", entry.name, false) : null },
-        { label: "Restore", action: () => this.actions.act("restore", entry.name) },
-        { label: "Delete Forever…", action: () => this.actions.act("delete", entry.name) },
+        { label: t("Open"), action: entry.is_conversation ? () => this.actions.act("open", entry.name, false) : null },
+        { label: t("Restore"), action: () => this.actions.act("restore", entry.name) },
+        { label: t("Delete Forever…"), action: () => this.actions.act("delete", entry.name) },
       ]),
     );
     return row;

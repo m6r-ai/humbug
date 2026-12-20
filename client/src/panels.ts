@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import type { JournalRow, VCSFile } from "./protocol.ts";
 
 /**
@@ -62,8 +63,8 @@ export function journalBuckets(entries: JournalRow[], now: Date): JournalBucket[
   const today = entries.filter((entry) => sameDay(new Date(entry.timestamp), now));
   const earlier = entries.filter((entry) => !sameDay(new Date(entry.timestamp), now));
   return [
-    { heading: "Today", entries: today },
-    { heading: "Earlier", entries: earlier },
+    { heading: t("Today"), entries: today },
+    { heading: t("Earlier"), entries: earlier },
   ].filter((bucket) => bucket.entries.length > 0);
 }
 
@@ -72,14 +73,14 @@ export function journalBuckets(entries: JournalRow[], now: Date): JournalBucket[
  */
 export function actorLabel(actor: string): string {
   if (actor === "human") {
-    return "You";
+    return t("You");
   }
 
   if (actor === "ai") {
-    return "AI";
+    return t("AI");
   }
 
-  return "Detected";
+  return t("Detected");
 }
 
 /**
@@ -111,13 +112,13 @@ export function deletedAgo(deletedAt: string, now: Date): string {
 
   const minutes = Math.floor((now.getTime() - deleted.getTime()) / 60000);
   if (minutes < 1) {
-    return "Just now";
+    return t("Just now");
   }
 
   if (minutes < 60) {
-    return `${minutes}m ago`;
+    return t("{minutes}m ago", { minutes });
   }
 
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+  return hours < 24 ? t("{hours}h ago", { hours }) : t("{days}d ago", { days: Math.floor(hours / 24) });
 }

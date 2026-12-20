@@ -47,14 +47,17 @@ def build_quick_switcher_entries(
         if not context.path:
             continue
 
-        open_paths.add(os.path.normpath(context.path))
+        # A context's path may be relative to the mindspace, as the registry
+        # keeps it, or absolute; both name the same file.
+        path = os.path.normpath(os.path.join(mindspace_path, context.path))
+        open_paths.add(path)
         entries.append(QuickSwitcherEntry(
             entry_id=f"tab:{context.context_id}",
             kind="tab",
             title=context.title,
-            subtitle=_relative_directory(context.path, mindspace_path),
+            subtitle=_relative_directory(path, mindspace_path),
             icon_name=context.context_type,
-            file_path=context.path if context.context_type in {"editor", "preview", "diff"} else "",
+            file_path=path if context.context_type in {"editor", "preview", "diff"} else "",
         ))
 
     for dirpath, _dirnames, filenames in os.walk(conversations_dir):

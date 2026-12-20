@@ -1,6 +1,7 @@
 import { showMenu } from "./menu.ts";
 import { actorLabel, journalBuckets, nameOf } from "./panels.ts";
 import type { JournalMessage, JournalRow } from "./protocol.ts";
+import { plural, t } from "./i18n.ts";
 
 /**
  * What the Journal panel asks of Humbug.
@@ -35,7 +36,7 @@ export class JournalPanel {
     this.element.append(this.list);
     // Outside a row, as in the Qt desktop, the whole history can be forgotten.
     this.element.addEventListener("contextmenu", (event) => {
-      showMenu(event, [{ label: "Forget All Changes…", action: () => this.actions.act("forget_all", 0) }]);
+      showMenu(event, [{ label: t("Forget All Changes…"), action: () => this.actions.act("forget_all", 0) }]);
     });
   }
 
@@ -51,14 +52,14 @@ export class JournalPanel {
     if (message.older > 0) {
       const older = document.createElement("div");
       older.className = "panel-empty";
-      older.textContent = `${message.older} older changes are not shown.`;
+      older.textContent = plural(message.older, "{count} older change is not shown.", "{count} older changes are not shown.");
       rows.push(older);
     }
 
     if (rows.length === 0) {
       const empty = document.createElement("div");
       empty.className = "panel-empty";
-      empty.textContent = "No changes have been recorded.";
+      empty.textContent = t("No changes have been recorded.");
       rows.push(empty);
     }
 
@@ -76,11 +77,11 @@ export class JournalPanel {
     item.style.paddingLeft = "16px";
     const lines = [entry.path, `${entry.operation} · ${actorLabel(entry.actor)} · ${when(entry.timestamp)}`];
     if (entry.conversation !== "") {
-      lines.push(`conversation ${entry.conversation}`);
+      lines.push(t("conversation {conversation}", { conversation: entry.conversation }));
     }
 
     if (!entry.revertable) {
-      lines.push("this change cannot be reverted");
+      lines.push(t("this change cannot be reverted"));
     }
 
     item.title = lines.join("\n");
@@ -101,19 +102,19 @@ export class JournalPanel {
       event.stopPropagation();
       showMenu(event, [
         {
-          label: "View the Version This Change Produced",
+          label: t("View the Version This Change Produced"),
           action: file && entry.operation !== "delete" ? () => this.actions.act("view", entry.sequence) : null,
         },
         {
-          label: "View the Version This Change Replaced",
+          label: t("View the Version This Change Replaced"),
           action: file && entry.replaced ? () => this.actions.act("view_replaced", entry.sequence) : null,
         },
-        { label: "Compare with Current", action: file && entry.replaced ? () => this.actions.act("compare", entry.sequence) : null },
+        { label: t("Compare with Current"), action: file && entry.replaced ? () => this.actions.act("compare", entry.sequence) : null },
         "separator",
-        { label: "Revert This Change…", action: entry.revertable ? () => this.actions.act("revert", entry.sequence) : null },
-        { label: "Restore to This Point…", action: () => this.actions.act("restore", entry.sequence) },
+        { label: t("Revert This Change…"), action: entry.revertable ? () => this.actions.act("revert", entry.sequence) : null },
+        { label: t("Restore to This Point…"), action: () => this.actions.act("restore", entry.sequence) },
         "separator",
-        { label: "Forget This Change and Everything Before It…", action: () => this.actions.act("forget_through", entry.sequence) },
+        { label: t("Forget This Change and Everything Before It…"), action: () => this.actions.act("forget_through", entry.sequence) },
       ]);
     });
     return item;

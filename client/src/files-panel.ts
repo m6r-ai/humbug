@@ -7,6 +7,7 @@ import { askText } from "./confirm.ts";
 import { showMenu } from "./menu.ts";
 import type { MenuItem } from "./menu.ts";
 import type { FolderMessage } from "./protocol.ts";
+import { isRightToLeft, t } from "./i18n.ts";
 
 /**
  * What the Files panel asks of Humbug.
@@ -183,7 +184,9 @@ export class FilesPanel {
       Enter: () => (row.isDir ? this.toggle(row.path) : this.actions.open(row.path, this.opens, false)),
       " ": () => (row.isDir ? this.toggle(row.path) : this.actions.open(row.path, this.opens, true)),
     };
-    const move = moves[event.key];
+    // In Arabic the tree's indent runs leftwards, so the arrows that open and close a folder swap.
+    const key = isRightToLeft() && event.key === "ArrowLeft" ? "ArrowRight" : isRightToLeft() && event.key === "ArrowRight" ? "ArrowLeft" : event.key;
+    const move = moves[key];
     if (move !== undefined) {
       event.preventDefault();
       move();
@@ -256,35 +259,35 @@ export class FilesPanel {
 
   private rowItems(row: FileRow): MenuItem[] {
     const open: MenuItem[] = row.isDir
-      ? [{ label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) }]
+      ? [{ label: t("Open in Preview"), action: () => this.actions.open(row.path, "preview", false) }]
       : [
           {
-            label: "Open in Conversation",
+            label: t("Open in Conversation"),
             action: row.name.endsWith(".conv") ? () => this.actions.open(row.path, "conversation", false) : null,
           },
-          { label: "Open in Diff", action: () => this.actions.openDiff(row.path) },
-          { label: "Open in Editor", action: () => this.actions.open(row.path, "editor", false) },
-          { label: "Open in Preview", action: () => this.actions.open(row.path, "preview", false) },
-          { label: "Duplicate", action: () => this.actions.act("duplicate", row.path) },
+          { label: t("Open in Diff"), action: () => this.actions.openDiff(row.path) },
+          { label: t("Open in Editor"), action: () => this.actions.open(row.path, "editor", false) },
+          { label: t("Open in Preview"), action: () => this.actions.open(row.path, "preview", false) },
+          { label: t("Duplicate"), action: () => this.actions.act("duplicate", row.path) },
         ];
     return [
       ...open,
       ...(row.isDir ? this.folderItems(row.path) : []),
       {
-        label: "Rename…",
+        label: t("Rename…"),
         action: () =>
-          askText(`Rename ${row.name} to:`, row.name, "Rename", (name) => {
+          askText(t("Rename {name} to:", { name: row.name }), row.name, t("Rename"), (name) => {
             if (name !== null) {
               this.actions.act("rename", row.path, name);
             }
           }),
       },
-      { label: "Delete…", action: () => this.actions.act("delete", row.path) },
+      { label: t("Delete…"), action: () => this.actions.act("delete", row.path) },
     ];
   }
 
   private rootItems(): MenuItem[] {
-    return [{ label: "Open in Preview", action: () => this.actions.open("", "preview", false) }, ...this.folderItems("")];
+    return [{ label: t("Open in Preview"), action: () => this.actions.open("", "preview", false) }, ...this.folderItems("")];
   }
 
   /**
@@ -298,7 +301,9 @@ export class FilesPanel {
 
   private askNew(action: "new_file" | "new_folder", path: string): void {
     const [question, initial, button] =
-      action === "new_file" ? ["Name the new file:", "New File.txt", "Make File"] : ["Name the new folder:", "New Folder", "Make Folder"];
+      action === "new_file"
+        ? [t("Name the new file:"), t("New File.txt"), t("Make File")]
+        : [t("Name the new folder:"), t("New Folder"), t("Make Folder")];
     askText(question, initial, button, (name) => {
       if (name !== null) {
         this.actions.act(action, path, name);
@@ -308,8 +313,8 @@ export class FilesPanel {
 
   private folderItems(path: string): MenuItem[] {
     return [
-      { label: "New Folder…", action: () => this.askNew("new_folder", path) },
-      { label: "New File…", action: () => this.askNew("new_file", path) },
+      { label: t("New Folder…"), action: () => this.askNew("new_folder", path) },
+      { label: t("New File…"), action: () => this.askNew("new_file", path) },
     ];
   }
 }

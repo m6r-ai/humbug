@@ -5,8 +5,8 @@ import { describe, test } from "node:test";
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import { accelerator, captureArea, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
-import type { MenuGroup } from "./shell.ts";
+import { accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, pageFile, windowFrame } from "./shell.ts";
+import type { MenuDefinition, MenuGroup } from "./shell.ts";
 
 const MENUS = JSON.parse(readFileSync(new URL("../src/menu.json", import.meta.url), "utf-8")) as MenuGroup[];
 
@@ -124,5 +124,26 @@ describe("captureArea", () => {
       { x: 0, y: 0, width: Infinity, height: 10 }, { x: 0, y: 0, width: 99999, height: 10 }, { x: "0", y: 0, width: 10, height: 10 }]) {
       assert.equal(captureArea(value), null);
     }
+  });
+});
+
+describe("the menu bar's languages", () => {
+  /** Every menu and command in the menu bar, however deep. */
+  function named(items: MenuDefinition[]): (MenuGroup | Exclude<MenuDefinition, string>)[] {
+    return items.flatMap((item) => (typeof item === "string" ? [] : "items" in item ? [item, ...named(item.items)] : [item]));
+  }
+
+  test("names every menu and command in French and in Arabic", () => {
+    const untranslated = [...MENUS, ...MENUS.flatMap((menu) => named(menu.items))]
+      .filter((item) => !item.fr || !item.ar)
+      .map((item) => ("title" in item ? item.title : item.label));
+    assert.deepEqual(untranslated, []);
+  });
+
+  test("is built in the language asked for, and in English with no translation", () => {
+    const template = menuTemplate(MENUS, false, () => {}, "AR");
+    assert.equal(template[0].label, "هامبج");
+    assert.equal(nameIn("Save", { fr: "Enregistrer" }, "FR"), "Enregistrer");
+    assert.equal(nameIn("Save", { fr: "Enregistrer" }, "AR"), "Save");
   });
 });

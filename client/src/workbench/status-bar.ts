@@ -1,4 +1,5 @@
 import { h } from "../dom.ts";
+import { t } from "../i18n.ts";
 import { icon } from "../ui/icons.ts";
 import type { IconName } from "../ui/icons.ts";
 
@@ -17,7 +18,7 @@ export class StatusBar {
     this.state = h("span", { className: "hb-status-item hb-status-state" });
     this.element = h("footer", {
       className: "hb-status-bar hb-chrome",
-      attributes: { "aria-label": "Status" },
+      attributes: { "aria-label": t("Status") },
       children: [this.mindspace, h("span", { className: "hb-status-spacer" }), this.state, this.focused],
     });
   }

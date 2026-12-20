@@ -1,4 +1,5 @@
 import { button } from "./dom.ts";
+import { plural, t } from "./i18n.ts";
 import { makeButton } from "./ui/button.ts";
 import { findMatches, matchFrom } from "./find.ts";
 import type { FindOptions, FindResult } from "./find.ts";
@@ -174,13 +175,13 @@ export class FindBar {
     this.query = document.createElement("input");
     this.query.type = "text";
     this.query.className = "find-input";
-    this.query.placeholder = "Find";
-    this.query.setAttribute("aria-label", "Find");
+    this.query.placeholder = t("Find");
+    this.query.setAttribute("aria-label", t("Find"));
     this.query.addEventListener("input", () => this.find());
     this.query.addEventListener("keydown", (event) => this.onKey(event, () => this.step(event.shiftKey)));
-    this.caseSensitive = toggle("Aa", "Match case", () => this.find());
-    this.wholeWord = toggle("ab", "Whole word", () => this.find());
-    this.regexp = toggle(".*", "Regular expression", () => this.find());
+    this.caseSensitive = toggle("Aa", t("Match case"), () => this.find());
+    this.wholeWord = toggle("ab", t("Whole word"), () => this.find());
+    this.regexp = toggle(".*", t("Regular expression"), () => this.find());
     this.count = document.createElement("span");
     this.count.className = "find-count";
     const step = (label: string, name: "chevronUp" | "chevronDown" | "close", shortcut: string, onClick: () => void): HTMLButtonElement => {
@@ -188,9 +189,9 @@ export class FindBar {
       node.classList.add("find-step");
       return node;
     };
-    const previous = step("Previous match", "chevronUp", "Shift+Enter", () => this.step(true));
-    const next = step("Next match", "chevronDown", "Enter", () => this.step(false));
-    const close = step("Close", "close", "Escape", () => this.close());
+    const previous = step(t("Previous match"), "chevronUp", "Shift+Enter", () => this.step(true));
+    const next = step(t("Next match"), "chevronDown", "Enter", () => this.step(false));
+    const close = step(t("Close"), "close", "Escape", () => this.close());
     findRow.append(this.query, this.caseSensitive, this.wholeWord, this.regexp, this.count, previous, next, close);
     this.element.append(findRow);
   }
@@ -287,14 +288,14 @@ export class FindBar {
   private drawCount(problem: string | null): void {
     this.count.classList.toggle("problem", problem !== null);
     if (problem !== null) {
-      this.count.textContent = "Invalid";
+      this.count.textContent = t("Invalid");
       this.count.title = problem;
       return;
     }
 
     this.count.title = "";
     const total = this.matches.length;
-    const shown = this.current === -1 ? `${total} found` : `${this.current + 1} of ${total}`;
-    this.count.textContent = this.query.value === "" ? "" : total === 0 ? "No matches" : shown;
+    const shown = this.current === -1 ? plural(total, "{count} found", "{count} found") : t("{current} of {total}", { current: this.current + 1, total });
+    this.count.textContent = this.query.value === "" ? "" : total === 0 ? t("No matches") : shown;
   }
 }

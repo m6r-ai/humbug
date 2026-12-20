@@ -17,7 +17,7 @@
   flex-direction: column;
   align-items: center;
   padding: var(--hb-space-2) 0;
-  border-right: var(--hb-border-width) solid var(--hb-border);
+  border-inline-end: var(--hb-border-width) solid var(--hb-border);
   background: var(--hb-bg-rail);
 }
 
@@ -60,7 +60,7 @@
   position: absolute;
   top: 8px;
   bottom: 8px;
-  left: -4px;
+  inset-inline-start: -4px;
   width: 3px;
   border-radius: var(--hb-radius-full);
   background: var(--hb-brand-gradient);
@@ -78,7 +78,7 @@
 }
 
 .hb-sidebar {
-  border-right: var(--hb-border-width) solid var(--hb-border);
+  border-inline-end: var(--hb-border-width) solid var(--hb-border);
 }
 
 .hb-sidebar-header {
@@ -112,7 +112,7 @@
   display: flex;
   flex: none;
   gap: var(--hb-space-0);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .hb-sash {
@@ -133,7 +133,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(50% - 1px);
+  inset-inline-start: calc(50% - 1px);
   width: 2px;
   background: transparent;
   content: "";
@@ -273,7 +273,7 @@
 .hb-titlebar-search-name {
   overflow: hidden;
   flex: 1;
-  text-align: left;
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -291,7 +291,7 @@
   gap: var(--hb-space-2);
   padding: 0 var(--hb-space-3);
   border: 0;
-  border-left: var(--hb-border-width) solid var(--hb-border);
+  border-inline-start: var(--hb-border-width) solid var(--hb-border);
   background: var(--hb-bg-raised);
   color: var(--hb-text-strong);
   font: inherit;

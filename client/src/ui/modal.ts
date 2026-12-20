@@ -1,4 +1,5 @@
 import { h } from "../dom.ts";
+import { t } from "../i18n.ts";
 import { makeButton } from "./button.ts";
 import { icon } from "./icons.ts";
 import type { IconName } from "./icons.ts";
@@ -42,7 +43,7 @@ export function openModal(options: ModalOptions): Modal {
     className: `hb-modal hb-modal-${options.size ?? "medium"}`,
     attributes: { "aria-labelledby": titleId },
   });
-  const close = makeButton({ label: "Close", icon: "close", iconOnly: true, kind: "ghost", size: "sm", onClick: () => dialog.close() });
+  const close = makeButton({ label: t("Close"), icon: "close", iconOnly: true, kind: "ghost", size: "sm", onClick: () => dialog.close() });
   const header = h("header", {
     className: "hb-modal-header",
     children: [

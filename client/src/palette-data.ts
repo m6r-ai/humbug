@@ -2,6 +2,8 @@
 // src/desktop/palette.py and src/desktop/color_picker_dialog.py, which the window
 // cannot import.  Regenerate it, rather than editing it, when they change.
 
+import { t } from "./i18n.ts";
+
 /** The palettes a role can be drawn from. */
 export type PaletteName = "DARK" | "LIGHT" | "COLOR_BLIND" | "OCEAN_LIGHT";
 
@@ -93,260 +95,260 @@ export const ROLE_COLOURS: Record<string, [string, string, string, string]> = {
 export const COLOUR_SECTIONS: [string, string, [string, string][]][] = [
   [
     "background",
-    "Background",
+    t("Background"),
     [
       [
-        "Primary background",
+        t("Primary background"),
         "BACKGROUND_PRIMARY"
       ],
       [
-        "Secondary background",
+        t("Secondary background"),
         "BACKGROUND_SECONDARY"
       ],
       [
-        "Gradient start",
+        t("Gradient start"),
         "BACKGROUND_GRADIENT_START"
       ],
       [
-        "Gradient end",
+        t("Gradient end"),
         "BACKGROUND_GRADIENT_END"
       ],
       [
-        "Tertiary background",
+        t("Tertiary background"),
         "BACKGROUND_TERTIARY"
       ],
       [
-        "Tertiary hover",
+        t("Tertiary hover"),
         "BACKGROUND_TERTIARY_HOVER"
       ],
       [
-        "Tertiary pressed",
+        t("Tertiary pressed"),
         "BACKGROUND_TERTIARY_PRESSED"
       ],
       [
-        "Dialog background",
+        t("Dialog background"),
         "BACKGROUND_DIALOG"
       ]
     ]
   ],
   [
     "tabs",
-    "Tabs",
+    t("Tabs"),
     [
       [
-        "Tab bar background",
+        t("Tab bar background"),
         "TAB_BAR_BACKGROUND"
       ],
       [
-        "Active tab",
+        t("Active tab"),
         "TAB_BACKGROUND_ACTIVE"
       ],
       [
-        "Inactive tab",
+        t("Inactive tab"),
         "TAB_BACKGROUND_INACTIVE"
       ],
       [
-        "Active tab border",
+        t("Active tab border"),
         "TAB_BORDER_ACTIVE"
       ]
     ]
   ],
   [
     "side_panel",
-    "Side Panel",
+    t("Side Panel"),
     [
       [
-        "Panel background",
+        t("Panel background"),
         "MINDSPACE_BACKGROUND"
       ],
       [
-        "Tool rail background",
+        t("Tool rail background"),
         "MINDSPACE_TOOL_RAIL_BACKGROUND"
       ],
       [
-        "Heading text",
+        t("Heading text"),
         "MINDSPACE_HEADING"
       ]
     ]
   ],
   [
     "input_box",
-    "Input Box",
+    t("Input Box"),
     [
       [
-        "Input background",
+        t("Input background"),
         "EDIT_BOX_BACKGROUND"
       ],
       [
-        "Input border",
+        t("Input border"),
         "EDIT_BOX_BORDER"
       ]
     ]
   ],
   [
     "buttons",
-    "Buttons",
+    t("Buttons"),
     [
       [
-        "Default button",
+        t("Default button"),
         "BUTTON_BACKGROUND"
       ],
       [
-        "Recommended button",
+        t("Recommended button"),
         "BUTTON_BACKGROUND_RECOMMENDED"
       ],
       [
-        "Destructive button",
+        t("Destructive button"),
         "BUTTON_BACKGROUND_DESTRUCTIVE"
       ]
     ]
   ],
   [
     "switches",
-    "Switches",
+    t("Switches"),
     [
       [
-        "On track",
+        t("On track"),
         "SWITCH_TRACK_ON"
       ],
       [
-        "Off track",
+        t("Off track"),
         "SWITCH_TRACK_OFF"
       ],
       [
-        "Track border",
+        t("Track border"),
         "SWITCH_TRACK_BORDER"
       ],
       [
-        "Knob",
+        t("Knob"),
         "SWITCH_KNOB"
       ]
     ]
   ],
   [
     "text",
-    "Text",
+    t("Text"),
     [
       [
-        "Primary text",
+        t("Primary text"),
         "TEXT_PRIMARY"
       ],
       [
-        "Bright text",
+        t("Bright text"),
         "TEXT_BRIGHT"
       ],
       [
-        "Disabled text",
+        t("Disabled text"),
         "TEXT_DISABLED"
       ]
     ]
   ],
   [
     "code_highlighting",
-    "Code Highlighting",
+    t("Code Highlighting"),
     [
       [
-        "Error",
+        t("Error"),
         "SYNTAX_ERROR"
       ],
       [
-        "Plain code text",
+        t("Plain code text"),
         "SYNTAX_02"
       ],
       [
-        "Comments",
+        t("Comments"),
         "SYNTAX_03"
       ],
       [
-        "Keywords",
+        t("Keywords"),
         "SYNTAX_13"
       ],
       [
-        "Functions",
+        t("Functions"),
         "SYNTAX_07"
       ],
       [
-        "Types",
+        t("Types"),
         "SYNTAX_21"
       ],
       [
-        "Strings",
+        t("Strings"),
         "SYNTAX_20"
       ],
       [
-        "Numbers and constants",
+        t("Numbers and constants"),
         "SYNTAX_16"
       ],
       [
-        "Operators and punctuation",
+        t("Operators and punctuation"),
         "SYNTAX_17"
       ],
       [
-        "Attributes and annotations",
+        t("Attributes and annotations"),
         "SYNTAX_08"
       ],
       [
-        "Links and references",
+        t("Links and references"),
         "SYNTAX_11"
       ],
       [
-        "Headings and fences",
+        t("Headings and fences"),
         "SYNTAX_14"
       ]
     ]
   ],
   [
     "icons",
-    "Icons",
+    t("Icons"),
     [
       [
-        "Folder icon",
+        t("Folder icon"),
         "MINDSPACE_FOLDER"
       ],
       [
-        "Folder breadcrumb",
+        t("Folder breadcrumb"),
         "MINDSPACE_FOLDER_BREADCRUMB"
       ],
       [
-        "VCS: modified",
+        t("VCS: modified"),
         "VCS_MODIFIED"
       ],
       [
-        "VCS: added",
+        t("VCS: added"),
         "VCS_ADDED"
       ],
       [
-        "VCS: deleted",
+        t("VCS: deleted"),
         "VCS_DELETED"
       ],
       [
-        "VCS: renamed",
+        t("VCS: renamed"),
         "VCS_RENAMED"
       ]
     ]
   ],
   [
     "accessibility",
-    "Accessibility",
+    t("Accessibility"),
     [
       [
-        "Error",
+        t("Error"),
         "MESSAGE_ERROR"
       ],
       [
-        "Warning",
+        t("Warning"),
         "MESSAGE_WARNING"
       ],
       [
-        "Information",
+        t("Information"),
         "MESSAGE_INFORMATION"
       ],
       [
-        "Error text",
+        t("Error text"),
         "TEXT_ERROR"
       ],
       [
-        "Link text",
+        t("Link text"),
         "TEXT_LINK"
       ]
     ]
@@ -356,13 +358,13 @@ export const COLOUR_SECTIONS: [string, string, [string, string][]][] = [
 /** Whole-theme presets: a name, the two colours its button shows, and its colours as role, then mode, then colour. */
 export const COLOUR_PRESETS: [string, string, string, Record<string, Record<string, string>>][] = [
   [
-    "Default",
+    t("Default"),
     "#1c1c1c",
     "#404040",
     {}
   ],
   [
-    "Enterprise Dark",
+    t("Enterprise Dark"),
     "#07111c",
     "#2f80c9",
     {
@@ -501,7 +503,7 @@ export const COLOUR_PRESETS: [string, string, string, Record<string, Record<stri
     }
   ],
   [
-    "Secure Green",
+    t("Secure Green"),
     "#05140d",
     "#25a46a",
     {
@@ -640,7 +642,7 @@ export const COLOUR_PRESETS: [string, string, string, Record<string, Record<stri
     }
   ],
   [
-    "Midnight Blue",
+    t("Midnight Blue"),
     "#061428",
     "#4b8fe8",
     {
@@ -779,7 +781,7 @@ export const COLOUR_PRESETS: [string, string, string, Record<string, Record<stri
     }
   ],
   [
-    "Enterprise Light",
+    t("Enterprise Light"),
     "#f7f9fc",
     "#4b89dc",
     {
@@ -963,7 +965,7 @@ export const COLOUR_PRESETS: [string, string, string, Record<string, Record<stri
     }
   ],
   [
-    "High Contrast",
+    t("High Contrast"),
     "#050505",
     "#f6d400",
     {
@@ -1112,8 +1114,8 @@ export const COLOUR_PRESETS: [string, string, string, Record<string, Record<stri
 /** Presets that change only the colours that signal state, for colour-blind and low-vision users. */
 export const ACCESSIBILITY_PRESETS: [string, string, Record<string, Record<string, string>>][] = [
   [
-    "Deuteranopia",
-    "Red-green colorblindness (~8% of males). Uses blue/orange contrast.",
+    t("Deuteranopia"),
+    t("Red-green colorblindness (~8% of males). Uses blue/orange contrast."),
     {
       "MESSAGE_ERROR": {
         "DARK": "#e87820"
@@ -1151,8 +1153,8 @@ export const ACCESSIBILITY_PRESETS: [string, string, Record<string, Record<strin
     }
   ],
   [
-    "Protanopia",
-    "Red-weakness (~1% of males). Uses blue/gold contrast.",
+    t("Protanopia"),
+    t("Red-weakness (~1% of males). Uses blue/gold contrast."),
     {
       "MESSAGE_ERROR": {
         "DARK": "#c89900"
@@ -1190,8 +1192,8 @@ export const ACCESSIBILITY_PRESETS: [string, string, Record<string, Record<strin
     }
   ],
   [
-    "Tritanopia",
-    "Blue-yellow colorblindness (rare). Uses red/green/magenta contrast.",
+    t("Tritanopia"),
+    t("Blue-yellow colorblindness (rare). Uses red/green/magenta contrast."),
     {
       "MESSAGE_ERROR": {
         "DARK": "#dd3333"
@@ -1229,8 +1231,8 @@ export const ACCESSIBILITY_PRESETS: [string, string, Record<string, Record<strin
     }
   ],
   [
-    "High Contrast",
-    "Maximum contrast for low-vision users.",
+    t("High Contrast"),
+    t("Maximum contrast for low-vision users."),
     {
       "BACKGROUND_PRIMARY": {
         "DARK": "#000000"

@@ -1,4 +1,5 @@
 import { IS_MAC } from "./dom.ts";
+import { t } from "./i18n.ts";
 import type { TerminalMessage, TerminalSpan } from "./protocol.ts";
 import { BOLD, DIM, ITALIC, STRIKE, UNDERLINE, applyFrame, spanColours, splitAtColumn } from "./terminal-model.ts";
 
@@ -42,7 +43,7 @@ export class TerminalPane {
     this.screen.className = "terminal-screen";
     this.input = document.createElement("textarea");
     this.input.className = "terminal-input";
-    this.input.setAttribute("aria-label", "Terminal input");
+    this.input.setAttribute("aria-label", t("Terminal input"));
     this.input.autocapitalize = "off";
     this.input.spellcheck = false;
     this.scroller.append(this.screen);

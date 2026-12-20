@@ -3,6 +3,7 @@ import type { SearchGroup, SearchMatch, SearchResultsMessage } from "./protocol.
 import { fileIcon } from "./ui/file-icon.ts";
 import { fileIconFor } from "./file-icons.ts";
 import { icon } from "./ui/icons.ts";
+import { plural, t } from "./i18n.ts";
 
 /**
  * What the Search panel asks of Humbug.
@@ -39,16 +40,16 @@ export class SearchPanel {
     this.element.className = "panel search";
     this.input = document.createElement("input");
     this.input.type = "search";
-    this.input.placeholder = "Search the mindspace";
-    this.input.setAttribute("aria-label", "Search the mindspace");
+    this.input.placeholder = t("Search the mindspace");
+    this.input.setAttribute("aria-label", t("Search the mindspace"));
     this.input.addEventListener("input", () => this.searchSoon());
     const options = document.createElement("div");
     options.className = "search-options";
     for (const [name, label] of [
-      ["case_sensitive", "Match case"],
-      ["whole_word", "Whole word"],
-      ["regexp", "Regular expression"],
-      ["include_hidden", "Hidden files"],
+      ["case_sensitive", t("Match case")],
+      ["whole_word", t("Whole word")],
+      ["regexp", t("Regular expression")],
+      ["include_hidden", t("Hidden files")],
     ]) {
       const option = document.createElement("label");
       const box = document.createElement("input");
@@ -83,10 +84,13 @@ export class SearchPanel {
     }
 
     const count = message.results.reduce((total, group) => total + group.matches.length, 0);
+    const found = { results: plural(count, "{count} result", "{count} results"), files: plural(message.results.length, "{count} file", "{count} files") };
     this.status.textContent =
       count === 0
-        ? "Nothing found."
-        : `${count} results in ${message.results.length} files${message.truncated ? " (only the first are shown)" : ""}`;
+        ? t("Nothing found.")
+        : message.truncated
+          ? t("{results} in {files} (only the first are shown)", found)
+          : t("{results} in {files}", found);
     this.list.replaceChildren(...message.results.flatMap((group) => this.drawGroup(group)));
   }
 
@@ -112,7 +116,7 @@ export class SearchPanel {
       return;
     }
 
-    this.status.textContent = "Searching…";
+    this.status.textContent = t("Searching…");
     const options: Record<string, boolean> = {};
     for (const [name, box] of this.options) {
       options[name] = box.checked;
@@ -135,7 +139,7 @@ export class SearchPanel {
       const text = document.createElement("span");
       text.className = "file-name";
       text.textContent = match.is_path_match
-        ? "File name matches"
+        ? t("File name matches")
         : match.line === null
           ? match.text
           : `${match.line}: ${match.text.trim()}`;

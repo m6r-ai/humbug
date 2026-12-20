@@ -15,6 +15,10 @@ two front ends look like one product, and nothing in it is taken from another ed
   used from the keyboard, and keyboard focus is always drawn.
 - **Tokens, never values.**  A component uses the semantic tokens below and no colour, size or
   duration of its own, so a theme is a change of tokens and nothing else.
+- **Either direction.**  Arabic mirrors the window, so a component places things by the start and
+  end of the line (`margin-inline-start`, `inset-inline-end`, `text-align: start`), never by left
+  and right, and an arrow that points along the line is mirrored.  Code, terminals and paths stay
+  left to right.
 
 ## Tokens
 

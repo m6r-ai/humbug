@@ -65,6 +65,17 @@ class TestGathering:
         assert paths["main.py"] == str(mindspace / "main.py")
         assert paths["notes.md"] == str(mindspace / "notes.md")
 
+    def test_a_tab_whose_path_is_relative_to_the_mindspace_is_placed_within_it(self, mindspace):
+        (mindspace / "src").mkdir()
+        (mindspace / "src" / "app.py").write_text("x = 1", encoding="utf-8")
+
+        entries, _truncated = gather(mindspace, [make_context("t1", "editor", "src/app.py", "app.py")])
+
+        tab = next(entry for entry in entries if entry.kind == "tab")
+        assert tab.subtitle == "src"
+        assert tab.file_path == str(mindspace / "src" / "app.py")
+        assert [entry.title for entry in entries if entry.kind == "file"].count("app.py") == 0
+
     def test_ignored_directories_are_skipped(self, mindspace):
         (mindspace / "node_modules").mkdir()
         (mindspace / "node_modules" / "junk.js").write_text("junk", encoding="utf-8")

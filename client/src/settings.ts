@@ -1,6 +1,8 @@
+import { t } from "./i18n.ts";
 import type { ConversationSettings, ModelChoice } from "./protocol.ts";
 
-// The names the Qt desktop gives each AI backend, reasoning choice and effort level, in English.
+// The names the Qt desktop gives each AI backend, reasoning choice and effort level; the reasoning
+// choices and effort levels are shown in the window's language.
 const PROVIDER_NAMES: Record<string, string> = {
   anthropic: "Anthropic",
   deepseek: "DeepSeek",
@@ -15,19 +17,19 @@ const PROVIDER_NAMES: Record<string, string> = {
 };
 
 const REASONING_NAMES: Record<string, string> = {
-  NO_REASONING: "No Reasoning",
-  HIDDEN_REASONING: "Hidden Reasoning",
-  VISIBLE_REASONING: "Visible Reasoning",
+  NO_REASONING: t("No Reasoning"),
+  HIDDEN_REASONING: t("Hidden Reasoning"),
+  VISIBLE_REASONING: t("Visible Reasoning"),
 };
 
 const EFFORT_NAMES: Record<string, string> = {
-  none: "None",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Maximum",
+  none: t("None"),
+  minimal: t("Minimal"),
+  low: t("Low"),
+  medium: t("Medium"),
+  high: t("High"),
+  xhigh: t("Extra High"),
+  max: t("Maximum"),
 };
 
 /**
@@ -88,5 +90,5 @@ export function takesTemperature(model: ModelChoice, settings: ConversationSetti
  * Return a number of tokens as it is shown.
  */
 export function tokens(count: number): string {
-  return `${count.toLocaleString("en-US")} tokens`;
+  return t("{count} tokens", { count: count.toLocaleString("en-US") });
 }

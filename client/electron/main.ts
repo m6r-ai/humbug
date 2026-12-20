@@ -4,8 +4,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { BrowserWindow, Menu, app, ipcMain, nativeImage, net, protocol, session } from "electron";
 
-import { QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
-import type { MenuGroup } from "./shell.ts";
+import { MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
+import type { MenuGroup, MenuLanguage } from "./shell.ts";
 
 /**
  * Return whether the window's input is a pipe, as it is when `python -m ui` starts it.
@@ -114,7 +114,8 @@ function servePage(): void {
  *
  * The page runs with no access to Node or Electron: it is isolated and
  * sandboxed, and the only thing its preload script gives it is the address.
- * It cannot navigate away, open other windows, or be granted permissions.
+ * It cannot navigate away, open other windows, or be granted permissions; it
+ * can only load itself again, as it does to change its language.
  */
 function openWindow(url: string): void {
   const opened = new BrowserWindow({
@@ -157,7 +158,11 @@ function openWindow(url: string): void {
     });
     return image.isEmpty() ? null : image.resize({ width: Math.min(640, image.getSize().width) }).toDataURL();
   });
-  opened.webContents.on("will-navigate", (event) => event.preventDefault());
+  opened.webContents.on("will-navigate", (event) => {
+    if (event.url !== opened.webContents.getURL()) {
+      event.preventDefault();
+    }
+  });
   opened.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   opened.once("ready-to-show", () => opened.show());
   opened.on("close", (event) => {
@@ -208,7 +213,15 @@ function main(): void {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
     const menus = JSON.parse(readFileSync(path.join(root, "src", "menu.json"), "utf-8")) as MenuGroup[];
     const choose = (id: string): void => (id === QUIT_ID ? askToQuit() : runCommand(id));
-    Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(menus, mac, choose)));
+    const build = (language: MenuLanguage): void => Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(menus, mac, choose, language)));
+    build("EN");
+    // The page says which language it is drawn in, and the menu bar follows.
+    ipcMain.on("humbug:language", (event, value: unknown) => {
+      const language = MENU_LANGUAGES.find((known) => known === value);
+      if (window !== null && event.sender === window.webContents && language !== undefined) {
+        build(language);
+      }
+    });
     // A packaged app's Dock icon is its bundle's; Electron run from the build shows Electron's own without this.
     app.dock?.setIcon(nativeImage.createFromPath(path.join(root, "icons", "128x128@2x.png")));
     servePage();

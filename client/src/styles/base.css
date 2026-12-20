@@ -70,3 +70,26 @@ button {
 :where(code, pre, kbd, samp, .terminal) {
   font-variant-ligatures: var(--hb-code-ligatures, normal);
 }
+
+/*
+ * Arabic is drawn from right to left, and the layout mirrors with it.  Code,
+ * terminals and paths keep running from left to right, as they are written,
+ * and arrows that point along the line point the other way.
+ */
+:where(.editor-host, .diff-host, .terminal, pre, code, kbd, .tab-card-where, .search-match, .hb-status-focused) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"] :where(.hb-icon-back, .hb-icon-forward, .hb-icon-chevronRight, .hb-icon-send) {
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] .hb-switch:checked::after {
+  transform: translateX(-14px);
+}
+
+/* Names that may mix scripts, like a file called "تقرير.md", are shown in the order they are written. */
+:where(.file-name, .tab-title, .tab-card-title, .hb-titlebar-search-name) {
+  unicode-bidi: plaintext;
+}

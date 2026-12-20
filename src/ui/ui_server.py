@@ -1773,6 +1773,7 @@ class UIServer:
             "palette": {"theme": self._host.user_settings().theme.name, "custom": self._host.user_settings().custom_colors},
             "font_size": self._host.user_settings().font_size,
             "font_ligatures": self._host.user_settings().font_ligatures,
+            "language": self._host.user_settings().language.name,
             "version": CURRENT_VERSION,
             "focused_id": self._registry.current_context_id(),
             "num_columns": self._registry.num_columns(),

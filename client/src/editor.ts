@@ -1,5 +1,6 @@
 import { changedRange, characterCount, offsetAt, positionAt, textEdit } from "./editing.ts";
 import { applyHighlight } from "./highlight.ts";
+import { t } from "./i18n.ts";
 import { HUMBUG_LANGUAGE, colourModel, coloursHaveChanged, editorFontOptions, monaco } from "./monaco.ts";
 import type { CodeSpan, EditorHighlightMessage, EditorMessage } from "./protocol.ts";
 
@@ -87,7 +88,7 @@ export class EditorPane {
       wordBasedSuggestions: "off",
       fixedOverflowWidgets: true,
       padding: { top: 8 },
-      ariaLabel: `${message.language || "Text"} editor`,
+      ariaLabel: t("{language} editor", { language: message.language || t("Text") }),
     });
 
     this.model.onDidChangeContent(() => this.onInput());
@@ -275,9 +276,9 @@ export class EditorPane {
     // The editor is not made yet when the model first reports its text.
     const position = (this.editor as monaco.editor.IStandaloneCodeEditor | undefined)?.getPosition() ?? new monaco.Position(1, 1);
     const column = characterCount(this.model.getLineContent(position.lineNumber).slice(0, position.column - 1)) + 1;
-    const parts = [this.language, `Ln ${position.lineNumber}, Col ${column}`];
+    const parts = [this.language, t("Ln {line}, Col {column}", { line: position.lineNumber, column })];
     if (this.readOnly) {
-      parts.push("Read-only");
+      parts.push(t("Read-only"));
     }
 
     this.status.textContent = parts.filter((part) => part !== "").join("  ·  ");

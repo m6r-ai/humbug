@@ -4,6 +4,7 @@ import { askText } from "./confirm.ts";
 import { showMenu } from "./menu.ts";
 import type { MenuItem } from "./menu.ts";
 import type { ConversationNode, ConversationsMessage } from "./protocol.ts";
+import { t } from "./i18n.ts";
 
 /**
  * What the Conversations panel asks of Humbug.
@@ -100,18 +101,18 @@ export class ConversationsPanel {
       }
     };
     if (this.message.pinned.length > 0) {
-      rows.push(this.heading("Pinned"));
+      rows.push(this.heading(t("Pinned")));
       add(this.message.pinned, 0, "pinned");
     }
 
-    const root: ConversationNode = { name: "Conversations", path: "", is_dir: true, children: this.message.tree, pinned: false, can_pin: false };
+    const root: ConversationNode = { name: t("Conversations"), path: "", is_dir: true, children: this.message.tree, pinned: false, can_pin: false };
     rows.push(this.drawRow(root, 0, "root"));
     if (!this.collapsed.has("root")) {
       add(this.message.tree, 1, "tree");
       if (this.message.tree.length === 0) {
         const empty = document.createElement("div");
         empty.className = "panel-empty";
-        empty.textContent = "No conversations yet.";
+        empty.textContent = t("No conversations yet.");
         rows.push(empty);
       }
     }
@@ -139,7 +140,7 @@ export class ConversationsPanel {
     ].filter((name) => name !== "").join(" ");
     item.setAttribute("role", "treeitem");
     item.setAttribute("aria-selected", String(selected));
-    item.title = isRoot ? "The conversations folder" : node.path;
+    item.title = isRoot ? t("The conversations folder") : node.path;
     item.style.paddingLeft = `${8 + depth * 12}px`;
     const marker = document.createElement("span");
     marker.className = "file-marker";
@@ -165,7 +166,7 @@ export class ConversationsPanel {
       const pin = document.createElement("span");
       pin.className = "conversation-pin";
       pin.append(icon("pin", 12));
-      pin.title = "Pinned";
+      pin.title = t("Pinned");
       item.append(pin);
     }
 
@@ -206,39 +207,39 @@ export class ConversationsPanel {
     const items: MenuItem[] = node.is_dir
       ? this.folderItems(node.path)
       : [
-          { label: "Open in Conversation", action: () => this.actions.open(node.path, false) },
-          { label: "Open in Editor", action: () => this.actions.open(node.path, false, "editor") },
-          { label: "Open in Preview", action: () => this.actions.open(node.path, false, "preview") },
-          { label: "Duplicate", action: () => this.actions.act("duplicate", node.path) },
+          { label: t("Open in Conversation"), action: () => this.actions.open(node.path, false) },
+          { label: t("Open in Editor"), action: () => this.actions.open(node.path, false, "editor") },
+          { label: t("Open in Preview"), action: () => this.actions.open(node.path, false, "preview") },
+          { label: t("Duplicate"), action: () => this.actions.act("duplicate", node.path) },
         ];
     items.push(
       {
-        label: node.pinned ? "Unpin" : "Pin",
+        label: node.pinned ? t("Unpin") : t("Pin"),
         action: node.pinned || node.can_pin ? () => this.actions.act(node.pinned ? "unpin" : "pin", node.path) : null,
       },
       {
-        label: "Rename…",
+        label: t("Rename…"),
         action: () =>
-          askText(`Rename ${node.name} to:`, node.name, "Rename", (name) => {
+          askText(t("Rename {name} to:", { name: node.name }), node.name, t("Rename"), (name) => {
             if (name !== null) {
               this.actions.act("rename", node.path, { name });
             }
           }),
       },
-      { label: "Delete…", action: () => this.actions.act("delete", node.path) },
+      { label: t("Delete…"), action: () => this.actions.act("delete", node.path) },
     );
     return items;
   }
 
   private folderItems(path: string): MenuItem[] {
     return [
-      { label: "New Conversation", action: () => this.actions.act("new_conversation", path) },
-      { label: "New Folder…", action: () => this.askFolder(path) },
+      { label: t("New Conversation"), action: () => this.actions.act("new_conversation", path) },
+      { label: t("New Folder…"), action: () => this.askFolder(path) },
     ];
   }
 
   private askFolder(path: string): void {
-    askText("Name the new folder:", "", "Make Folder", (name) => {
+    askText(t("Name the new folder:"), "", t("Make Folder"), (name) => {
       if (name !== null) {
         this.actions.act("new_folder", path, { name });
       }

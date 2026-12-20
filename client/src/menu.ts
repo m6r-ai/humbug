@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { isRightToLeft } from "./i18n.ts";
 
 /**
  * An item in a menu: its text and what it does, or a disabled item.
@@ -110,13 +111,15 @@ export function showMenu(event: MouseEvent, items: (MenuItem | "separator")[]): 
   let { clientX: x, clientY: y } = event;
   if (x === 0 && y === 0 && returnTo !== null) {
     const box = returnTo.getBoundingClientRect();
-    x = box.left + 8;
+    x = isRightToLeft() ? box.right - 8 : box.left + 8;
     y = box.bottom;
   }
 
   const { innerWidth, innerHeight } = window;
   const { width, height } = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(4, Math.min(x, innerWidth - width - 4))}px`;
+  // The menu opens towards the end of the line from the pointer: leftwards in Arabic.
+  const start = isRightToLeft() ? x - width : x;
+  menu.style.left = `${Math.max(4, Math.min(start, innerWidth - width - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, innerHeight - height - 4))}px`;
   openMenu = { element: menu, returnTo };
   entries.find((entry) => !entry.disabled)?.focus({ preventScroll: true });

@@ -1,6 +1,7 @@
 import { h } from "./dom.ts";
 import { HUMBUG_LANGUAGE, colourModel, coloursHaveChanged, editorFontOptions, monaco } from "./monaco.ts";
 import type { CodeSpan, DiffMessage } from "./protocol.ts";
+import { plural, t } from "./i18n.ts";
 import { makeButton } from "./ui/button.ts";
 
 /** Where the window keeps the user's choice of layout for diffs. */
@@ -11,10 +12,10 @@ const COLLAPSE_KEY = "humbug.diff.collapse";
  */
 function changeSummary(changes: number): string {
   if (changes === 0) {
-    return "No changes";
+    return t("No changes");
   }
 
-  return changes === 1 ? "1 change" : `${changes} changes`;
+  return plural(changes, "{count} change", "{count} changes");
 }
 
 /**
@@ -50,13 +51,13 @@ export class DiffPane {
     this.inline = !message.side_by_side;
     this.summary = h("span", { className: "diff-summary" });
     this.language = h("span", { className: "diff-language" });
-    const previous = makeButton({ label: "Previous change", kind: "ghost", size: "sm", icon: "chevronUp", iconOnly: true, onClick: () => this.step("previous") });
-    const next = makeButton({ label: "Next change", kind: "ghost", size: "sm", icon: "chevronDown", iconOnly: true, onClick: () => this.step("next") });
+    const previous = makeButton({ label: t("Previous change"), kind: "ghost", size: "sm", icon: "chevronUp", iconOnly: true, onClick: () => this.step("previous") });
+    const next = makeButton({ label: t("Next change"), kind: "ghost", size: "sm", icon: "chevronDown", iconOnly: true, onClick: () => this.step("next") });
     this.layoutButton = makeButton({ label: "", kind: "ghost", size: "sm", onClick: () => this.setInline(!this.inline) });
     this.collapseButton = makeButton({ label: "", kind: "ghost", size: "sm", onClick: () => this.setCollapse(!this.collapse) });
     this.toolbar = h("div", {
       className: "diff-toolbar",
-      attributes: { role: "toolbar", "aria-label": "Diff" },
+      attributes: { role: "toolbar", "aria-label": t("Diff") },
       children: [this.summary, previous, next, h("span", { className: "diff-toolbar-spacer" }), this.language, this.collapseButton, this.layoutButton],
     });
     this.scroller = h("div", { className: "diff-host" });
@@ -189,7 +190,7 @@ export class DiffPane {
 
       button.setAttribute("aria-pressed", String(pressed));
     };
-    label(this.layoutButton, "Inline", this.inline);
-    label(this.collapseButton, "Hide unchanged", this.collapse);
+    label(this.layoutButton, t("Inline"), this.inline);
+    label(this.collapseButton, t("Hide unchanged"), this.collapse);
   }
 }

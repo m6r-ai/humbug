@@ -1,13 +1,15 @@
+import { t } from "./i18n.ts";
+
 /**
  * What each theme is called.
  */
 export const THEME_LABELS: Record<string, string> = {
-  SYSTEM: "Follow the system",
-  LIGHT: "Light",
-  DARK: "Dark",
-  OCEAN_LIGHT: "Ocean Light",
-  COLOR_BLIND: "Colour-blind",
-  CUSTOM: "Custom",
+  SYSTEM: t("Follow the system"),
+  LIGHT: t("Light"),
+  DARK: t("Dark"),
+  OCEAN_LIGHT: t("Ocean Light"),
+  COLOR_BLIND: t("Colour-blind"),
+  CUSTOM: t("Custom"),
 };
 
 /** Each language Humbug has, in its own name, as the Qt desktop names it. */

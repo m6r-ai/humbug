@@ -1,4 +1,5 @@
 import { h } from "../dom.ts";
+import { t } from "../i18n.ts";
 import { makeButton } from "./button.ts";
 import { icon } from "./icons.ts";
 
@@ -53,7 +54,7 @@ export class Notifications {
     node.append(
       icon(icons[severity]),
       h("div", { className: "hb-toast-message hb-selectable", text: message }),
-      makeButton({ label: "Dismiss", icon: "close", iconOnly: true, kind: "ghost", size: "sm", onClick: close }),
+      makeButton({ label: t("Dismiss"), icon: "close", iconOnly: true, kind: "ghost", size: "sm", onClick: close }),
     );
     node.addEventListener("pointerenter", () => window.clearTimeout(timer));
     node.addEventListener("pointerleave", restart);

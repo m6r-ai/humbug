@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { t } from "./i18n.ts";
 import { ACCESSIBILITY_PRESETS, COLOUR_PRESETS, COLOUR_SECTIONS } from "./palette-data.ts";
 import { WINDOW_ROLES, isColour, lightnessOf, roleColour, withColour, withPreset, withoutRoles } from "./palette.ts";
 import type { CustomColours, WindowPalette } from "./palette.ts";
@@ -45,11 +46,11 @@ export class ColourPicker {
   private kept: ChosenColours;
   private section = COLOUR_SECTIONS[0][0];
   private preset: string | null = null;
-  private readonly themes = h("div", { className: "colour-themes", attributes: { role: "radiogroup", "aria-label": "Theme" } });
+  private readonly themes = h("div", { className: "colour-themes", attributes: { role: "radiogroup", "aria-label": t("Theme") } });
   private readonly presets = h("div", { className: "colour-presets" });
   private readonly saved = h("div", { className: "colour-saved" });
   private readonly sections = h("div", { className: "colour-sections" });
-  private readonly applyButton = makeButton({ label: "Apply", kind: "secondary", disabled: true, onClick: () => this.keep(false) });
+  private readonly applyButton = makeButton({ label: t("Apply"), kind: "secondary", disabled: true, onClick: () => this.keep(false) });
 
   constructor(settings: UserSettingsValues, actions: ColourPickerActions) {
     this.actions = actions;
@@ -67,26 +68,26 @@ export class ColourPicker {
     const body = h("div", {
       className: "colour-picker",
       children: [
-        h("h4", { className: "settings-section", text: "Theme" }),
+        h("h4", { className: "settings-section", text: t("Theme") }),
         this.themes,
-        h("h4", { className: "settings-section", text: "Presets" }),
+        h("h4", { className: "settings-section", text: t("Presets") }),
         this.presets,
-        h("h4", { className: "settings-section", text: "Saved Themes" }),
+        h("h4", { className: "settings-section", text: t("Saved Themes") }),
         this.saved,
         this.sections,
       ],
     });
     this.modal = openModal({
-      title: "Customise Colours",
+      title: t("Customise Colours"),
       icon: "palette",
       size: "wide",
       body,
       footer: [
-        makeButton({ label: "Reset All", kind: "ghost", onClick: () => this.change({ custom_colors: {} }, "Default") }),
+        makeButton({ label: t("Reset All"), kind: "ghost", onClick: () => this.change({ custom_colors: {} }, t("Default")) }),
         h("span", { className: "settings-footer-note" }),
-        makeButton({ label: "Cancel", kind: "ghost", onClick: () => this.modal?.close() }),
+        makeButton({ label: t("Cancel"), kind: "ghost", onClick: () => this.modal?.close() }),
         this.applyButton,
-        makeButton({ label: "OK", kind: "primary", onClick: () => this.keep(true) }),
+        makeButton({ label: t("OK"), kind: "primary", onClick: () => this.keep(true) }),
       ],
       onClose: () => {
         this.modal = null;
@@ -109,7 +110,7 @@ export class ColourPicker {
       this.state.active_custom_theme_name = null;
     }
 
-    if (customChanged && preset !== "Default" && this.state.theme !== "CUSTOM") {
+    if (customChanged && preset !== t("Default") && this.state.theme !== "CUSTOM") {
       this.state.theme = "CUSTOM";
     }
 
@@ -173,8 +174,8 @@ export class ColourPicker {
 
   private drawSaved(): void {
     const names = Object.keys(this.state.saved_color_themes).sort((a, b) => a.localeCompare(b));
-    const name = h("input", { className: "hb-input", attributes: { type: "text", placeholder: "Name these colours", "aria-label": "Theme name", maxlength: "100" } });
-    const save = makeButton({ label: "Save Theme", kind: "secondary", size: "sm", disabled: true, onClick: () => saveAs() });
+    const name = h("input", { className: "hb-input", attributes: { type: "text", placeholder: t("Name these colours"), "aria-label": t("Theme name"), maxlength: "100" } });
+    const save = makeButton({ label: t("Save Theme"), kind: "secondary", size: "sm", disabled: true, onClick: () => saveAs() });
     const saveAs = (): void => {
       const chosen = name.value.trim();
       if (chosen === "") {
@@ -193,7 +194,7 @@ export class ColourPicker {
       save.disabled = chosen === "";
       const label = save.querySelector(".hb-button-label");
       if (label !== null) {
-        label.textContent = chosen in this.state.saved_color_themes ? "Overwrite Theme" : "Save Theme";
+        label.textContent = chosen in this.state.saved_color_themes ? t("Overwrite Theme") : t("Save Theme");
       }
     });
     name.addEventListener("keydown", (event) => {
@@ -207,7 +208,7 @@ export class ColourPicker {
       h("ul", {
         className: "colour-saved-list",
         children: [
-          this.savedRow("Manually", "The custom colours chosen here.", this.state.active_custom_theme_name === null && this.state.theme === "CUSTOM", () =>
+          this.savedRow(t("Manually"), t("The custom colours chosen here."), this.state.active_custom_theme_name === null && this.state.theme === "CUSTOM", () =>
             this.change({ theme: "CUSTOM", active_custom_theme_name: null }),
           ),
           ...names.map((saved) =>
@@ -234,8 +235,8 @@ export class ColourPicker {
       children: [
         h("span", { className: "colour-saved-name", text: name }),
         description === "" ? null : h("span", { className: "colour-saved-description", text: description }),
-        makeButton({ label: active ? "In Use" : "Use", kind: "ghost", size: "sm", disabled: active, onClick: use }),
-        remove === undefined ? null : makeButton({ label: "Delete", kind: "ghost", size: "sm", onClick: remove }),
+        makeButton({ label: active ? t("In Use") : t("Use"), kind: "ghost", size: "sm", disabled: active, onClick: use }),
+        remove === undefined ? null : makeButton({ label: t("Delete"), kind: "ghost", size: "sm", onClick: remove }),
       ],
     });
   }
@@ -243,13 +244,13 @@ export class ColourPicker {
   private drawSections(): void {
     if (this.state.theme !== "CUSTOM") {
       this.sections.replaceChildren(
-        h("p", { className: "colour-placeholder", text: "Choose Custom, a preset or a saved theme to choose colours of your own." }),
+        h("p", { className: "colour-placeholder", text: t("Choose Custom, a preset or a saved theme to choose colours of your own.") }),
       );
       return;
     }
 
     const mode = this.mode();
-    const nav = h("nav", { className: "colour-nav", attributes: { "aria-label": "Colour sections" } });
+    const nav = h("nav", { className: "colour-nav", attributes: { "aria-label": t("Colour sections") } });
     const page = h("div", { className: "colour-page" });
     for (const [id, label, rows] of COLOUR_SECTIONS) {
       const item = h("button", {
@@ -274,9 +275,9 @@ export class ColourPicker {
         h("div", {
           className: "colour-page-header",
           children: [
-            h("h4", { className: "settings-section", text: `${label} · ${mode === "LIGHT" ? "light" : "dark"}` }),
+            h("h4", { className: "settings-section", text: mode === "LIGHT" ? t("{section} · light", { section: label }) : t("{section} · dark", { section: label }) }),
             makeButton({
-              label: "Reset Section",
+              label: t("Reset Section"),
               kind: "ghost",
               size: "sm",
               onClick: () => this.change({ custom_colors: withoutRoles(this.state.custom_colors, rows.map(([, role]) => role)) }),
@@ -309,7 +310,7 @@ export class ColourPicker {
       children: [
         input,
         h("span", { className: "colour-swatch-name", text: name }),
-        WINDOW_ROLES.has(role) ? null : h("span", { className: "hb-badge", text: "Qt desktop", attributes: { title: "Only the Qt desktop draws this colour." } }),
+        WINDOW_ROLES.has(role) ? null : h("span", { className: "hb-badge", text: t("Qt desktop"), attributes: { title: t("Only the Qt desktop draws this colour.") } }),
         hex,
       ],
     });

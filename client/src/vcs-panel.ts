@@ -3,6 +3,7 @@ import { groupByFolder, nameOf } from "./panels.ts";
 import type { VCSFile, VCSMessage } from "./protocol.ts";
 import { fileIcon } from "./ui/file-icon.ts";
 import { fileIconFor } from "./file-icons.ts";
+import { t } from "./i18n.ts";
 
 /**
  * What the Version Control panel asks of Humbug.
@@ -22,6 +23,17 @@ const STATUS_NAMES: Record<string, string> = {
   C: "copied",
   "?": "untracked",
   "!": "unknown",
+};
+
+/** The status names as the user reads them. */
+const STATUS_LABELS: Record<string, string> = {
+  M: t("modified"),
+  A: t("added"),
+  D: t("deleted"),
+  R: t("renamed"),
+  C: t("copied"),
+  "?": t("untracked"),
+  "!": t("unknown"),
 };
 
 /**
@@ -46,12 +58,12 @@ export class VCSPanel {
 
   receive(message: VCSMessage): void {
     if (!message.available) {
-      this.list.replaceChildren(this.note("This mindspace is not in a git repository."));
+      this.list.replaceChildren(this.note(t("This mindspace is not in a git repository.")));
       return;
     }
 
     if (message.files.length === 0) {
-      this.list.replaceChildren(this.note("No uncommitted changes."));
+      this.list.replaceChildren(this.note(t("No uncommitted changes.")));
       return;
     }
 
@@ -59,7 +71,7 @@ export class VCSPanel {
     for (const group of groupByFolder(message.files)) {
       const heading = document.createElement("div");
       heading.className = "panel-heading";
-      heading.textContent = group.folder === "" ? "Mindspace root" : group.folder;
+      heading.textContent = group.folder === "" ? t("Mindspace root") : group.folder;
       rows.push(heading, ...group.files.map((file) => this.drawRow(file)));
     }
 
@@ -86,7 +98,7 @@ export class VCSPanel {
     const badge = document.createElement("span");
     badge.className = "vcs-badge";
     badge.textContent = file.status;
-    badge.title = STATUS_NAMES[file.status] ?? "unknown";
+    badge.title = STATUS_LABELS[file.status] ?? t("unknown");
     const name = document.createElement("span");
     name.className = "file-name";
     name.textContent = file.original_path === null ? nameOf(file.path) : `${nameOf(file.original_path)} → ${nameOf(file.path)}`;
@@ -99,13 +111,13 @@ export class VCSPanel {
     item.addEventListener("contextmenu", (event) => {
       showMenu(event, [
         {
-          label: "Open in Conversation",
+          label: t("Open in Conversation"),
           action: exists && file.path.endsWith(".conv") ? () => this.actions.openFile(file.path, "conversation") : null,
         },
-        { label: "Open in Diff", action: () => this.actions.openDiff(file.path, false) },
-        { label: "Open in Editor", action: exists ? () => this.actions.openFile(file.path, "editor") : null },
-        { label: "Open in Preview", action: exists ? () => this.actions.openFile(file.path, "preview") : null },
-        { label: "Delete…", action: exists ? () => this.actions.act("delete", file.path) : null },
+        { label: t("Open in Diff"), action: () => this.actions.openDiff(file.path, false) },
+        { label: t("Open in Editor"), action: exists ? () => this.actions.openFile(file.path, "editor") : null },
+        { label: t("Open in Preview"), action: exists ? () => this.actions.openFile(file.path, "preview") : null },
+        { label: t("Delete…"), action: exists ? () => this.actions.act("delete", file.path) : null },
       ]);
     });
     return item;

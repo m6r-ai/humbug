@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { humbugLogo } from "./ui/logo.ts";
 import { makeButton } from "./ui/button.ts";
 import { button } from "./dom.ts";
@@ -52,21 +53,21 @@ export class MindspacePicker {
     panel.className = "picker-panel";
 
     const heading = document.createElement("h1");
-    heading.textContent = "Open a Mindspace";
+    heading.textContent = t("Open a Mindspace");
     this.heading = heading;
     const intro = document.createElement("p");
     intro.className = "picker-intro";
-    intro.textContent =
-      "A mindspace is a folder Humbug works in. Choose one you have used, find one below, or type a folder's path. " +
-      "A folder that is not a mindspace yet can be made one.";
+    intro.textContent = t(
+      "A mindspace is a folder Humbug works in. Choose one you have used, find one below, or type a folder's path. A folder that is not a mindspace yet can be made one.",
+    );
 
     const form = document.createElement("form");
     form.className = "picker-path";
     this.input = document.createElement("input");
     this.input.type = "text";
-    this.input.placeholder = "Folder path, such as ~/projects/notes";
-    this.input.setAttribute("aria-label", "Folder path");
-    const go = makeButton({ label: "Open", kind: "primary", onClick: () => undefined });
+    this.input.placeholder = t("Folder path, such as ~/projects/notes");
+    this.input.setAttribute("aria-label", t("Folder path"));
+    const go = makeButton({ label: t("Open"), kind: "primary", onClick: () => undefined });
     go.type = "submit";
     form.append(this.input, go);
     form.addEventListener("submit", (event) => {
@@ -78,22 +79,22 @@ export class MindspacePicker {
     });
 
     const recentHeading = document.createElement("h2");
-    recentHeading.textContent = "Recent";
+    recentHeading.textContent = t("Recent");
     this.recent = document.createElement("div");
     this.recent.className = "picker-list";
 
     const browseHeading = document.createElement("h2");
-    browseHeading.textContent = "Browse";
+    browseHeading.textContent = t("Browse");
     const bar = document.createElement("div");
     bar.className = "picker-browse-bar";
-    this.up = makeButton({ label: "↑ Up", kind: "secondary", onClick: () => {
+    this.up = makeButton({ label: t("↑ Up"), kind: "secondary", onClick: () => {
       if (this.browsed?.parent) {
         this.actions.browse(this.browsed.parent);
       }
     } });
     this.location = document.createElement("span");
     this.location.className = "picker-location";
-    this.openHere = makeButton({ label: "Open This Folder", kind: "secondary", onClick: () => {
+    this.openHere = makeButton({ label: t("Open This Folder"), kind: "secondary", onClick: () => {
       if (this.browsed !== null) {
         this.actions.open(this.browsed.path);
       }
@@ -102,10 +103,10 @@ export class MindspacePicker {
     this.folders = document.createElement("div");
     this.folders.className = "picker-list picker-folders";
 
-    this.cancel = makeButton({ label: "Cancel", kind: "ghost", onClick: onCancel });
+    this.cancel = makeButton({ label: t("Cancel"), kind: "ghost", onClick: onCancel });
     const footer = document.createElement("div");
     footer.className = "picker-footer";
-    footer.append(this.cancel, makeButton({ label: "Settings", kind: "ghost", onClick: () => this.actions.settings() }));
+    footer.append(this.cancel, makeButton({ label: t("Settings"), kind: "ghost", onClick: () => this.actions.settings() }));
     const brand = humbugLogo(56);
     brand.classList.add("picker-logo");
     panel.append(brand, heading, intro, form, recentHeading, this.recent, browseHeading, bar, this.folders, footer);
@@ -119,7 +120,7 @@ export class MindspacePicker {
    * @param newWindow Whether the mindspace chosen opens in a new window rather than this one.
    */
   start(canCancel: boolean, newWindow = false): void {
-    this.heading.textContent = newWindow ? "Open in a New Window" : "Open a Mindspace";
+    this.heading.textContent = newWindow ? t("Open in a New Window") : t("Open a Mindspace");
     this.cancel.hidden = !canCancel;
     this.input.value = "";
     this.actions.listMindspaces();
@@ -130,7 +131,7 @@ export class MindspacePicker {
     if (message.recent.length === 0) {
       const empty = document.createElement("div");
       empty.className = "picker-empty";
-      empty.textContent = "No mindspaces opened recently.";
+      empty.textContent = t("No mindspaces opened recently.");
       this.recent.replaceChildren(empty);
       return;
     }
@@ -155,14 +156,14 @@ export class MindspacePicker {
     this.location.textContent = message.path;
     this.location.title = message.path;
     this.up.disabled = message.parent === null;
-    this.openHere.textContent = message.is_mindspace ? "Open This Mindspace" : "Open This Folder";
+    this.openHere.textContent = message.is_mindspace ? t("Open This Mindspace") : t("Open This Folder");
     this.folders.replaceChildren(
       ...message.entries.map((entry) => {
         const path = joinPath(message.path, entry.name);
         const row = button("", entry.is_mindspace ? "picker-row mindspace" : "picker-row", () =>
           entry.is_mindspace ? this.actions.open(path) : this.actions.browse(path),
         );
-        row.title = entry.is_mindspace ? `Open ${path}` : `Look inside ${path}`;
+        row.title = entry.is_mindspace ? t("Open {path}", { path }) : t("Look inside {path}", { path });
         const name = document.createElement("span");
         name.className = "picker-name";
         name.textContent = entry.name;
@@ -170,7 +171,7 @@ export class MindspacePicker {
         if (entry.is_mindspace) {
           const badge = document.createElement("span");
           badge.className = "picker-badge";
-          badge.textContent = "mindspace";
+          badge.textContent = t("mindspace");
           row.append(badge);
         }
 

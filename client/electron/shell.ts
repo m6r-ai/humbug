@@ -17,7 +17,7 @@ export interface MenuShortcut {
 /**
  * A command as `src/menu.json` writes it, with its shortcut, and its Mac shortcut where that differs.
  */
-export interface MenuCommand {
+export interface MenuCommand extends Translated {
   id: string;
   label: string;
   shortcut?: MenuShortcut;
@@ -32,9 +32,29 @@ export type MenuDefinition = MenuCommand | MenuGroup | string;
 /**
  * A menu of the menu bar, or a submenu.
  */
-export interface MenuGroup {
+export interface MenuGroup extends Translated {
   title: string;
   items: MenuDefinition[];
+}
+
+/**
+ * A menu's or a command's name in French and in Arabic, beside its English.
+ */
+export interface Translated {
+  fr?: string;
+  ar?: string;
+}
+
+/** The languages the menu bar is written in, as the user's settings name them. */
+export const MENU_LANGUAGES = ["EN", "FR", "AR"] as const;
+
+export type MenuLanguage = (typeof MENU_LANGUAGES)[number];
+
+/**
+ * Return a menu's or a command's name in a language, or its English if it has none in that language.
+ */
+export function nameIn(english: string, translated: Translated, language: MenuLanguage): string {
+  return (language === "FR" ? translated.fr : language === "AR" ? translated.ar : undefined) ?? english;
 }
 
 /** The id of the menu bar's Quit command, which the shell asks the page about itself. */
@@ -133,18 +153,24 @@ function namedItems(name: string, mac: boolean): (MenuItemConstructorOptions | "
 /**
  * Make a menu's items, leaving out separators with nothing to separate and submenus with nothing in them.
  */
-function menuItems(definitions: MenuDefinition[], mac: boolean, choose: (id: string) => void): MenuItemConstructorOptions[] {
+function menuItems(
+  definitions: MenuDefinition[],
+  mac: boolean,
+  choose: (id: string) => void,
+  language: MenuLanguage,
+): MenuItemConstructorOptions[] {
   const entries: (MenuItemConstructorOptions | "separator")[] = [];
   for (const definition of definitions) {
     if (typeof definition === "string") {
       entries.push(...namedItems(definition, mac));
     } else if ("items" in definition) {
-      const submenu = menuItems(definition.items, mac, choose);
+      const submenu = menuItems(definition.items, mac, choose, language);
       if (submenu.length > 0) {
-        entries.push({ label: definition.title, submenu });
+        entries.push({ label: nameIn(definition.title, definition, language), submenu });
       }
     } else {
-      const { id, label } = definition;
+      const { id } = definition;
+      const label = nameIn(definition.label, definition, language);
       entries.push({ id, label, accelerator: accelerator(definition, mac), click: () => choose(id) });
     }
   }
@@ -168,16 +194,21 @@ function menuItems(definitions: MenuDefinition[], mac: boolean, choose: (id: str
 }
 
 /**
- * Return the menu bar's template, from its definition.
+ * Return the menu bar's template, from its definition, in a language.
  *
  * It has the Qt desktop's menus, with the commands the window has.  It has no
  * Close Window, whose Command-W would take the page's Close Tab, and no Reload,
  * which would drop the page's connection to Humbug.
  */
-export function menuTemplate(menus: MenuGroup[], mac: boolean, choose: (id: string) => void): MenuItemConstructorOptions[] {
+export function menuTemplate(
+  menus: MenuGroup[],
+  mac: boolean,
+  choose: (id: string) => void,
+  language: MenuLanguage = "EN",
+): MenuItemConstructorOptions[] {
   return menus.flatMap((menu) => {
-    const submenu = menuItems(menu.items, mac, choose);
-    return submenu.length > 0 ? [{ label: menu.title, submenu }] : [];
+    const submenu = menuItems(menu.items, mac, choose, language);
+    return submenu.length > 0 ? [{ label: nameIn(menu.title, menu, language), submenu }] : [];
   });
 }
 

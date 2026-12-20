@@ -1,7 +1,23 @@
 import { h } from "./dom.ts";
+import { isRightToLeft, plural, t } from "./i18n.ts";
 import { makeButton } from "./ui/button.ts";
 import { CAROUSEL_REACH, carouselPlace, gridStep } from "./tab-cards.ts";
 import type { TabCard } from "./tab-cards.ts";
+
+
+/** Which way the cards run across the screen: 1 from left to right, -1 from right to left, as Arabic does. */
+const LINE = isRightToLeft() ? -1 : 1;
+
+/**
+ * Name an arrow key by the way it points along the line, so the right arrow moves back through cards that run from right to left.
+ */
+function alongLine(key: string): string {
+  if (LINE === 1) {
+    return key;
+  }
+
+  return key === "ArrowLeft" ? "ArrowRight" : key === "ArrowRight" ? "ArrowLeft" : key;
+}
 
 /**
  * What the tab views ask of the window.
@@ -129,10 +145,10 @@ export class TabViews {
     this.counter = h("span", { className: "tab-views-count" });
     const switcher = h("div", {
       className: "tab-views-modes",
-      attributes: { role: "group", "aria-label": "View" },
+      attributes: { role: "group", "aria-label": t("View") },
     });
     this.modeButtons.clear();
-    for (const [mode, label] of [["overview", "Overview"], ["carousel", "Carousel"]] as const) {
+    for (const [mode, label] of [["overview", t("Overview")], ["carousel", t("Carousel")]] as const) {
       const button = makeButton({ label, kind: "ghost", size: "sm", onClick: () => this.switchTo(mode) });
       this.modeButtons.set(mode, button);
       switcher.append(button);
@@ -141,15 +157,15 @@ export class TabViews {
     this.body = h("div", { className: "tab-views-body" });
     this.overlay = h("div", {
       className: "tab-views",
-      attributes: { role: "dialog", "aria-modal": "true", "aria-label": "Open tabs", tabindex: "-1" },
+      attributes: { role: "dialog", "aria-modal": "true", "aria-label": t("Open tabs"), tabindex: "-1" },
       children: [
         h("div", {
           className: "tab-views-header",
           children: [
-            h("h2", { className: "tab-views-title", text: "Open Tabs" }),
+            h("h2", { className: "tab-views-title", text: t("Open Tabs") }),
             this.counter,
             h("span", { className: "tab-views-spacer" }),
-            h("span", { className: "tab-views-keys", text: "Enter to open · Delete or drag up to close · Esc to go back" }),
+            h("span", { className: "tab-views-keys", text: t("Enter to open · Delete or drag up to close · Esc to go back") }),
             switcher,
           ],
         }),
@@ -180,14 +196,14 @@ export class TabViews {
     }
 
     this.overlay.dataset.mode = this.mode;
-    this.counter.textContent = this.cards.length === 1 ? "1 tab" : `${this.cards.length} tabs`;
+    this.counter.textContent = plural(this.cards.length, "{count} tab", "{count} tabs");
     for (const [mode, button] of this.modeButtons) {
       button.setAttribute("aria-pressed", String(mode === this.mode));
     }
 
     this.elements = this.cards.map((card, index) => this.drawCard(card, index));
     if (this.mode === "overview") {
-      const grid = h("div", { className: "tab-views-grid", attributes: { role: "listbox", "aria-label": "Open tabs" }, children: this.elements });
+      const grid = h("div", { className: "tab-views-grid", attributes: { role: "listbox", "aria-label": t("Open tabs") }, children: this.elements });
       this.body.replaceChildren(grid);
       this.select(this.selected);
       return;
@@ -199,7 +215,7 @@ export class TabViews {
       children: this.cards.map((card, index) => {
         const dot = h("button", {
           className: "tab-views-dot",
-          attributes: { type: "button", "aria-label": `Show ${card.title}` },
+          attributes: { type: "button", "aria-label": t("Show {title}", { title: card.title }) },
         });
         dot.addEventListener("click", () => this.select(index));
         return dot;
@@ -213,7 +229,7 @@ export class TabViews {
   private drawCard(card: TabCard, index: number): HTMLElement {
     const picture = this.actions.pictureOf(card.contextId);
     const close = makeButton({
-      label: `Close ${card.title}`,
+      label: t("Close {title}", { title: card.title }),
       kind: "ghost",
       size: "sm",
       icon: "close",
@@ -227,14 +243,14 @@ export class TabViews {
     close.tabIndex = -1;
     const element = h("div", {
       className: ["tab-card", card.current ? "current" : "", card.modified ? "modified" : ""].filter((name) => name !== "").join(" "),
-      attributes: { role: "option", "aria-selected": "false", "aria-label": `${card.title}${card.modified ? ", unsaved changes" : ""}` },
+      attributes: { role: "option", "aria-selected": "false", "aria-label": card.modified ? t("{title}, unsaved changes", { title: card.title }) : card.title },
       children: [
         h("div", {
           className: "tab-card-header",
           children: [
             this.actions.iconFor(card),
             h("span", { className: "tab-card-title", text: card.title }),
-            ...(card.modified ? [h("span", { className: "tab-card-modified", attributes: { title: "Unsaved changes" } })] : []),
+            ...(card.modified ? [h("span", { className: "tab-card-modified", attributes: { title: t("Unsaved changes") } })] : []),
             close,
           ],
         }),
@@ -279,7 +295,7 @@ export class TabViews {
           element.style.translate = `0 ${lift}px`;
           element.style.opacity = String(1 - Math.min(-lift / (CLOSE_DRAG * 2), 0.7));
         } else if (dragging === "across") {
-          this.position = Math.max(0, Math.min(this.cards.length - 1, start.position - dx / (width * 0.74)));
+          this.position = Math.max(0, Math.min(this.cards.length - 1, start.position - (LINE * dx) / (width * 0.74)));
           this.place();
         }
       };
@@ -340,7 +356,7 @@ export class TabViews {
       return;
     }
 
-    const key = event.key === "Tab" && event.shiftKey ? "ShiftTab" : event.key;
+    const key = event.key === "Tab" && event.shiftKey ? "ShiftTab" : alongLine(event.key);
     const perRow = this.mode === "overview" ? this.perRow() : this.cards.length;
     const next = gridStep(this.selected, this.mode === "carousel" && (key === "ArrowUp" || key === "ArrowDown") ? "" : key, this.cards.length, perRow);
     if (next !== this.selected || key === "Tab" || key === "ShiftTab") {
@@ -417,7 +433,7 @@ export class TabViews {
       const place = carouselPlace(offset);
       const width = element.offsetWidth;
       element.style.transform =
-        `translate(-50%, -50%) translateX(${place.across * width}px) scale(${place.scale}) rotateY(${place.turn}deg)`;
+        `translate(-50%, -50%) translateX(${LINE * place.across * width}px) scale(${place.scale}) rotateY(${LINE * place.turn}deg)`;
       element.style.opacity = String(place.opacity);
       element.style.zIndex = String(place.depth);
       element.style.visibility = Math.abs(offset) > CAROUSEL_REACH + 0.5 ? "hidden" : "visible";

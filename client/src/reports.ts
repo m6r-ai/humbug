@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { plural, t } from "./i18n.ts";
 import type { LogEntry, LogMessage, ModelUsage, UsageMessage } from "./protocol.ts";
 import { providerName } from "./settings.ts";
 import { makeButton } from "./ui/button.ts";
@@ -41,7 +42,7 @@ function totalOf(model: ModelUsage): number {
 export class MindspaceReports {
   private readonly actions: ReportActions;
   private logModal: Modal | null = null;
-  private readonly logList = h("ol", { className: "report-log", attributes: { "aria-label": "Log entries" } });
+  private readonly logList = h("ol", { className: "report-log", attributes: { "aria-label": t("Log entries") } });
   private readonly logMore = h("div", { className: "report-more" });
   private usageModal: Modal | null = null;
   private readonly usageBody = h("div", { className: "report-usage" });
@@ -56,13 +57,13 @@ export class MindspaceReports {
     this.logMore.replaceChildren();
     if (this.logModal === null) {
       this.logModal = openModal({
-        title: "Mindspace Log",
+        title: t("Mindspace Log"),
         icon: "journal",
         size: "wide",
         body: h("div", { className: "report", children: [this.logList, this.logMore] }),
         footer: [
-          makeButton({ label: "Refresh", kind: "ghost", onClick: () => this.showLog() }),
-          makeButton({ label: "Close", kind: "primary", onClick: () => this.logModal?.close() }),
+          makeButton({ label: t("Refresh"), kind: "ghost", onClick: () => this.showLog() }),
+          makeButton({ label: t("Close"), kind: "primary", onClick: () => this.logModal?.close() }),
         ],
         onClose: () => {
           this.logModal = null;
@@ -85,14 +86,14 @@ export class MindspaceReports {
 
     this.logList.append(...message.entries.map((entry) => this.logEntry(entry)));
     if (this.logList.childElementCount === 0) {
-      this.logList.append(h("li", { className: "report-empty", text: "Nothing has been logged in this mindspace yet." }));
+      this.logList.append(h("li", { className: "report-empty", text: t("Nothing has been logged in this mindspace yet.") }));
     }
 
     const oldest = message.entries.at(-1)?.sequence;
     this.logMore.replaceChildren(
       message.has_older && oldest !== undefined
-        ? makeButton({ label: "Show Older Entries", kind: "secondary", size: "sm", onClick: () => this.actions.getLog(oldest) })
-        : h("span", { className: "report-note", text: this.logList.childElementCount > 0 ? "This is the start of the log." : "" }),
+        ? makeButton({ label: t("Show Older Entries"), kind: "secondary", size: "sm", onClick: () => this.actions.getLog(oldest) })
+        : h("span", { className: "report-note", text: this.logList.childElementCount > 0 ? t("This is the start of the log.") : "" }),
     );
   }
 
@@ -118,15 +119,15 @@ export class MindspaceReports {
   showUsage(): void {
     if (this.usageModal === null) {
       this.usageModal = openModal({
-        title: "Token Usage",
+        title: t("Token Usage"),
         icon: "sparkle",
         size: "wide",
         body: h("div", { className: "report", children: [this.usageBody] }),
         footer: [
-          makeButton({ label: "Reset Usage…", kind: "danger", onClick: () => this.confirmReset() }),
+          makeButton({ label: t("Reset Usage…"), kind: "danger", onClick: () => this.confirmReset() }),
           h("span", { className: "settings-footer-note" }),
-          makeButton({ label: "Refresh", kind: "ghost", onClick: () => this.actions.getUsage() }),
-          makeButton({ label: "Close", kind: "primary", onClick: () => this.usageModal?.close() }),
+          makeButton({ label: t("Refresh"), kind: "ghost", onClick: () => this.actions.getUsage() }),
+          makeButton({ label: t("Close"), kind: "primary", onClick: () => this.usageModal?.close() }),
         ],
         onClose: () => {
           this.usageModal = null;
@@ -144,9 +145,9 @@ export class MindspaceReports {
     }
 
     note.replaceChildren(
-      h("span", { text: "Forget all usage in this mindspace? " }),
+      h("span", { text: `${t("Forget all usage in this mindspace?")} ` }),
       makeButton({
-        label: "Reset",
+        label: t("Reset"),
         kind: "danger",
         size: "sm",
         onClick: () => {
@@ -154,7 +155,7 @@ export class MindspaceReports {
           this.actions.resetUsage();
         },
       }),
-      makeButton({ label: "Keep", kind: "ghost", size: "sm", onClick: () => note.replaceChildren() }),
+      makeButton({ label: t("Keep"), kind: "ghost", size: "sm", onClick: () => note.replaceChildren() }),
     );
   }
 
@@ -168,7 +169,7 @@ export class MindspaceReports {
       this.usageBody.replaceChildren(
         h("div", {
           className: "report-empty",
-          children: [h("strong", { text: "No usage yet" }), h("p", { text: "Tokens appear here as the AI answers in this mindspace's conversations." })],
+          children: [h("strong", { text: t("No usage yet") }), h("p", { text: t("Tokens appear here as the AI answers in this mindspace's conversations.") })],
         }),
       );
       return;
@@ -191,24 +192,27 @@ export class MindspaceReports {
       h("div", {
         className: "report-hero",
         children: [
-          h("span", { className: "report-stat-label", text: "Total Tokens" }),
+          h("span", { className: "report-stat-label", text: t("Total Tokens") }),
           h("span", { className: "report-hero-value", text: count(input + output) }),
           h("span", {
             className: "report-stat-note",
-            text: `${message.models.length} ${message.models.length === 1 ? "model" : "models"} across ${providers.length} ${providers.length === 1 ? "provider" : "providers"}`,
+            text: t("{models} across {providers}", {
+              models: plural(message.models.length, "{count} model", "{count} models"),
+              providers: plural(providers.length, "{count} provider", "{count} providers"),
+            }),
           }),
         ],
       }),
       h("div", {
         className: "report-stats",
         children: [
-          stat("Input", input, "Sent to the models"),
-          stat("Output", output, "Written by the models"),
-          stat("Cache Write", sum("cache_write_tokens"), "Stored in a provider's cache"),
-          stat("Cache Read", sum("cache_read_tokens"), "Read from a provider's cache"),
+          stat(t("Input"), input, t("Sent to the models")),
+          stat(t("Output"), output, t("Written by the models")),
+          stat(t("Cache Write"), sum("cache_write_tokens"), t("Stored in a provider's cache")),
+          stat(t("Cache Read"), sum("cache_read_tokens"), t("Read from a provider's cache")),
         ],
       }),
-      h("h4", { className: "settings-section", text: "By Model" }),
+      h("h4", { className: "settings-section", text: t("By Model") }),
       ...providers.map((provider) => this.providerSection(provider, message.models.filter((model) => model.provider === provider), input + output)),
     );
   }
@@ -220,14 +224,17 @@ export class MindspaceReports {
       children: [
         h("div", {
           className: "report-provider-header",
-          children: [h("strong", { text: providerName(provider) }), h("span", { className: "report-stat-note", text: `${count(used)} tokens` })],
+          children: [h("strong", { text: providerName(provider) }), h("span", { className: "report-stat-note", text: t("{count} tokens", { count: count(used) }) })],
         }),
         ...models.map((model) => {
           const bar = h("span", { className: "report-bar-fill" });
           bar.style.width = `${total === 0 ? 0 : Math.max(1, Math.round((totalOf(model) / total) * 100))}%`;
-          const detail = [`${count(model.input_tokens)} in`, `${count(model.output_tokens)} out`];
+          const detail = [t("{count} in", { count: count(model.input_tokens) }), t("{count} out", { count: count(model.output_tokens) })];
           if (model.cache_write_tokens > 0 || model.cache_read_tokens > 0) {
-            detail.push(`${count(model.cache_write_tokens)} cache write`, `${count(model.cache_read_tokens)} cache read`);
+            detail.push(
+              t("{count} cache write", { count: count(model.cache_write_tokens) }),
+              t("{count} cache read", { count: count(model.cache_read_tokens) }),
+            );
           }
 
           return h("div", {

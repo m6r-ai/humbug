@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { icon } from "./ui/icons.ts";
 import type { IconName } from "./ui/icons.ts";
 import type { QuickSwitcherEntry, QuickSwitcherResultsMessage } from "./protocol.ts";
@@ -20,9 +21,9 @@ export interface QuickSwitcherActions {
 export type SwitcherPurpose = "any" | "file" | "diff";
 
 const PLACEHOLDERS: Record<SwitcherPurpose, string> = {
-  any: "Search files, conversations, and open tabs...",
-  file: "Choose a file to open...",
-  diff: "Choose a file to see its uncommitted changes...",
+  any: t("Search files, conversations, and open tabs..."),
+  file: t("Choose a file to open..."),
+  diff: t("Choose a file to see its uncommitted changes..."),
 };
 
 const KIND_ICONS: Record<string, IconName> = {
@@ -57,11 +58,11 @@ export class QuickSwitcher {
     const panel = document.createElement("div");
     panel.className = "quick-switcher";
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Quick Switcher");
+    panel.setAttribute("aria-label", t("Quick Switcher"));
     this.input = document.createElement("input");
     this.input.type = "text";
     this.input.className = "quick-switcher-input";
-    this.input.setAttribute("aria-label", "Quick Switcher");
+    this.input.setAttribute("aria-label", t("Quick Switcher"));
     this.list = document.createElement("div");
     this.list.className = "quick-switcher-list";
     this.list.setAttribute("role", "listbox");

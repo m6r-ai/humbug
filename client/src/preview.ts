@@ -1,5 +1,6 @@
 import { imageSource } from "./address.ts";
 import { colourLine } from "./highlight.ts";
+import { t } from "./i18n.ts";
 import type { CodeSpan, MarkdownNode, PreviewBlock, PreviewMessage } from "./protocol.ts";
 
 /**
@@ -74,8 +75,8 @@ function renderImage(node: MarkdownNode, actions: PreviewActions): HTMLElement {
   if (source === null) {
     const placeholder = document.createElement("span");
     placeholder.className = "image-placeholder";
-    placeholder.textContent = node.alt || node.url || "image";
-    placeholder.title = `${node.url ?? ""} (web images are not loaded)`;
+    placeholder.textContent = node.alt || node.url || t("image");
+    placeholder.title = t("{url} (web images are not loaded)", { url: node.url ?? "" });
     return placeholder;
   }
 

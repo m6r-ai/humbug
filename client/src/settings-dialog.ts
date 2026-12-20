@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { t } from "./i18n.ts";
 import type { BackendSettings, BackendStatusMessage, MindspaceSettingsValues, UserSettingsValues } from "./protocol.ts";
 import { SettingsForm } from "./settings-form.ts";
 import { providerName } from "./settings.ts";
@@ -51,20 +52,20 @@ interface PageInfo {
 }
 
 const USER_PAGES: PageInfo[] = [
-  { id: "display", label: "Display", icon: "palette", description: "How Humbug looks, in every window." },
-  { id: "backends", label: "AI Backends", icon: "plug", description: "The AI services Humbug can use, and how it reaches them." },
-  { id: "files", label: "File Access", icon: "shield", description: "Which files outside the mindspace the AI may read." },
-  { id: "network", label: "Network Access", icon: "globe", description: "Which web addresses the AI may fetch without asking." },
+  { id: "display", label: t("Display"), icon: "palette", description: t("How Humbug looks, in every window.") },
+  { id: "backends", label: t("AI Backends"), icon: "plug", description: t("The AI services Humbug can use, and how it reaches them.") },
+  { id: "files", label: t("File Access"), icon: "shield", description: t("Which files outside the mindspace the AI may read.") },
+  { id: "network", label: t("Network Access"), icon: "globe", description: t("Which web addresses the AI may fetch without asking.") },
 ];
 
 const MINDSPACE_PAGES: PageInfo[] = [
-  { id: "model", label: "AI Model", icon: "sparkle", description: "The model, reasoning and temperature new conversations start with." },
-  { id: "tools", label: "AI Tools", icon: "tools", description: "What the AI may do in this mindspace." },
-  { id: "editor", label: "Editor", icon: "editor", description: "How the Tab key indents in an editor, and its backups." },
-  { id: "conversation", label: "Conversation", icon: "conversations", description: "How conversations are shown." },
-  { id: "diff", label: "Diff", icon: "diff", description: "How a diff is laid out when it opens." },
-  { id: "terminal", label: "Terminal", icon: "terminal", description: "The width, history and closing of terminals." },
-  { id: "journal", label: "Journal", icon: "journal", description: "How often the change journal looks for changes, and what it leaves out." },
+  { id: "model", label: t("AI Model"), icon: "sparkle", description: t("The model, reasoning and temperature new conversations start with.") },
+  { id: "tools", label: t("AI Tools"), icon: "tools", description: t("What the AI may do in this mindspace.") },
+  { id: "editor", label: t("Editor"), icon: "editor", description: t("How the Tab key indents in an editor, and its backups.") },
+  { id: "conversation", label: t("Conversation"), icon: "conversations", description: t("How conversations are shown.") },
+  { id: "diff", label: t("Diff"), icon: "diff", description: t("How a diff is laid out when it opens.") },
+  { id: "terminal", label: t("Terminal"), icon: "terminal", description: t("The width, history and closing of terminals.") },
+  { id: "journal", label: t("Journal"), icon: "journal", description: t("How often the change journal looks for changes, and what it leaves out.") },
 ];
 
 /**
@@ -79,10 +80,10 @@ const MINDSPACE_PAGES: PageInfo[] = [
 export class SettingsDialog {
   private readonly actions: SettingsDialogActions;
   private modal: Modal | null = null;
-  private readonly nav = h("nav", { className: "settings-nav", attributes: { "aria-label": "Settings pages" } });
+  private readonly nav = h("nav", { className: "settings-nav", attributes: { "aria-label": t("Settings pages") } });
   private readonly pages = new Map<SettingsSection, HTMLElement>();
   private readonly navItems = new Map<SettingsSection, HTMLButtonElement>();
-  private readonly applyButton = makeButton({ label: "Apply", kind: "secondary", disabled: true, onClick: () => this.save(false) });
+  private readonly applyButton = makeButton({ label: t("Apply"), kind: "secondary", disabled: true, onClick: () => this.save(false) });
   private collectUser: (() => Record<string, unknown> | null) | null = null;
   private collectMindspace: (() => Record<string, unknown> | null) | null = null;
   private userChanged = false;
@@ -114,9 +115,9 @@ export class SettingsDialog {
     this.collectUser = null;
     this.collectMindspace = null;
     this.applyButton.disabled = true;
-    const groups: [string, PageInfo[]][] = [["All Mindspaces", USER_PAGES]];
+    const groups: [string, PageInfo[]][] = [[t("All Mindspaces"), USER_PAGES]];
     if (hasMindspace) {
-      groups.push(["This Mindspace", MINDSPACE_PAGES]);
+      groups.push([t("This Mindspace"), MINDSPACE_PAGES]);
     }
 
     const page = h("div", { className: "settings-pages" });
@@ -140,7 +141,7 @@ export class SettingsDialog {
               className: "settings-page-header",
               children: [h("h3", { text: info.label }), h("p", { text: info.description })],
             }),
-            h("div", { className: "settings-page-body", children: [h("p", { className: "settings-loading", text: "Loading…" })] }),
+            h("div", { className: "settings-page-body", children: [h("p", { className: "settings-loading", text: t("Loading…") })] }),
           ],
         });
         body.hidden = true;
@@ -149,17 +150,17 @@ export class SettingsDialog {
       }
     }
 
-    const ok = makeButton({ label: "OK", kind: "primary", onClick: () => this.save(true) });
-    const cancel = makeButton({ label: "Cancel", kind: "ghost", onClick: () => this.modal?.close() });
+    const ok = makeButton({ label: t("OK"), kind: "primary", onClick: () => this.save(true) });
+    const cancel = makeButton({ label: t("Cancel"), kind: "ghost", onClick: () => this.modal?.close() });
     const content = h("div", { className: "settings-dialog", children: [this.nav, page] });
     content.addEventListener("input", (event) => this.noteChange(event.target));
     content.addEventListener("change", (event) => this.noteChange(event.target));
     this.modal = openModal({
-      title: "Settings",
+      title: t("Settings"),
       icon: "settings",
       body: content,
       size: "wide",
-      footer: [h("span", { className: "settings-footer-note", text: "Settings for all mindspaces are shared with every Humbug window." }), cancel, this.applyButton, ok],
+      footer: [h("span", { className: "settings-footer-note", text: t("Settings for all mindspaces are shared with every Humbug window.") }), cancel, this.applyButton, ok],
       onClose: () => {
         this.modal = null;
       },
@@ -179,8 +180,8 @@ export class SettingsDialog {
     const systemSize = toggle(settings.font_size === null);
     const ligatures = toggle(settings.font_ligatures);
     const theme = choice(settings.themes.map((name) => [name, THEME_LABELS[name] ?? name]), settings.theme);
-    const colours = makeButton({ label: "Customise Colours…", kind: "secondary", size: "sm", onClick: () => this.actions.customiseColours() });
-    const order = choice([["directories_first", "Folders first"], ["alphabetical", "Alphabetical"]], settings.file_sort_order);
+    const colours = makeButton({ label: t("Customise Colours…"), kind: "secondary", size: "sm", onClick: () => this.actions.customiseColours() });
+    const order = choice([["directories_first", t("Folders first")], ["alphabetical", t("Alphabetical")]], settings.file_sort_order);
     const updates = toggle(settings.check_for_updates);
     const sizeFollows = (): void => {
       fontSize.disabled = systemSize.checked;
@@ -189,14 +190,14 @@ export class SettingsDialog {
     sizeFollows();
     this.fill(
       "display",
-      setting("Language", language, "The language of the Qt desktop.  This window is in English."),
-      setting("Use the default font size", systemSize, "Draw text at the window's own size."),
-      setting("Font size", fontSize, `Points, from ${smallest} to ${largest}.  Every Humbug window uses it.`),
-      setting("Font ligatures", ligatures, "Join characters such as => and != in code."),
-      setting("Theme", theme, "The colours of every Humbug window."),
-      setting("Colours", colours, "Choose a preset, save colour themes, or pick each colour of the custom theme."),
-      setting("Sort files", order, "How the Files panel orders a folder's contents."),
-      setting("Check for updates", updates, "Whether the Qt desktop looks for a new Humbug when it starts.  This window does not look."),
+      setting(t("Language"), language, t("The language of every Humbug window.")),
+      setting(t("Use the default font size"), systemSize, t("Draw text at the window's own size.")),
+      setting(t("Font size"), fontSize, t("Points, from {smallest} to {largest}.  Every Humbug window uses it.", { smallest, largest })),
+      setting(t("Font ligatures"), ligatures, t("Join characters such as => and != in code.")),
+      setting(t("Theme"), theme, t("The colours of every Humbug window.")),
+      setting(t("Colours"), colours, t("Choose a preset, save colour themes, or pick each colour of the custom theme.")),
+      setting(t("Sort files"), order, t("How the Files panel orders a folder's contents.")),
+      setting(t("Check for updates"), updates, t("Whether the Qt desktop looks for a new Humbug when it starts.  This window does not look.")),
     );
 
     this.backendCards.clear();
@@ -212,9 +213,9 @@ export class SettingsDialog {
     const fileDeny = lines(settings.external_file_denylist, "~/.ssh/**");
     this.fill(
       "files",
-      setting("Allow AI to read files outside the mindspace", fileAccess, "Paths that are allowed and not denied can be read without asking."),
-      wideSetting("Allowed paths", fileAllow, "Glob patterns, one per line."),
-      wideSetting("Always denied paths", fileDeny, "Glob patterns, one per line.  These win over allowed paths."),
+      setting(t("Allow AI to read files outside the mindspace"), fileAccess, t("Paths that are allowed and not denied can be read without asking.")),
+      wideSetting(t("Allowed paths"), fileAllow, t("Glob patterns, one per line.")),
+      wideSetting(t("Always denied paths"), fileDeny, t("Glob patterns, one per line.  These win over allowed paths.")),
     );
 
     const webAccess = toggle(settings.allow_external_http_access);
@@ -222,9 +223,9 @@ export class SettingsDialog {
     const webDeny = lines(settings.external_http_denylist, "localhost");
     this.fill(
       "network",
-      setting("Allow AI to fetch allowed addresses without asking", webAccess, "Other requests, and every change, are always asked about."),
-      wideSetting("Auto-approved addresses", webAllow, "One per line, e.g. api.example.com or https://api.example.com:8443"),
-      wideSetting("Always denied addresses", webDeny, "One per line, e.g. localhost or 10.0.0.0/8"),
+      setting(t("Allow AI to fetch allowed addresses without asking"), webAccess, t("Other requests, and every change, are always asked about.")),
+      wideSetting(t("Auto-approved addresses"), webAllow, t("One per line, e.g. api.example.com or https://api.example.com:8443")),
+      wideSetting(t("Always denied addresses"), webDeny, t("One per line, e.g. localhost or 10.0.0.0/8")),
     );
 
     this.collectUser = () => ({
@@ -263,22 +264,22 @@ export class SettingsDialog {
     const backupInterval = number(settings.auto_backup_interval, settings.limits.auto_backup_interval, 60);
     this.fill(
       "editor",
-      section("Tabs"),
-      setting("Use spaces for tabs", softTabs, "The Tab key inserts spaces rather than a tab."),
-      setting("Tab size", tabSize, "Spaces to a tab stop."),
-      section("Backup"),
-      setting("Back up unsaved changes", backup, "The Qt desktop's editors keep a copy of unsaved text in the mindspace.  This window's editors do not."),
-      setting("Seconds between backups", backupInterval),
+      section(t("Indentation")),
+      setting(t("Use spaces for tabs"), softTabs, t("The Tab key inserts spaces rather than a tab.")),
+      setting(t("Tab size"), tabSize, t("Spaces to a tab stop.")),
+      section(t("Backup")),
+      setting(t("Back up unsaved changes"), backup, t("The Qt desktop's editors keep a copy of unsaved text in the mindspace.  This window's editors do not.")),
+      setting(t("Seconds between backups"), backupInterval),
     );
 
     const promptMarkers = toggle(settings.prompt_markers_visible);
     this.fill(
       "conversation",
-      setting("Show prompt markers", promptMarkers, "The Qt desktop marks each of your prompts beside a conversation's scroll bar.  This window does not."),
+      setting(t("Show prompt markers"), promptMarkers, t("The Qt desktop marks each of your prompts beside a conversation's scroll bar.  This window does not.")),
     );
 
-    const layout = choice([["inline", "Inline"], ["side", "Side by side"]], settings.diff_side_by_side ? "side" : "inline");
-    this.fill("diff", setting("Layout", layout, "A diff can still be switched from its toolbar."));
+    const layout = choice([["inline", t("Inline")], ["side", t("Side by side")]], settings.diff_side_by_side ? "side" : "inline");
+    this.fill("diff", setting(t("Layout"), layout, t("A diff can still be switched from its toolbar.")));
 
     const fixed = toggle(settings.terminal_fixed_width_enabled);
     const width = number(settings.terminal_fixed_width, settings.limits.terminal_fixed_width, 2);
@@ -287,19 +288,19 @@ export class SettingsDialog {
     const closeOnExit = toggle(settings.terminal_close_on_exit);
     this.fill(
       "terminal",
-      setting("Minimum width", fixed, "Keep a terminal at least this many columns wide."),
-      setting("Columns", width),
-      setting("Limit scrollback", limited, "Keep only the most recent lines."),
-      setting("Lines kept", scrollback),
-      setting("Close when the shell exits", closeOnExit),
+      setting(t("Minimum width"), fixed, t("Keep a terminal at least this many columns wide.")),
+      setting(t("Columns"), width),
+      setting(t("Limit scrollback"), limited, t("Keep only the most recent lines.")),
+      setting(t("Lines kept"), scrollback),
+      setting(t("Close when the shell exits"), closeOnExit),
     );
 
     const interval = number(settings.journal_checkpoint_interval, settings.limits.journal_checkpoint_interval, 1);
     const pruned = lines(settings.journal_pruned_paths, "node_modules");
     this.fill(
       "journal",
-      setting("Seconds between checks", interval, "How often the journal looks for changes made outside Humbug."),
-      wideSetting("Paths not watched", pruned, "One per line.  .git and .humbug are never watched."),
+      setting(t("Seconds between checks"), interval, t("How often the journal looks for changes made outside Humbug.")),
+      wideSetting(t("Paths not watched"), pruned, t("One per line.  .git and .humbug are never watched.")),
     );
 
     this.collectMindspace = () => {
@@ -414,30 +415,30 @@ export class SettingsDialog {
   private backend(backend: BackendSettings): BackendCard {
     const local = backend.id === "ollama" || backend.id === "vllm";
     const enabled = toggle(backend.enabled);
-    const key = text("", backend.has_key ? "A key is set; type a new one to replace it" : "No key set", "password");
+    const key = text("", backend.has_key ? t("A key is set; type a new one to replace it") : t("No key set"), "password");
     const clear = h("input", { attributes: { type: "checkbox" } });
-    const url = text(backend.url, backend.default_url || "Default address");
+    const url = text(backend.url, backend.default_url || t("Default address"));
     const details = (): { api_key: string; url: string } => ({ api_key: key.value.trim(), url: url.value.trim() });
     const ask = (action: BackendStatusMessage["action"], extra: { model?: string } = {}): void =>
       this.actions.backend(action, backend.id, { ...details(), ...extra });
 
-    const testRow = actionRow("Test Connection", "Test Connection", "Check that Humbug can reach this backend.", () => ask("test"));
+    const testRow = actionRow(t("Test Connection"), t("Test Connection"), t("Check that Humbug can reach this backend."), () => ask("test"));
     const fetchRow = actionRow(
-      backend.id === "ollama" ? "Update Local Models" : "Update Models",
-      "Update",
-      "Add the models this backend lists to those you can choose.",
+      backend.id === "ollama" ? t("Update Local Models") : t("Update Models"),
+      t("Update"),
+      t("Add the models this backend lists to those you can choose."),
       () => ask("update_models"),
     );
-    const fetched = h("ul", { className: "settings-fetched", attributes: { "aria-label": `Models fetched from ${providerName(backend.id)}` } });
+    const fetched = h("ul", { className: "settings-fetched", attributes: { "aria-label": t("Models fetched from {provider}", { provider: providerName(backend.id) }) } });
     fetched.hidden = true;
-    const removeRow = actionRow("Remove Fetched Models…", "Manage…", "Stop offering models added from this backend's list.", () => {
+    const removeRow = actionRow(t("Remove Fetched Models…"), t("Manage…"), t("Stop offering models added from this backend's list."), () => {
       fetched.hidden = !fetched.hidden;
       if (!fetched.hidden) {
         ask("fetched_models");
       }
     });
-    const pullName = text("", "Model name (e.g. llama3.2)");
-    const pullRow = actionRow("Pull Model", "Pull", "Download a model into the local Ollama.", () => {
+    const pullName = text("", t("Model name (e.g. llama3.2)"));
+    const pullRow = actionRow(t("Pull Model"), t("Pull"), t("Download a model into the local Ollama."), () => {
       const model = pullName.value.trim();
       if (model !== "") {
         ask("pull", { model });
@@ -464,13 +465,13 @@ export class SettingsDialog {
       removeRow.button.disabled = false;
       fetched.replaceChildren(
         ...(models.length === 0
-          ? [h("li", { className: "settings-fetched-empty", text: "No models have been fetched from this backend." })]
+          ? [h("li", { className: "settings-fetched-empty", text: t("No models have been fetched from this backend.") })]
           : models.map((model) =>
               h("li", {
                 className: "settings-fetched-row",
                 children: [
                   h("span", { className: "settings-fetched-name", text: model }),
-                  makeButton({ label: "Remove", kind: "ghost", size: "sm", onClick: () => ask("remove_model", { model }) }),
+                  makeButton({ label: t("Remove"), kind: "ghost", size: "sm", onClick: () => ask("remove_model", { model }) }),
                 ],
               }),
             )),
@@ -484,13 +485,13 @@ export class SettingsDialog {
           className: "settings-card-header",
           children: [
             h("span", { className: "settings-card-title", text: providerName(backend.id) }),
-            h("span", { className: backend.has_key ? "hb-badge hb-badge-success" : "hb-badge", text: backend.has_key ? "Key set" : "No key" }),
-            h("label", { className: "settings-card-toggle", children: [enabled, h("span", { className: "hb-visually-hidden", text: `Use ${providerName(backend.id)}` })] }),
+            h("span", { className: backend.has_key ? "hb-badge hb-badge-success" : "hb-badge", text: backend.has_key ? t("Key set") : t("No key") }),
+            h("label", { className: "settings-card-toggle", children: [enabled, h("span", { className: "hb-visually-hidden", text: t("Use {provider}", { provider: providerName(backend.id) }) })] }),
           ],
         }),
-        setting("API key", key),
-        backend.has_key ? h("label", { className: "settings-check", children: [clear, document.createTextNode(" Remove the saved key")] }) : null,
-        setting("Address", url),
+        setting(t("API key"), key),
+        backend.has_key ? h("label", { className: "settings-check", children: [clear, document.createTextNode(` ${t("Remove the saved key")}`)] }) : null,
+        setting(t("Address"), url),
         testRow.element,
         fetchRow.element,
         removeRow.element,

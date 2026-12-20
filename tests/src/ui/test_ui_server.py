@@ -23,6 +23,7 @@ from editor_context.editor_context import EditorContext, create_editor_context
 from preview_context.preview_context import create_preview_context
 from terminal.terminal_state import TerminalState
 from user.color_theme import ColorTheme
+from user.language_code import LanguageCode
 from user.user_settings import UserSettings
 from version import CURRENT_VERSION
 from terminal_context.terminal_context import TerminalContext
@@ -1543,11 +1544,12 @@ class TestMindspaces:
 
         assert _run(test, host=host)["theme"] == "dark"
 
-    def test_the_layout_carries_the_palette_and_the_font(self, open_mindspace):
-        """The window is sent the user's theme by name with the custom theme's colours, and the font size and ligatures."""
+    def test_the_layout_carries_the_palette_the_font_and_the_language(self, open_mindspace):
+        """The window is sent the user's theme by name with the custom theme's colours, the font size and ligatures, and the language."""
         host = _Host(open_mindspace)
         host.settings = UserSettings(
             theme=ColorTheme.CUSTOM, custom_colors={"TEXT_PRIMARY": {"LIGHT": "#000000"}}, font_size=15.0, font_ligatures=False,
+            language=LanguageCode.AR,
         )
 
         async def test(_server, port):
@@ -1560,6 +1562,7 @@ class TestMindspaces:
         assert layout["theme"] == "light"
         assert layout["palette"] == {"theme": "CUSTOM", "custom": {"TEXT_PRIMARY": {"LIGHT": "#000000"}}}
         assert (layout["font_size"], layout["font_ligatures"]) == (15.0, False)
+        assert layout["language"] == "AR"
 
     def test_switching_saves_the_shown_tabs_and_opens_the_other_mindspace(self, open_mindspace, tmp_path):
         """Opening another mindspace closes this one with the tabs shown, and sends the new layout."""

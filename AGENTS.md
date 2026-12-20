@@ -808,6 +808,15 @@ content security policy allows inline styles; scripts and workers still come onl
   (`e2e/fake-model.ts`) that streams the replies the test sets.  `npm run screenshots` saves pictures of each
   of the window's main screens in both themes.  The shell watches its input for Humbug closing it only when that input
   is a pipe, as `python -m ui` gives it, so a window started any other way keeps running.
+- The window is drawn in the user's language (English, French or Arabic; the layout carries it).
+  Text is written as `t("English")` (`src/i18n.ts`), and counts as `plural(n, "…", "…")`; the
+  English is the key, and the French and Arabic are in `src/i18n/parts/`, one file per area.
+  `src/i18n.test.ts` fails if any text the page shows lacks a translation, so `t`'s argument is
+  always one string literal.  The menu bar's names are in `src/menu.json` beside each label, and the
+  page tells the shell its language (`humbug:language`).  A change of language reloads the page,
+  which starts in the language it last had, kept in its own storage.  In Arabic the page is
+  mirrored: styles use logical properties (`margin-inline-start`, not `margin-left`), and code,
+  terminals and paths stay left to right.  Text from the server stays in English.
 - The window has its own design system (`docs/ui/design-system.md`; the architecture is in
   `docs/ui/architecture.md`).  Its tokens are CSS custom properties prefixed `--hb-` in
   `src/styles/tokens.css`, coloured from the Qt desktop's palette roles, which are read and never

@@ -31,6 +31,7 @@ import { StatusBar } from "./workbench/status-bar.ts";
 import { TitleBar } from "./workbench/title-bar.ts";
 import { TabHistory } from "./tab-history.ts";
 import { tabHints } from "./tab-labels.ts";
+import { chooseLanguage, isRightToLeft, language, plural, t } from "./i18n.ts";
 import { tabCards } from "./tab-cards.ts";
 import type { TabCard } from "./tab-cards.ts";
 import { TabViews } from "./tab-views.ts";
@@ -46,7 +47,7 @@ import { MindspacePicker, folderName } from "./picker.ts";
 import { normalizeAnchor, renderPreview } from "./preview.ts";
 import { resolveTheme } from "./theme.ts";
 import { TrashPanel } from "./trash-panel.ts";
-import { COMMANDS, CommandRunner, commandFor, shortcutLabel } from "./commands.ts";
+import { COMMANDS, CommandRunner, commandFor, commandLabel, shortcutLabel } from "./commands.ts";
 import { QuickSwitcher } from "./quick-switcher.ts";
 import type { SwitcherPurpose } from "./quick-switcher.ts";
 import type { QuickSwitcherEntry } from "./protocol.ts";
@@ -71,6 +72,8 @@ declare global {
     __HUMBUG_UI_URL__?: string;
     /** A picture of an area of the window, as a data URL, which the window's shell takes; absent outside it. */
     __humbugCapture?: (area: { x: number; y: number; width: number; height: number }) => Promise<unknown>;
+    /** Tell the window's shell which language its menu bar is in; absent outside it. */
+    __humbugLanguage?: (chosen: string) => void;
   }
 }
 
@@ -112,7 +115,7 @@ const quickSwitcher = new QuickSwitcher({
       goto_line: tab !== undefined && editors.has(tab.context_id),
       commands: COMMANDS.filter(({ id }) => id !== "quickSwitcher" && commandAction(id) !== null).map((command) => ({
         id: command.id,
-        title: command.label,
+        title: commandLabel(command),
         shortcut: shortcutLabel(command, IS_MAC),
       })),
     });
@@ -133,6 +136,33 @@ const terminals = new Map<string, TerminalPane>();
 let layout: LayoutMessage | null = null;
 let socket: WebSocket | null = null;
 let socketUrl = "";
+/** Whether the page is reloading to draw itself in another language. */
+let reloading = false;
+/** How many times in a row the page has failed to connect, while the server lets the last connection go. */
+let failedConnections = 0;
+
+// The page is drawn in the language it last was, from the start, and the
+// menu bar is told; a different one chosen since is taken from the layout.
+document.documentElement.lang = language().toLowerCase();
+document.documentElement.dir = isRightToLeft() ? "rtl" : "ltr";
+window.__humbugLanguage?.(language());
+
+/**
+ * Draw the window again in the language the user chose: hand over any edits, let the server go, and reload.
+ */
+function reloadInLanguage(): void {
+  for (const pane of editors.values()) {
+    pane.sendEdit();
+  }
+
+  reloading = true;
+  if (socket === null) {
+    location.reload();
+    return;
+  }
+
+  socket.close();
+}
 let shownIds = "";
 
 /** The folders each file tree shows, which Humbug is asked for together, since it keeps one set listed. */
@@ -195,39 +225,39 @@ interface PanelAction {
  */
 const PANELS: { label: string; icon: IconName; element: HTMLElement; server: string | null; actions: PanelAction[] }[] = [
   {
-    label: "Files",
+    label: t("Files"),
     icon: "files",
     element: filesPanel.element,
     server: null,
     actions: [
-      { label: "New Folder", icon: "newFolder", run: () => filesPanel.makeNew("new_folder") },
-      { label: "New File", icon: "newFile", run: () => filesPanel.makeNew("new_file") },
+      { label: t("New Folder"), icon: "newFolder", run: () => filesPanel.makeNew("new_folder") },
+      { label: t("New File"), icon: "newFile", run: () => filesPanel.makeNew("new_file") },
     ],
   },
   {
-    label: "Conversations",
+    label: t("Conversations"),
     icon: "conversations",
     element: conversationsPanel.element,
     server: "conversations",
     actions: [
-      { label: "New Folder", icon: "newFolder", run: () => conversationsPanel.makeNew("new_folder") },
-      { label: "New Conversation", icon: "newConversation", run: () => conversationsPanel.makeNew("new_conversation") },
+      { label: t("New Folder"), icon: "newFolder", run: () => conversationsPanel.makeNew("new_folder") },
+      { label: t("New Conversation"), icon: "newConversation", run: () => conversationsPanel.makeNew("new_conversation") },
     ],
   },
   {
-    label: "Preview",
+    label: t("Preview"),
     icon: "preview",
     element: previewPanel.element,
     server: null,
     actions: [
-      { label: "New Folder", icon: "newFolder", run: () => previewPanel.makeNew("new_folder") },
-      { label: "New File", icon: "newFile", run: () => previewPanel.makeNew("new_file") },
+      { label: t("New Folder"), icon: "newFolder", run: () => previewPanel.makeNew("new_folder") },
+      { label: t("New File"), icon: "newFile", run: () => previewPanel.makeNew("new_file") },
     ],
   },
-  { label: "Version Control", icon: "branch", element: vcsPanel.element, server: "vcs", actions: [] },
-  { label: "Journal", icon: "journal", element: journalPanel.element, server: "journal", actions: [] },
-  { label: "Trash", icon: "trash", element: trashPanel.element, server: "trash", actions: [] },
-  { label: "Search", icon: "search", element: searchPanel.element, server: null, actions: [] },
+  { label: t("Version Control"), icon: "branch", element: vcsPanel.element, server: "vcs", actions: [] },
+  { label: t("Journal"), icon: "journal", element: journalPanel.element, server: "journal", actions: [] },
+  { label: t("Trash"), icon: "trash", element: trashPanel.element, server: "trash", actions: [] },
+  { label: t("Search"), icon: "search", element: searchPanel.element, server: null, actions: [] },
 ];
 let panelIndex = 0;
 const panelHost = element("div", "panel-host");
@@ -243,7 +273,7 @@ sidebar.append(
 const panelActions = element("div", "hb-sidebar-actions");
 sidebar.firstElementChild?.append(panelTitle, sidebarMindspace, panelActions);
 const rail = element("nav", "hb-rail hb-chrome");
-rail.setAttribute("aria-label", "Sidebar panels");
+rail.setAttribute("aria-label", t("Sidebar panels"));
 const railTabs = element("div", "hb-rail-tabs");
 railTabs.setAttribute("role", "tablist");
 railTabs.setAttribute("aria-orientation", "vertical");
@@ -273,13 +303,13 @@ const railButtons = PANELS.map((panel, index) => {
   return tab;
 });
 railTabs.append(...railButtons);
-const settingsButton = makeButton({ label: "Settings", icon: "settings", iconOnly: true, kind: "ghost", onClick: () => showSettings() });
+const settingsButton = makeButton({ label: t("Settings"), icon: "settings", iconOnly: true, kind: "ghost", onClick: () => showSettings() });
 settingsButton.classList.add("hb-rail-action");
 const overviewButton = makeButton({
-  label: "Tab Overview", icon: "overview", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabOverview")?.(),
+  label: t("Tab Overview"), icon: "overview", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabOverview")?.(),
 });
 const carouselButton = makeButton({
-  label: "Tab Carousel", icon: "carousel", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabCarousel")?.(),
+  label: t("Tab Carousel"), icon: "carousel", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabCarousel")?.(),
 });
 overviewButton.classList.add("hb-rail-action");
 carouselButton.classList.add("hb-rail-action");
@@ -291,7 +321,7 @@ let sidebarWidth = clampSidebar(Number(localStorage.getItem(SIDEBAR_WIDTH_KEY) ?
 let sidebarHidden = localStorage.getItem(SIDEBAR_HIDDEN_KEY) === "true";
 let dragStartWidth = sidebarWidth;
 const sidebarSash = makeSash({
-  label: "Resize the sidebar",
+  label: t("Resize the sidebar"),
   start: () => (dragStartWidth = sidebarWidth),
   drag: (delta) => {
     sidebarWidth = clampSidebar(dragStartWidth + delta, window.innerWidth);
@@ -410,7 +440,7 @@ function settingsSaved(): void {
   if (savingSettings > 0) {
     savingSettings -= 1;
     if (savingSettings === 0) {
-      notifications.show("success", "Settings saved.");
+      notifications.show("success", t("Settings saved."));
     }
   }
 }
@@ -485,7 +515,8 @@ function goTo(contextId: string | null): void {
 /** Open a menu under a title bar button. */
 function showBelow(anchor: HTMLElement, items: (MenuItem | "separator")[]): void {
   const box = anchor.getBoundingClientRect();
-  showMenu(new MouseEvent("click", { clientX: box.left, clientY: box.bottom + 4 }), items);
+  // The menu lines up with the button's start, which is its right side in Arabic.
+  showMenu(new MouseEvent("click", { clientX: isRightToLeft() ? box.right : box.left, clientY: box.bottom + 4 }), items);
 }
 
 /** The conversations responding or waiting for an approval, each focused when chosen. */
@@ -493,7 +524,9 @@ function conversationsAtWork(): MenuItem[] {
   return (layout?.contexts ?? [])
     .filter((context) => context.activity !== "")
     .map((context) => ({
-      label: `${context.title} — ${context.activity === "approval" ? "Waiting for approval" : "Responding"}`,
+      label: context.activity === "approval"
+        ? t("{title} — Waiting for approval", { title: context.title })
+        : t("{title} — Responding", { title: context.title }),
       action: () => goTo(context.context_id),
     }));
 }
@@ -503,12 +536,12 @@ function conversationCommands(): (MenuItem | "separator")[] {
   const command = (id: string, label: string): MenuItem => ({ label, action: commandAction(id) });
   const conversations = PANELS.findIndex((panel) => panel.element === conversationsPanel.element);
   return [
-    command("newConversation", "New Conversation"),
-    command("openConversation", "Open Conversation…"),
-    command("conversationSettings", "Conversation Settings…"),
+    command("newConversation", t("New Conversation")),
+    command("openConversation", t("Open Conversation…")),
+    command("conversationSettings", t("Conversation Settings…")),
     "separator",
-    { label: "Show Conversations", action: layout !== null && layout.mindspace !== "" ? () => showPanel(conversations) : null },
-    command("tokenUsage", "Token Usage"),
+    { label: t("Show Conversations"), action: layout !== null && layout.mindspace !== "" ? () => showPanel(conversations) : null },
+    command("tokenUsage", t("Token Usage")),
   ];
 }
 
@@ -663,7 +696,7 @@ function drawFocusedStatus(): void {
 
   const root = layout?.mindspace ?? "";
   const where = tab.path !== "" && root !== "" && tab.path.startsWith(root) ? tab.path.slice(root.length).replace(/^[\\/]/, "") : tab.title;
-  const state = tab.read_only ? "Read-only" : tab.is_modified ? "Unsaved changes" : "";
+  const state = tab.read_only ? t("Read-only") : tab.is_modified ? t("Unsaved changes") : "";
   statusBar.setFocused(TAB_ICONS[tab.context_type] ?? "editor", where, state);
 }
 
@@ -892,12 +925,12 @@ function showAbout(): void {
     children: [
       humbugLogo(96),
       h("div", { className: "about-name", text: `Humbug${version}` }),
-      h("p", { className: "about-text", text: "A platform for humans and AI to work together." }),
+      h("p", { className: "about-text", text: t("A platform for humans and AI to work together.") }),
       link,
     ],
   });
-  const close = makeButton({ label: "Close", kind: "primary", onClick: () => modal.close() });
-  const modal = openModal({ title: "About Humbug", body, footer: [close] });
+  const close = makeButton({ label: t("Close"), kind: "primary", onClick: () => modal.close() });
+  const modal = openModal({ title: t("About Humbug"), body, footer: [close] });
   close.focus();
 }
 
@@ -929,7 +962,7 @@ function askSaveAs(contextId: string, path: string, title: string): void {
   const relative = path !== "" && root !== "" && path.startsWith(root + "/") ? path.slice(root.length + 1) : `${title}.txt`;
   const editor = editors.get(contextId);
   editor?.sendEdit();
-  askText("Save as (a path in the mindspace):", relative, "Save", (answer) => {
+  askText(t("Save as (a path in the mindspace):"), relative, t("Save"), (answer) => {
     if (answer !== null && answer.trim() !== "") {
       send({ type: "editor_save_as", context_id: contextId, path: answer.trim() });
     }
@@ -1041,15 +1074,15 @@ function tabMenu(tab: ContextSummary, column: Column, columnCount: number): Menu
   const move = (target: number | null): (() => void) | null =>
     target === null ? null : () => send({ type: "move_tab", context_id: tab.context_id, column: target });
   const items: MenuItem[] = [
-    { label: "Move to Column on the Left", action: move(moves.left) },
-    { label: "Move to Column on the Right", action: move(moves.right) },
-    { label: "Move to New Column", action: move(moves.newColumn) },
+    { label: t("Move to Column on the Left"), action: move(moves.left) },
+    { label: t("Move to Column on the Right"), action: move(moves.right) },
+    { label: t("Move to New Column"), action: move(moves.newColumn) },
   ];
   if (tab.is_ephemeral) {
-    items.push({ label: "Keep Open", action: () => send({ type: "keep_tab", context_id: tab.context_id }) });
+    items.push({ label: t("Keep Open"), action: () => send({ type: "keep_tab", context_id: tab.context_id }) });
   }
 
-  items.push({ label: "Close", action: () => closeTab(tab.context_id) });
+  items.push({ label: t("Close"), action: () => closeTab(tab.context_id) });
   return items;
 }
 
@@ -1238,7 +1271,7 @@ function renderTabContent(tab: ContextSummary): HTMLElement {
   }
 
   const shown = ["conversation", "diff", "editor", "preview", "terminal"].includes(tab.context_type);
-  const note = shown ? "Loading…" : `This window cannot show ${tab.context_type} tabs yet.`;
+  const note = shown ? t("Loading…") : t("This window cannot show {kind} tabs yet.", { kind: tab.context_type });
   content.append(element("div", "tab-content-note", note));
   return content;
 }
@@ -1247,10 +1280,11 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   const node = element("section", "column");
   const bar = element("div", "tab-bar");
   bar.setAttribute("role", "tablist");
-  // A mouse wheel that only scrolls up and down moves along the tabs instead.
+  // A mouse wheel that only scrolls up and down moves along the tabs instead,
+  // towards the end of the line as it scrolls down, whichever way the line runs.
   bar.addEventListener("wheel", (event) => {
     if (event.deltaX === 0 && event.deltaY !== 0 && bar.scrollWidth > bar.clientWidth) {
-      bar.scrollLeft += event.deltaY;
+      bar.scrollLeft += isRightToLeft() ? -event.deltaY : event.deltaY;
       event.preventDefault();
     }
   }, { passive: false });
@@ -1271,7 +1305,7 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
       label.append(h("span", { className: "tab-hint", text: hint }));
     }
 
-    label.title = [tab.path || tab.title, tab.is_modified ? "Unsaved changes" : "", tab.is_ephemeral ? "Preview: opening another file replaces it" : ""]
+    label.title = [tab.path || tab.title, tab.is_modified ? t("Unsaved changes") : "", tab.is_ephemeral ? t("Preview: opening another file replaces it") : ""]
       .filter((line) => line !== "")
       .join("\n");
     label.setAttribute("role", "tab");
@@ -1297,7 +1331,7 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
     });
     item.addEventListener("contextmenu", (event) => showMenu(event, tabMenu(tab, column, columnCount)));
     const close = makeButton({
-      label: `Close ${tab.title}${tab.is_modified ? " (unsaved changes)" : ""}`,
+      label: tab.is_modified ? t("Close {title} (unsaved changes)", { title: tab.title }) : t("Close {title}", { title: tab.title }),
       kind: "ghost",
       size: "sm",
       icon: "close",
@@ -1349,7 +1383,7 @@ function emptyColumn(): HTMLElement {
       const row = h("button", {
         className: "empty-action",
         attributes: { type: "button" },
-        children: [h("span", { text: command.label.replace(/…$/, "") }), h("kbd", { text: shortcutLabel(command, IS_MAC) })],
+        children: [h("span", { text: commandLabel(command).replace(/…$/, "") }), h("kbd", { text: shortcutLabel(command, IS_MAC) })],
       });
       row.addEventListener("click", () => commandAction(command.id)?.());
       return row;
@@ -1359,7 +1393,7 @@ function emptyColumn(): HTMLElement {
     children: [
       humbugLogo(112),
       h("div", { className: "empty-brand", text: "Humbug" }),
-      h("div", { className: "empty-title", text: "No tabs are open. Start with one of these:" }),
+      h("div", { className: "empty-title", text: t("No tabs are open. Start with one of these:") }),
       h("div", { className: "empty-actions", children: actions }),
     ],
   });
@@ -1385,7 +1419,7 @@ function columnSash(nodes: HTMLElement[], boundary: number): HTMLElement {
   let startShares = columnShares;
   let total = 0;
   return makeSash({
-    label: `Resize columns ${boundary + 1} and ${boundary + 2}`,
+    label: t("Resize columns {first} and {second}", { first: boundary + 1, second: boundary + 2 }),
     start: () => {
       startShares = columnShares;
       total = nodes.reduce((sum, node) => sum + node.getBoundingClientRect().width, 0);
@@ -1574,9 +1608,14 @@ function onLayout(message: LayoutMessage): void {
 }
 
 function connect(url: string): void {
-  showStatus("Connecting to Humbug…");
+  showStatus(t("Connecting to Humbug…"));
   socketUrl = url;
   socket = new WebSocket(url);
+  let connected = false;
+  socket.addEventListener("open", () => {
+    connected = true;
+    failedConnections = 0;
+  });
   socket.addEventListener("message", (event: MessageEvent) => {
     const message = typeof event.data === "string" ? parseServerMessage(event.data) : null;
     if (message === null) {
@@ -1592,6 +1631,11 @@ function connect(url: string): void {
         return;
 
       case "layout":
+        if (chooseLanguage(message.language)) {
+          reloadInLanguage();
+          return;
+        }
+
         drawTitleBar(message);
         // Pictures of the tabs taken in other colours no longer show them as they look.
         if (message.theme !== theme || JSON.stringify(message.palette) !== JSON.stringify(palette)) {
@@ -1666,19 +1710,21 @@ function connect(url: string): void {
         const name = path.split("/").pop() ?? path;
         const lines = [
           kind === "folder"
-            ? `Delete the empty folder "${name}"? It moves to the trash, and the Trash panel can restore it.`
-            : `Delete the conversation "${name.replace(/\.conv$/, "")}"? It moves to the trash, and the Trash panel can restore it. ` +
-              "Its tab closes if it is open.",
+            ? t("Delete the empty folder \"{name}\"? It moves to the trash, and the Trash panel can restore it.", { name })
+            : t(
+              "Delete the conversation \"{name}\"? It moves to the trash, and the Trash panel can restore it. Its tab closes if it is open.",
+              { name: name.replace(/\.conv$/, "") },
+            ),
         ];
         if (also.length > 0) {
-          lines.push(`These conversations delegated from it go too: ${also.join(", ")}.`);
+          lines.push(t("These conversations delegated from it go too: {names}.", { names: also.join(", ") }));
         }
 
         if (kept.length > 0) {
-          lines.push(`These stay, as they were also delegated from another: ${kept.join(", ")}.`);
+          lines.push(t("These stay, as they were also delegated from another: {names}.", { names: kept.join(", ") }));
         }
 
-        ask(lines.join("\n\n"), [["Delete", "delete", true], ["Cancel", null, false]], (choice) => {
+        ask(lines.join("\n\n"), [[t("Delete"), "delete", true], [t("Cancel"), null, false]], (choice) => {
           if (choice !== null) {
             send({ type: "conversation_file_action", action: "delete", path, confirmed: true });
           }
@@ -1696,16 +1742,29 @@ function connect(url: string): void {
 
       case "journal_confirm": {
         const { action, sequence, path, count } = message;
-        const changes = count === 1 ? "1 change" : `${count} changes`;
-        const forgetting =
-          "Those changes can no longer be reverted, and any content held only by the journal is deleted. This cannot be undone.";
+        const changes = plural(count, "{count} change", "{count} changes");
         const [question, label] = {
-          revert: [`Revert ${path}? This undoes ${changes} made together.`, "Revert"],
-          restore: [`Restore every file to how it was just after this change to ${path}? This undoes the ${changes} made since.`, "Restore"],
-          forget_through: [`Forget this change to ${path} and every change before it (${changes})? ${forgetting}`, "Forget"],
-          forget_all: [`Forget every recorded change (${changes})? ${forgetting}`, "Forget"],
+          revert: [t("Revert {path}? This undoes {changes} made together.", { path, changes }), t("Revert")],
+          restore: [
+            t("Restore every file to how it was just after this change to {path}? This undoes the {changes} made since.", { path, changes }),
+            t("Restore"),
+          ],
+          forget_through: [
+            t(
+              "Forget this change to {path} and every change before it ({changes})? Those changes can no longer be reverted, and any content held only by the journal is deleted. This cannot be undone.",
+              { path, changes },
+            ),
+            t("Forget"),
+          ],
+          forget_all: [
+            t(
+              "Forget every recorded change ({changes})? Those changes can no longer be reverted, and any content held only by the journal is deleted. This cannot be undone.",
+              { changes },
+            ),
+            t("Forget"),
+          ],
         }[action];
-        ask(question, [[label, action, true], ["Cancel", null, false]], (choice) => {
+        ask(question, [[label, action, true], [t("Cancel"), null, false]], (choice) => {
           if (choice !== null) {
             send({ type: "journal_action", action, sequence, confirmed: true });
           }
@@ -1724,8 +1783,8 @@ function connect(url: string): void {
       case "save_as_confirm": {
         const { context_id: contextId, path } = message;
         ask(
-          `${path} already exists. Replace it?`,
-          [["Replace", "replace", true], ["Cancel", null, false]],
+          t("{path} already exists. Replace it?", { path }),
+          [[t("Replace"), "replace", true], [t("Cancel"), null, false]],
           (choice) => {
             if (choice !== null) {
               send({ type: "editor_save_as", context_id: contextId, path, confirmed: true });
@@ -1740,10 +1799,12 @@ function connect(url: string): void {
           const { kind, path, name } = message;
           ask(
             kind === "folder"
-              ? `Delete the empty folder "${name}"? The deletion is recorded in the journal, so the Journal panel can undo it.`
-              : `Delete the file "${name}"? Its tab closes, without saving, if it is open. ` +
-                "The deletion is recorded in the journal, so the Journal panel can undo it.",
-            [["Delete", "delete", true], ["Cancel", null, false]],
+              ? t("Delete the empty folder \"{name}\"? The deletion is recorded in the journal, so the Journal panel can undo it.", { name })
+              : t(
+                "Delete the file \"{name}\"? Its tab closes, without saving, if it is open. The deletion is recorded in the journal, so the Journal panel can undo it.",
+                { name },
+              ),
+            [[t("Delete"), "delete", true], [t("Cancel"), null, false]],
             (choice) => {
               if (choice !== null) {
                 send({ type: "file_action", action: "delete", path, confirmed: true });
@@ -1753,8 +1814,11 @@ function connect(url: string): void {
         } else {
           const { path, name, old_extension: from, new_extension: to } = message;
           ask(
-            `You are changing the file extension from '${from || "none"}' to '${to || "none"}'. Rename anyway?`,
-            [["Rename", "rename", true], ["Cancel", null, false]],
+            t("You are changing the file extension from '{from}' to '{to}'. Rename anyway?", {
+              from: from || t("none"),
+              to: to || t("none"),
+            }),
+            [[t("Rename"), "rename", true], [t("Cancel"), null, false]],
             (choice) => {
               if (choice !== null) {
                 send({ type: "file_action", action: "rename", path, name, confirmed: true });
@@ -1768,19 +1832,19 @@ function connect(url: string): void {
 
       case "confirm_quit": {
         const { unsaved, responding } = message;
-        const lines = ["Quit Humbug?"];
+        const lines = [t("Quit Humbug?")];
         if (unsaved.length > 0) {
-          lines.push(`Unsaved changes: ${unsaved.join(", ")}.`);
+          lines.push(t("Unsaved changes: {names}.", { names: unsaved.join(", ") }));
         }
 
         if (responding.length > 0) {
-          lines.push(`Still responding, and will be stopped: ${responding.join(", ")}.`);
+          lines.push(t("Still responding, and will be stopped: {names}.", { names: responding.join(", ") }));
         }
 
         const choices: Choice[] =
           unsaved.length > 0
-            ? [["Save and Quit", "save", true], ["Quit Without Saving", "discard", false], ["Cancel", null, false]]
-            : [["Quit", "discard", true], ["Cancel", null, false]];
+            ? [[t("Save and Quit"), "save", true], [t("Quit Without Saving"), "discard", false], [t("Cancel"), null, false]]
+            : [[t("Quit"), "discard", true], [t("Cancel"), null, false]];
         ask(lines.join("\n\n"), choices, (choice) => {
           if (choice !== null) {
             send({ type: "quit", choice });
@@ -1793,9 +1857,9 @@ function connect(url: string): void {
         const { action, name, title } = message;
         const question =
           action === "empty"
-            ? "Delete everything in the trash forever? This cannot be undone."
-            : `Delete ${title} forever? This cannot be undone.`;
-        ask(question, [[action === "empty" ? "Empty Trash" : "Delete Forever", action, true], ["Cancel", null, false]], (choice) => {
+            ? t("Delete everything in the trash forever? This cannot be undone.")
+            : t("Delete {title} forever? This cannot be undone.", { title });
+        ask(question, [[action === "empty" ? t("Empty Trash") : t("Delete Forever"), action, true], [t("Cancel"), null, false]], (choice) => {
           if (choice !== null) {
             send({ type: "trash_action", action, name, confirmed: true });
           }
@@ -1818,8 +1882,8 @@ function connect(url: string): void {
       case "not_a_mindspace": {
         const path = message.path;
         ask(
-          `${path} is not a mindspace yet. Make it one? Humbug will add a .humbug folder to it.`,
-          [["Make It a Mindspace", "create", true], ["Cancel", null, false]],
+          t("{path} is not a mindspace yet. Make it one? Humbug will add a .humbug folder to it.", { path }),
+          [[t("Make It a Mindspace"), "create", true], [t("Cancel"), null, false]],
           (choice) => {
             if (choice !== null) {
               send({ type: "open_mindspace", path, create: true });
@@ -1945,13 +2009,26 @@ function connect(url: string): void {
   socket.addEventListener("close", () => {
     layout = null;
     socket = null;
-    showStatus("Humbug has stopped. Close this window and run python -m ui to start it again.");
+    if (reloading) {
+      location.reload();
+      return;
+    }
+
+    // The server takes one window at a time, so a window that reloaded may
+    // be refused until the server has let its last connection go.
+    if (!connected && failedConnections < 20) {
+      failedConnections += 1;
+      window.setTimeout(() => connect(url), 250);
+      return;
+    }
+
+    showStatus(t("Humbug has stopped. Close this window and run python -m ui to start it again."));
   });
 }
 
 const url = window.__HUMBUG_UI_URL__;
 if (url === undefined) {
-  showStatus("This window was not started by Humbug. Run python -m ui to open it.");
+  showStatus(t("This window was not started by Humbug. Run python -m ui to open it."));
 } else {
   connect(url);
 }

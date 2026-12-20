@@ -128,10 +128,14 @@ response and keeps what had arrived.
   same reason saved colour themes are chosen in the colour picker rather than the View menu.
 - The Mindspace Log and Token Usage open in a modal rather than a tab.  The window records token
   usage itself (`UsageRecorder`), as the Qt conversation tab does.
-- The settings dialog offers the mindspace's automatic backup and prompt markers, and the user's
-  language and update checks, so a mindspace or settings shared with the Qt desktop keep them; the
-  window itself makes no backups, draws no prompt markers, is in English only and checks for no
-  updates.
+- The settings dialog offers the mindspace's automatic backup and prompt markers, and update
+  checks, so a mindspace or settings shared with the Qt desktop keep them; the window itself makes
+  no backups, draws no prompt markers and checks for no updates.
+- The window is drawn in English, French or Arabic, as the user's language says, and mirrored for
+  Arabic.  Text the server writes, such as its error messages and the journal's descriptions of
+  changes, stays in English, as do Monaco's own find and go-to-line widgets and the items Electron
+  adds to the menu bar, which follow the system's language.  Changing the language reloads the
+  window, which loses an editor's undo history.
 - Colour roles the window does not draw are still edited in the colour picker, marked "Qt desktop",
   since the custom colours are shared with it.
 - The context registry's `merge_column` cannot merge a column to the right, so the server merges

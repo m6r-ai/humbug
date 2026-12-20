@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts";
+
 /**
  * How a find matches: by case, as a whole word, or as a regular expression.
  */
@@ -42,11 +44,11 @@ export function findMatches(text: string, query: string, options: FindOptions): 
   try {
     pattern = new RegExp(source, options.caseSensitive ? "gu" : "giu");
   } catch (error) {
-    return { matches: [], problem: `Not a regular expression: ${(error as Error).message}` };
+    return { matches: [], problem: t("Not a regular expression: {error}", { error: (error as Error).message }) };
   }
 
   if (pattern.test("")) {
-    return { matches: [], problem: "This would match nothing at every position" };
+    return { matches: [], problem: t("This would match nothing at every position") };
   }
 
   pattern.lastIndex = 0;

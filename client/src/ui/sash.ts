@@ -1,11 +1,15 @@
 import { h } from "../dom.ts";
+import { isRightToLeft } from "../i18n.ts";
 
 /**
  * What a sash does as it is dragged or moved from the keyboard.
  */
 export interface SashOptions {
   label: string;
-  /** Called with how far the pointer has moved, in pixels, since the drag began. */
+  /**
+   * Called with how far the pointer has moved, in pixels, since the drag began,
+   * counted towards the end of the line: rightwards, or leftwards in Arabic.
+   */
   drag: (deltaPx: number) => void;
   /** Called when a drag begins, so the sizes it starts from can be kept. */
   start: () => void;
@@ -45,7 +49,7 @@ export function makeSash(options: SashOptions): HTMLElement {
   });
   sash.addEventListener("pointermove", (event) => {
     if (dragging) {
-      options.drag(event.clientX - startX);
+      options.drag(alongLine(event.clientX - startX));
     }
   });
   const finish = (): void => {
@@ -65,9 +69,16 @@ export function makeSash(options: SashOptions): HTMLElement {
     if (step !== 0) {
       event.preventDefault();
       options.start();
-      options.drag(step);
+      options.drag(alongLine(step));
       options.end();
     }
   });
   return sash;
+}
+
+/**
+ * Turn a movement across the screen into one along the line, which runs from right to left in Arabic.
+ */
+function alongLine(deltaPx: number): number {
+  return isRightToLeft() ? -deltaPx : deltaPx;
 }

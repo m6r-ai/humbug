@@ -1,3 +1,4 @@
+import { language } from "./i18n.ts";
 import menu from "./menu.json" with { type: "json" };
 
 /**
@@ -22,6 +23,9 @@ export interface Shortcut {
 export interface Command {
   id: string;
   label: string;
+  /** The label in French and in Arabic. */
+  fr?: string;
+  ar?: string;
   shortcut?: Shortcut;
   /** The shortcut on a Mac, where it differs. */
   macShortcut?: Shortcut;
@@ -165,4 +169,12 @@ export class CommandRunner {
 
     return true;
   }
+}
+
+/**
+ * Return a command's label in the window's language, as the menu bar shows it.
+ */
+export function commandLabel(command: Command): string {
+  const chosen = language();
+  return (chosen === "FR" ? command.fr : chosen === "AR" ? command.ar : undefined) ?? command.label;
 }

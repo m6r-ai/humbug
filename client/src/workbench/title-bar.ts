@@ -1,4 +1,5 @@
 import { h } from "../dom.ts";
+import { plural, t } from "../i18n.ts";
 import { makeButton } from "../ui/button.ts";
 import { icon } from "../ui/icons.ts";
 
@@ -33,25 +34,25 @@ export class TitleBar {
   private readonly controls: HTMLElement[];
 
   constructor(actions: TitleBarActions, mac: boolean, searchShortcut: string) {
-    this.backButton = makeButton({ label: "Go Back", icon: "back", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.back() });
+    this.backButton = makeButton({ label: t("Go Back"), icon: "back", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.back() });
     this.forwardButton = makeButton({
-      label: "Go Forward", icon: "forward", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.forward(),
+      label: t("Go Forward"), icon: "forward", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.forward(),
     });
     this.searchName = h("span", { className: "hb-titlebar-search-name" });
     this.search = h("button", {
       className: "hb-titlebar-search",
-      attributes: { type: "button", title: `Quick Switcher${searchShortcut === "" ? "" : ` (${searchShortcut})`}` },
+      attributes: { type: "button", title: `${t("Quick Switcher")}${searchShortcut === "" ? "" : ` (${searchShortcut})`}` },
       children: [icon("search", 14), this.searchName, h("kbd", { className: "hb-titlebar-shortcut", text: searchShortcut })],
     });
     this.search.addEventListener("click", () => actions.search());
     this.activity = h("button", { className: "hb-titlebar-activity", attributes: { type: "button" } });
     this.activity.addEventListener("click", () => actions.showActivity(this.activity));
     const chat = makeButton({
-      label: "New Conversation", icon: "newConversation", kind: "ghost", size: "sm", iconOnly: true,
+      label: t("New Conversation"), icon: "newConversation", kind: "ghost", size: "sm", iconOnly: true,
       onClick: () => actions.newConversation(),
     });
     const more = makeButton({
-      label: "Conversation Commands", icon: "chevronDown", kind: "ghost", size: "sm", iconOnly: true,
+      label: t("Conversation Commands"), icon: "chevronDown", kind: "ghost", size: "sm", iconOnly: true,
       onClick: () => actions.showConversationMenu(more),
     });
     more.setAttribute("aria-haspopup", "menu");
@@ -59,7 +60,7 @@ export class TitleBar {
     this.controls = [this.backButton, this.forwardButton, this.search, chat, more];
     this.element = h("header", {
       className: `hb-titlebar hb-chrome${mac ? " hb-titlebar-mac" : ""}`,
-      attributes: { "aria-label": "Title bar" },
+      attributes: { "aria-label": t("Title bar") },
       children: [
         h("div", { className: "hb-titlebar-nav", children: [this.backButton, this.forwardButton] }),
         h("div", { className: "hb-titlebar-centre", children: [this.search, this.activity] }),
@@ -71,7 +72,7 @@ export class TitleBar {
 
   /** Name the open mindspace in the search box, or show no controls when none is open. */
   setMindspace(name: string | null): void {
-    this.searchName.textContent = name === null ? "Humbug" : `Search ${name}`;
+    this.searchName.textContent = name === null ? "Humbug" : t("Search {name}", { name });
     for (const control of this.controls) {
       control.hidden = name === null;
     }
@@ -92,11 +93,12 @@ export class TitleBar {
     const count = responding + waiting;
     this.activity.hidden = count === 0;
     this.activity.dataset.state = waiting > 0 ? "waiting" : "responding";
-    const parts = [
-      responding > 0 ? `${responding} responding` : "",
-      waiting > 0 ? `${waiting} waiting for approval` : "",
-    ].filter((part) => part !== "");
-    const label = `Conversations at work: ${parts.join(", ")}`;
+    const respondingText = plural(responding, "{count} responding", "{count} responding");
+    const waitingText = plural(waiting, "{count} waiting for approval", "{count} waiting for approval");
+    const label =
+      responding > 0 && waiting > 0
+        ? t("Conversations at work: {responding}, {waiting}", { responding: respondingText, waiting: waitingText })
+        : t("Conversations at work: {list}", { list: responding > 0 ? respondingText : waitingText });
     this.activity.setAttribute("aria-label", label);
     this.activity.title = label;
     this.activity.replaceChildren(h("span", { className: "hb-titlebar-dot" }), h("span", { text: String(count) }));

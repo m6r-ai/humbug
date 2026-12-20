@@ -1,3 +1,5 @@
+import { LANGUAGES } from "./i18n.ts";
+import type { Language } from "./i18n.ts";
 /**
  * One open context, as the server describes it in a layout message.
  */
@@ -34,6 +36,8 @@ export interface LayoutMessage {
   font_size: number | null;
   /** Whether code is drawn with ligatures. */
   font_ligatures: boolean;
+  /** The language the user chose, which the window is drawn in. */
+  language: Language;
   /** Humbug's version, which About Humbug shows. */
   version: number;
   contexts: ContextSummary[];
@@ -1767,7 +1771,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return null;
   }
 
-  const { mindspace, theme, palette, font_size, font_ligatures, version, contexts, focused_id, num_columns, current_by_column } = value;
+  const { mindspace, theme, palette, font_size, font_ligatures, language, version, contexts, focused_id, num_columns, current_by_column } = value;
   if (
     typeof mindspace !== "string" ||
     (theme !== "light" && theme !== "dark" && theme !== "system") ||
@@ -1776,6 +1780,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     !isColours(palette.custom) ||
     !(font_size === null || typeof font_size === "number") ||
     typeof font_ligatures !== "boolean" ||
+    !LANGUAGES.some((known) => known === language) ||
     !Number.isInteger(version) ||
     !Array.isArray(contexts) ||
     !contexts.every(isContextSummary) ||
@@ -1794,6 +1799,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     palette: { theme: palette.theme, custom: palette.custom },
     font_size,
     font_ligatures,
+    language: language as Language,
     version: version as number,
     contexts,
     focused_id,

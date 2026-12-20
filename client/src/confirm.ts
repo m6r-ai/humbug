@@ -1,4 +1,5 @@
 import { h } from "./dom.ts";
+import { t } from "./i18n.ts";
 import type { ButtonKind } from "./ui/button.ts";
 import { openDialog } from "./ui/dialog.ts";
 import type { ConfirmCloseMessage } from "./protocol.ts";
@@ -13,12 +14,17 @@ export type Choice = [label: string, answer: string | null, primary: boolean];
 
 const DESTRUCTIVE = /^(Delete|Discard|Empty|Stop|Replace|Revert|Quit Without)/;
 
+/** How the same labels start in the window's language. */
+const DESTRUCTIVE_STARTS = [
+  t("Delete"), t("Discard"), t("Empty Trash"), t("Stop and Close"), t("Replace"), t("Revert"), t("Quit Without Saving"),
+];
+
 function kindOf([label, , primary]: Choice): ButtonKind {
   if (!primary) {
     return "secondary";
   }
 
-  return DESTRUCTIVE.test(label) ? "danger" : "primary";
+  return DESTRUCTIVE.test(label) || DESTRUCTIVE_STARTS.some((start) => label.startsWith(start)) ? "danger" : "primary";
 }
 
 /**
@@ -49,7 +55,7 @@ export function askText(question: string, initial: string, action: string, answe
       submit: typed,
       actions: [
         { label: action, value: "ok", kind: "primary" },
-        { label: "Cancel", value: null },
+        { label: t("Cancel"), value: null },
       ],
     },
     (value) => answer(value === null ? null : typed()),
@@ -66,14 +72,14 @@ export function askText(question: string, initial: string, action: string, answe
 export function confirmClose(message: ConfirmCloseMessage, answer: (choice: string | null) => void): void {
   if (message.reason === "unsaved") {
     ask(
-      `${message.title} has unsaved changes. Save them before closing?`,
-      [["Save", "save", true], ["Don't Save", "discard", false], ["Cancel", null, false]],
+      t("{title} has unsaved changes. Save them before closing?", { title: message.title }),
+      [[t("Save"), "save", true], [t("Don't Save"), "discard", false], [t("Cancel"), null, false]],
       answer,
     );
   } else {
     ask(
-      `${message.title} is still responding. Stop it and close the tab?`,
-      [["Stop and Close", "close", true], ["Cancel", null, false]],
+      t("{title} is still responding. Stop it and close the tab?", { title: message.title }),
+      [[t("Stop and Close"), "close", true], [t("Cancel"), null, false]],
       answer,
     );
   }
