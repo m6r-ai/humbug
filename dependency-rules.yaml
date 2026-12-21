@@ -358,12 +358,14 @@ modules:
       - conversation_context
       - conversation_dag
       - diff_context
+      - docx
       - editor_context
       - file_watcher
       - git
       - http_client
       - markdown_
       - mindspace
+      - pdf
       - preview_context
       - quick_switcher
       - syntax
