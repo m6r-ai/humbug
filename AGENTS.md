@@ -150,6 +150,7 @@ it should not be added.
 
 ```text
 humbug/
+├── client/                 # The Electron window for `python -m ui` (TypeScript)
 ├── docs/                   # Documentation
 ├── icons/                  # Application icons
 ├── menai-lib/              # Reusable Menai library modules for this mindspace
@@ -539,6 +540,14 @@ what the tab shows.  `create_preview_context` is the preview type's model factor
 preview: it opens, or focuses, a preview of the path the link names, and leaves an
 external link to the frontend.
 
+### `src/quick_switcher/`
+The Quick Switcher's rules for `python -m ui`: gathering the open tabs, conversations and files it
+offers (`build_quick_switcher_entries`), the fuzzy score (`fuzzy_match_score`), and ranking them
+against what the user has typed, with its `>`, `@`, `:line` and `file:line` forms
+(`filter_quick_switcher_entries`).  They follow the Qt desktop's switcher
+(`src/desktop/quick_switcher/`), which keeps its own copy, since the Qt application is not changed
+for the new UI.  No Qt dependencies.
+
 ### `src/syntax/`
 Language-specific syntax highlighting system.  `TOKEN_STYLES` is the one table of which style
 each kind of token is coloured in; each front-end turns a style number into its theme's colour.
@@ -567,6 +576,195 @@ terminated when the context closes.  `TerminalContextView` is what a frontend im
 to be told about new output.  Input is written to the process in the order `write_input`
 was given it, by one task at a time, so keys that arrive together never overtake each other.
 
+### `src/ui/`
+The backend server for the second frontend (ADR-0027), run with `python -m ui [mindspace]`.
+It opens a mindspace through `MindspaceSession`, registers the AI tools and model factories
+as the Qt desktop does, restores the saved contexts, and serves them to one client at a
+time over a WebSocket (`ui_server.py`, with the protocol's framing in `websocket.py`,
+written on the standard library).  It listens only on the loopback interface, and a
+connection must present the token printed in the URL on startup; the request line is never
+logged because it carries the token.  The client is sent the layout of the open contexts on
+connecting and whenever it changes.  No Qt dependencies.
+
+The client says which contexts it is showing (a `show` message naming them all), and the
+server attaches a remote view to each of their models and detaches it when the context is
+no longer shown, closes, or the client goes; a model therefore has a view only while the
+window shows it, as ADR-0026 intends.  A remote view implements the model's view protocol
+by sending the window messages, and sends what the window needs to draw the context: so
+far diffs (`remote_diff_view.py`, the two versions compared, rebuilt from `load_diff`'s rows and
+each coloured as an editor would be, for the window to diff and draw; a journal diff's path is
+kept within the mindspace's path as opened, which the journal compares it with), previews
+(`remote_preview_view.py`), each resent when a file it was built from changes, and conversations (`remote_conversation_view.py`), sent
+whole when shown and then message by message as they are added, streamed or completed,
+with the turn's state (in progress, a tool call awaiting approval, a tool's wait, whether a
+failed turn can be retried, the model in use).  The window acts on a conversation with a
+`conversation_action` message, which the server carries out through the `ConversationContext`;
+after a retry the whole conversation is sent again, without the failed attempt.  A
+conversation's settings are offered as `conversation_settings.py` works them out: the models
+whose backend is configured, each with what it supports, so the window decides nothing about
+models; settings the window sends back are refused unless they are among those offered.  Editors (`remote_editor_view.py`) keep the
+model's document as the text: the window sends each edit as a range and its replacement,
+counted in characters, against a version number; a change that starts on the server (an
+AI's diff, the file changing on disk) is sent as the whole text with a new version, and an
+edit made to an older version is dropped.  Saving goes through `EditorContext.write_to_file`,
+so the change journal records it.  An editor's text is coloured on the server with Humbug's
+own parsers (`code_highlighter.py`), which colour again after a change only from the first
+changed line until a line starts from the parser state it started from before; the window
+is sent the changed lines' colours as a splice (`editor_highlight`).  Terminals (`remote_terminal_view.py`) keep the emulator on
+the server and send the window the lines that changed, at most once a frame, as runs of
+characters that look the same; a line in the history never changes, so it is sent once, and
+a history trimmed from the front is sent as a count of lines to drop.  The window sends keys
+as the browser names them, and `terminal_keys.py` turns them into the bytes the Qt terminal
+sends, following the program's cursor-key mode.  Markdown is parsed on the server with Humbug's own
+parser and sent as a tree of nodes (`markdown_tree.py`), so the window adds no Markdown
+library and draws the same structure the Qt desktop does.  A code block in a language Humbug
+colours carries its colours, from the same highlighter as an editor's text.  `UIFileWatcher` gives the
+shared `FileChangeTracker` a clock on the event loop.
+
+The server also answers `GET /image?token=…&path=…` with an image file for a preview.  It
+serves only files with an image extension, and resolves the path with
+`Mindspace.resolve_tool_path`, so nothing outside the mindspace or under `.humbug/` is ever
+served.  The window never fetches web images itself.
+
+A web link the user follows in a preview or a conversation is opened in the system's browser
+by the server, which is on the window's machine while it listens only on loopback.  Only
+`http` and `https` links are opened; any other scheme could start whatever program the system
+has registered for it.  A link with no context (About's) is only ever opened as a web link.
+
+The window manages its tabs by asking the server, which applies the Qt desktop's tab manager's
+rules (`ui_tabs.py`): a tab the user opens goes in the focused tab's column and is focused; a
+tab another context opens (an AI's, say) goes in the column beside it and takes no focus;
+opening a tab closes the ephemeral tab in its column; an ephemeral tab that is changed, kept or
+moved becomes permanent; and a column left empty is removed.  The rules react to registry
+events, so they hold however a tab was opened.  A file opens as the Files panel opens it (a
+preview for a folder or an image, otherwise an editor), and a file already open is brought
+forward.  Closing a tab that would lose unsaved changes or stop a responding conversation is
+not done at once: the server sends `confirm_close`, and the window asks again with the user's
+answer; a save that fails leaves the tab open.  The tab each column shows is what the session
+saves as that column's current tab.  The View menu's column and tab arrangements (split, merge
+and swap a column, move a tab within its column) are `arrange_tab`, done by `UITabs.arrange`
+through the registry; merging a column right is done as its right neighbour merging left,
+because the registry's `merge_column` cannot merge right.  The Files panel asks for the folders it has open
+(`list_folders`), and the server sends each one's entries (`folder_listing.py`), again whenever
+they change; nothing outside the mindspace, and never `.humbug`, is listed.  The layout names
+each tab's file as the panel names it (`mindspace_file`, resolved as a folder is listed), so the
+panel can mark the focused tab's file without working out paths itself.  The layout also
+carries Humbug's version, which About shows.
+
+The server runs with or without a mindspace open, and the window can switch between them: the
+layout names the open mindspace (`""` for none) and the colours the user's theme asks for
+(`window_theme.py`: light, dark, or the system's; the window has the default palettes only).
+The backend is reached through the `UIHost` protocol, which `UIBackend` implements.  The window
+lists the recent mindspaces and browses folders to find one (`folder_browser.py`, which lists
+only folders, anywhere on the machine, since a mindspace may be anywhere); a folder that is not
+a mindspace is made one only after the window asks the user (`not_a_mindspace`).  Nothing is
+closed while an editor has unsaved changes or a conversation is responding; if the new
+mindspace cannot be opened, the previous one is opened again.  A change to the user's settings,
+including one another instance makes, resends the layout, the folders and the conversations.
+
+The window names the sidebar panel it shows (`panel`), and the server keeps only that one
+current: the Conversations panel (`conversation_panel.py`, from `ConversationDag`, with
+delegated conversations beneath their parents), the Version Control panel (`vcs_panel.py`, from
+the shared `GitStatusPoller`), and the Journal panel (`journal_panel.py`, the newest 500 entries,
+read incrementally with `entries_from`, and the view, compare, revert and
+restore actions, which confirm with the window first), and the Trash panel (`trash_panel.py`,
+which opens a trashed conversation, restores an item, and deletes one forever or empties the
+trash after the window confirms; a tab follows a restored conversation and closes with a
+destroyed one).  Search (`search_results.py`) runs the
+shared `MindspaceSearchEngine` on the executor; a result opens its file or conversation, and the
+server moves the tab to the match once the window shows it, since a model with no view cannot
+move; in an editor, the match is found again in the line as it is then (`match_span`) and selected
+(`editor_select`).  The Conversations panel's pinning, renaming, duplicating, deleting and new
+folders are carried out by `conversation_actions.py`, on paths inside the conversations folder
+only; deleting moves to the trash, taking the conversations delegated from the deleted one, and
+the window confirms first with their names.  The Files panel's new files and folders, renames,
+duplicates and deletions are carried out by `file_actions.py`, on paths resolved with
+`Mindspace.resolve_tool_path`, so never outside the mindspace or in `.humbug`.  Each is recorded
+in the change journal before it is made, and the record cancelled if it fails, so the Journal
+panel can undo it: a new folder as a creation, a new file as a write of its empty content, a
+file's rename and duplicate as the Qt Files panel records them, and a deletion through
+`Mindspace.remove_path`.  A file or folder dragged onto another folder is moved there (`move`),
+recorded as a rename is; a folder's rename or move is not recorded.  Files and folders dragged
+in from the system are copied into the folder they are dropped on (`copy_in`, by their full paths,
+which only the window's shell can give), recorded as the creation of each folder and the write of
+each file in one group, so one undo removes the copy; nothing is copied over what is there.  Deleting, moving, and a rename
+that changes a file's extension are confirmed by the window first (`file_confirm`).  Undo is not
+offered.  A rename or move gives the models of the tabs it moves their new path too
+(`UITabs.follow_rename`), so an editor saves, and a conversation writes, where the file now is.
+
+Files are attached to a conversation's next prompt with `attach` and `detach` conversation actions
+(`attachments.py`): the paperclip's chosen file, or one dragged onto the prompt from the Files panel
+or the system, anywhere on the machine as in the Qt desktop, but never under `.humbug`.  The server
+reads the file when it is attached (a PDF's or Word document's text through `src/pdf` and
+`src/docx`), asks the window first for one over 100KB (`attachment_confirm`), and sends what is
+attached (`attachments`); sending the prompt stores each in the conversation's history, which the
+prompt refers to, as the Qt conversation tab does, and a prompt may be only attachments.  Each
+message names its attached files, and a prompt, reply or reasoning carries the Markdown it was
+written in (`text`), which the window copies, saves and shares.  The actions on a message are
+`message_actions.py`'s, sent as conversation actions naming the message: `fork` (a prompt's fork
+holds what came before it, as the Qt desktop's does, and a reply's includes the reply; it opens in a
+tab with the conversation's settings, named "… - fork" as Qt names it), `edit` (the prompt and its
+files go back to the window, `conversation_edit`, and nothing is taken until the window sends the
+prompt with `edit_from`, which cuts the conversation there first; `cancel_edit` drops the reloaded
+files), `delete` (a prompt and everything after it) and `regenerate` (a reply's prompt sent again,
+with its files, in place of the reply and what followed, which the Qt desktop offers only for a
+failed turn).  Deleting, and asking again for a reply that is not the last, are confirmed by the
+window first (`message_confirm`, counting the shown messages that would go).  The conversation is
+sent whole again after it is cut.  The mindspace's prompt-markers setting is in the layout
+(`prompt_markers`), and `set_prompt_markers` changes only it, as the Qt View menu's item does.  The
+layout says whether the user has yet to see the tour (`tour_due`, from the onboarding tour settings
+the Qt desktop keeps, so a tour seen in one is not shown again in the other), and `tour_done` records
+that it was completed or skipped.  The
+status bar is sent the mindspace's git branch and how many files have uncommitted changes
+(`git_summary.py`, `git_summary`), from a git status poller of its own and the repository's HEAD.
+A dragged tab is moved with `move_tab` and a `position` among its new column's tabs.
+
+The Quick Switcher (`quick_switch.py`) gathers its entries when the window opens it and ranks each
+query with `src/quick_switcher`; the window sends the commands it can run then, and runs a command
+or a `:line` itself.  Anything else picked must be among the entries last offered.  Open File and
+Open Diff use it limited to files.  New File opens an untitled editor, and Save As
+(`editor_save_as`) saves an editor to a path in the mindspace, confirming first
+(`save_as_confirm`) before replacing a file.
+
+The window's settings dialog offers the user settings it honours (`user_settings_form.py`): the
+theme, the file order, file and network access with their lists, and each AI backend.  With a
+mindspace open it also offers that mindspace's settings (`mindspace_settings_form.py`,
+`get_mindspace_settings` and `set_mindspace_settings`): the model new conversations start with,
+the AI tools enabled, the editor's indent, the diff's layout, the terminal's width, history and
+closing, and the journal's interval and unwatched paths.  The values are checked against the
+same limits the Qt dialog has, and every other mindspace setting is kept as it is.  The View
+menu's Theme items change only the theme (`set_theme`).  An API key
+is never sent to the window, only whether one is set; a key the window sends replaces it, an
+empty one clears it, and none keeps it.  The custom theme's colours, saved themes and the theme in
+use are changed with `set_colours` (`colours_from_window`, which checks each role and `#rrggbb`
+colour); the layout carries the palette (`window_theme(theme, custom_colors)` and the colours) and
+the font size and ligatures, and the window's colour picker (`client/src/colour-picker.ts`) uses
+the roles, sections and presets copied from the Qt desktop (`client/src/palette-data.ts`).  A
+backend's Test Connection, Update Models, Remove Fetched Models and Ollama's Pull Model are
+`backend_action` (`backend_actions.py`), answered with `backend_status`; they use the backends'
+own `test_connection`, `fetch_models` and `pull_model`, and the fetched-models cache the Qt
+desktop keeps.  The Mindspace Log and Token Usage are `get_log`, `get_usage` and `reset_usage`
+(`mindspace_reports.py`, whose `UsageRecorder` records each conversation's usage as the Qt
+conversation tab does).  Open in New Window (`open_in_new_window`) starts another `python -m ui`
+on a folder.  The Journal panel also views the version a change replaced and forgets changes
+(`forget_through`, `forget_all`, purging the journal after the window confirms).  The Preview
+panel is the Files panel opening previews.  Each conversation in the layout says whether it is
+responding or waiting for an approval (`activity`), from `conversation_activity.py`, which follows
+every open conversation's turns, shown or not, and resends the layout when one starts or ends; the
+window's title bar counts them.  Settings are changed field by field
+(`UserSettingsStore.update_settings_fields`), so a setting another instance changed meanwhile is
+kept.
+
+`python -m ui` opens the window app built from `client/` (`ui_window.py`), passing it the
+server's address in the `HUMBUG_UI_URL` environment variable rather than on its command line,
+and shuts the backend down when the window closes.  Closing the window or quitting asks the
+server first (`quit`): if an editor has unsaved changes or a conversation is responding, the
+window confirms with the user (`confirm_quit`), and can save every editor before quitting; a
+save that fails stops the quit.  Once the server has quit, `__main__` closes the window.  It refuses to start if the window has not
+been built.  With no mindspace to open, or one that cannot be opened, it starts with none, and
+the window shows the mindspace picker (and, for a mindspace named on the command line, why it is not
+open: most often that another Humbug window has it, which is said in those words), which cannot then be dismissed until one is chosen.
+
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and
 keeps the AI backends in step with them (`UserSettingsStore`, which reports changes
@@ -582,6 +780,137 @@ desktop app, `system_ai_tool`'s `get_system_info`, `pyproject.toml` (via
 `[tool.hatch.version]`) and the build scripts all read it from here, so bumping the
 version is a one-line change in `src/version/version.py`.
 
+## `client/` Directory
+
+The window for `python -m ui` (ADR-0027, ADR-0028): a TypeScript page built with Vite, inside an
+Electron shell (`electron/`).  It is the only place npm packages are used, and every one is pinned
+in the committed lock file (`package-lock.json`); add one only when the client cannot do without
+it.  No Humbug behaviour belongs here: the page draws what the server sends and asks the server
+to act, and the shell's main process only opens the window, hands the page the server's address,
+builds the menu bar, and turns closing the window, and Quit however it is asked for, into a
+request to the page to quit.  A page that is not connected to Humbug cannot ask, so the window is
+then closed at once.  `python -m ui` closes the window's input when Humbug has quit or is
+stopping, and the window then closes without asking.
+
+The page runs with no access to Node or Electron: it is isolated and sandboxed, served from the
+build under the window's own `humbug:` scheme with a content security policy that lets it reach
+only the server on the loopback interface, and it cannot navigate, open windows or be granted
+permissions.  Its preload script gives it one thing, the server's address.  The shell gives the
+window, and on a Mac the Dock, Humbug's icon, since Electron run from the build has its own.  The shell's logic that
+can be tested without Electron (the menu bar's template, shortcuts as accelerators, the address
+check and which file of the build a request names) is in `electron/shell.ts`.
+
+The menu bar is defined once, in `src/menu.json`, which the page reads (`src/commands.ts`) and
+the shell reads as it starts, so the two cannot disagree.  It has the Qt desktop's menus and shortcuts,
+for the commands the window has, with Command as the modifier on a Mac and Control elsewhere;
+a named slot stands for Electron's own items: `edit` (undo and the clipboard) and `zoom` on every
+platform, with the clipboard's shortcuts left to the page except on a Mac so a terminal keeps
+Control-C, and `app`, `fullscreen` and `window` for the items macOS expects, and for nothing
+elsewhere.  A shortcut marked `bare` holds no Command or Control, as Qt's Alt+Down for Next
+Message does.  Of the Qt desktop's menu items, the window does not have Humbug Shell, or Check for Updates.  It has no Close Window, whose Command-W would take the page's Close
+Tab.  The shell tells the page which command was chosen (`__humbugCommand`), and cannot grey out
+a command that cannot be done then: the page does nothing instead.  The page also runs a
+shortcut it sees, before a tab's own keys, as in the Qt desktop, except when the command cannot
+be done then; since which of the page and the menu bar sees a shortcut differs between
+platforms, the menu bar's report of a command the page has just run is ignored
+(`CommandRunner`).  Working in a tab's content makes it the focused tab, so a command acts on
+the tab the user is working in.  A command may have its own Mac shortcut (`macShortcut`), with
+`control` for the Control key, as Qt's "Meta" is.  An editor is Monaco (ADR-0029), with only its
+editing features bundled: the server's colours reach it as semantic tokens (`src/monaco.ts`), a
+change the server makes is applied as an edit so the user's undo survives it, and Find, Find and
+Replace and Go to Line in an editor are Monaco's own.  A diff tab is Monaco's diff editor
+(`src/diff-pane.ts`), side by side or inline as the mindspace's settings say until the user
+switches it, with unchanged regions folded if the user asks.  Settings, a conversation's settings
+and About open in a modal (`src/ui/modal.ts`; the settings dialog is `src/settings-dialog.ts`).
+The Files panel's first row is the mindspace, it marks the focused tab's file and opens the
+folders it is in, and it is a tree the arrow keys move through; a row is dragged onto a folder to
+move it, or onto a conversation's prompt to attach it, and files dragged in from the system are
+copied in.  A scroll the user asks for, such as a prompt marker's, Jump to Latest or a find
+match, glides there (`src/motion.ts`), and a tab switched to or a sidebar panel chosen fades in.  A file's tab has the path to it above it
+(`breadcrumbs` in `src/files.ts`), whose folders show themselves in the Files panel.  A tab is
+dragged along its row or onto another column, and a row of tabs that does not fit lists them all
+from a button at its end.  The View menu's Keyboard Shortcuts (`src/shortcut-sheet.ts`, from the
+menu bar's own shortcuts) and the settings dialog have search boxes, and Focus Mode hides
+everything but the tabs.  Other tabs have the window's find bar, which
+searches the text the tab shows and replaces nothing.  Monaco writes its own style elements, so the
+content security policy allows inline styles; scripts and workers still come only from the build.
+
+- `npm install`, then `npm run app:build`, builds the window `python -m ui` runs, packaged for
+  this machine into `out/Humbug-<platform>-<architecture>`.
+- `npm test` runs the page's and the shell's tests with Node's built-in test runner; `npm run
+  build` type-checks and builds the page, and `npm run shell:build` the shell.
+- `npm run e2e` runs the end-to-end tests (`e2e/`): each starts Humbug's server on a new mindspace
+  with a home folder of its own (`python -m tools.ui_test_server`, from the repository's `venv`) and
+  drives the built Electron window with Playwright.  A test can give that home folder user
+  settings; the streaming tests configure the vLLM backend to use a stand-in model server
+  (`e2e/fake-model.ts`) that streams the replies the test sets.  `npm run screenshots` saves pictures of each
+  of the window's main screens in both themes.  The shell watches its input for Humbug closing it only when that input
+  is a pipe, as `python -m ui` gives it, so a window started any other way keeps running.
+- The window is drawn in the user's language (English, French or Arabic; the layout carries it).
+  Text is written as `t("English")` (`src/i18n.ts`), and counts as `plural(n, "…", "…")`; the
+  English is the key, and the French and Arabic are in `src/i18n/parts/`, one file per area.
+  `src/i18n.test.ts` fails if any text the page shows lacks a translation, so `t`'s argument is
+  always one string literal.  The menu bar's names are in `src/menu.json` beside each label, and the
+  page tells the shell its language (`humbug:language`).  A change of language reloads the page,
+  which starts in the language it last had, kept in its own storage.  In Arabic the page is
+  mirrored: styles use logical properties (`margin-inline-start`, not `margin-left`), and code,
+  terminals and paths stay left to right.  Text from the server stays in English.
+- The window has its own design system (`docs/ui/design-system.md`; the architecture is in
+  `docs/ui/architecture.md`).  Its tokens are CSS custom properties prefixed `--hb-` in
+  `src/styles/tokens.css`, coloured from the Qt desktop's palette roles, which are read and never
+  changed; a component uses tokens only, never a colour or size of its own, so a theme is a block
+  of tokens.  Reusable components are in `src/ui/` (icons, button, dialog, notifications, sash) with
+  their styles in `src/styles/components.css`; the workbench's parts (status bar, the sizes the
+  sidebar and columns can be dragged to) are in `src/workbench/`.  Every component is usable from
+  the keyboard and carries the ARIA roles its behaviour matches.  The sidebar's panels are chosen
+  from an activity rail; the sidebar and the columns are resized by dragging, and the sidebar's
+  width and whether it is hidden are kept in the window's own storage.  A title bar
+  (`src/workbench/title-bar.ts`) runs across the top: Back and Forward through the tabs focused, a
+  search box naming the mindspace that opens the Quick Switcher, the number of conversations
+  responding or waiting for an approval (a menu of them), and New Conversation with a menu of the
+  conversation commands, shown only over an open mindspace's workbench, never over the picker.  On a Mac it is the window's title bar (`windowFrame` in
+  `electron/shell.ts`); elsewhere the system's frame is above it.  The Tab Overview and the Tab
+  Carousel (`src/tab-views.ts`, with the order, keyboard moves and carousel positions in
+  `src/tab-cards.ts`) show every open tab as a card, from the View menu, their shortcuts or the
+  rail; a card is chosen, dragged up or deleted to close its tab.  A card's picture is taken by the
+  shell (`humbug:capture`, checked by `captureArea`): of the page's own window only, a moment after
+  a tab is drawn.  Besides the address and pictures, the page asks the shell only to name its
+  language and recent mindspaces for the menu bar (`humbug:language`, `humbug:recent`), to show
+  the system's folder chooser for the mindspace picker (`humbug:chooseFolder`) and its file chooser
+  for attaching a file to a prompt (`humbug:chooseFile`), each of which gives the page only what
+  the user chose, and, in the preload alone, the path of a file the user dragged in from the system
+  (`webUtils.getPathForFile`).  It also asks the shell to save a message's Markdown where the user
+  chooses in the system's save dialog (`humbug:saveText`, checked by `savedText`, whose name is
+  only offered and never a path), and, on a Mac, to show the system's share menu for a message's
+  text (`humbug:share`, checked by `sharedText`).  A conversation that finishes its reply, or comes
+  to wait for an approval, while the window is not in use is told about in a desktop notification
+  (`humbug:notify`, checked by `notice`; which ones is `src/notices.ts`), and clicking it brings
+  that tab forward.  The shell keeps the window's size, place, maximised or full-screen state and
+  zoom in its own data folder (`window-state.json`), and puts them back only where the window would
+  still be on a screen (`restoredState`).
+- The tour (`src/tour.ts`) is the Qt desktop's eight steps, in its words: shown once a mindspace is
+  open if it is due, and again from Humbug → Take a Tour; each step spotlights the part of the
+  window it is about, falling back to the workspace when that part is not shown.
+- The mindspace picker (`src/picker.ts`) is a modal: over the open mindspace, which Cancel and
+  Escape go back to, or, with none open, over Humbug's mark, and then it cannot be dismissed
+  until a mindspace is chosen.  It offers the recent mindspaces, a typed path, Browse… (the
+  system's folder chooser) and the server's folder listing.
+- Message decoding (`src/protocol.ts`, which checks every message from the server before
+  it is used), layout, address, editing, highlighting, settings-choice and terminal-frame
+  logic, finding text in a tab (`src/find.ts`), the Files panel's folder tree (`src/files.ts`), where a tab can move (`src/tab-moves.ts`),
+  the theme (`src/theme.ts`), the title bar's history of focused tabs (`src/tab-history.ts`), the hints that tell tabs
+  of the same name apart (`src/tab-labels.ts`), which ways a row of tabs can scroll
+  (`src/tab-scroll.ts`), the icon each file is drawn with (`src/file-icons.ts`), the sidebar panels' grouping and labels (`src/panels.ts`) and the
+  commands' shortcuts (`src/commands.ts`)
+  live in modules with no DOM access, so they can be tested; `src/main.ts` and the panes (`src/preview.ts`,
+  `src/conversation.ts`, `src/settings-form.ts`, `src/editor.ts`, `src/terminal.ts`, `src/files-panel.ts`,
+  `src/conversations-panel.ts`, `src/vcs-panel.ts`, `src/journal-panel.ts`, `src/trash-panel.ts`, `src/search-panel.ts`,
+  `src/picker.ts`, `src/menu.ts`, `src/confirm.ts`, `src/find-bar.ts`, `src/ui/`, `src/workbench/status-bar.ts`) draw.  A
+  conversation (`src/conversation.ts`) keeps only the messages near its view in the page, with
+  spacers for the rest (`src/virtual-list.ts` works out which), draws changes once a frame, and
+  searches every message, drawn or not, when the find bar is open on it.  The page builds its DOM with `textContent`,
+  never from HTML strings.
+
 ## `tools/` Directory
 
 Development and debugging utilities:
@@ -590,6 +919,7 @@ Development and debugging utilities:
 - `code_checker/` - Runs all static analysis tools (dependency checker, mypy, pylint) in sequence
 - `conversation_profile/` - Offscreen benchmark that measures where a conversation view spends its time (construct, load, resize, scroll) and attributes it to Qt event types
 - `dependency_checker/` - Module dependency validation
+- `ui_test_server/` - Serves a mindspace as `python -m ui` does but prints the window's address instead of starting the window, for the window's end-to-end tests
 - `style_checker/` - Pylint plugin enforcing Humbug-specific code style conventions
 - `pdf/` - PDF-related tooling
 

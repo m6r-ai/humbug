@@ -1,0 +1,751 @@
+.hb-workbench-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.workspace {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+
+.hb-rail {
+  display: flex;
+  width: var(--hb-rail-width);
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--hb-space-2) 0;
+  border-inline-end: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-rail);
+}
+
+.hb-rail-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hb-space-1);
+}
+
+.hb-rail-spacer {
+  flex: 1;
+}
+
+.hb-rail-tab {
+  position: relative;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--hb-radius-md);
+  background: transparent;
+  color: var(--hb-text-subtle);
+  cursor: pointer;
+  transition: color var(--hb-duration-fast) var(--hb-ease), background-color var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-rail-tab:hover {
+  background: var(--hb-bg-hover);
+  color: var(--hb-text);
+}
+
+.hb-rail-tab.active {
+  color: var(--hb-text-strong);
+}
+
+/* The brand's gradient marks the panel that is shown. */
+.hb-rail-tab.active::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  inset-inline-start: -4px;
+  width: 3px;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-brand-gradient);
+  content: "";
+}
+
+.hb-rail-action {
+  width: 40px;
+  height: 40px;
+}
+
+.hb-rail-action .hb-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.hb-sidebar {
+  border-inline-end: var(--hb-border-width) solid var(--hb-border);
+}
+
+.hb-sidebar-header {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-3) var(--hb-space-4) var(--hb-space-2);
+}
+
+.hb-sidebar-title {
+  flex: none;
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+  font-weight: var(--hb-weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.hb-sidebar-mindspace {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The shown panel's own buttons, at the header's end. */
+.hb-sidebar-actions {
+  display: flex;
+  flex: none;
+  gap: var(--hb-space-0);
+  margin-inline-start: auto;
+}
+
+.hb-sash {
+  position: relative;
+  z-index: var(--hb-z-sash);
+  width: var(--hb-sash-size);
+  flex: none;
+  margin: 0 calc(var(--hb-sash-size) / -2);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.hb-sash[hidden] {
+  display: none;
+}
+
+.hb-sash::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: calc(50% - 1px);
+  width: 2px;
+  background: transparent;
+  content: "";
+  transition: background-color var(--hb-duration-normal) var(--hb-ease);
+}
+
+.hb-sash:hover::after,
+.hb-sash.hb-sash-active::after,
+.hb-sash:focus-visible::after {
+  background: var(--hb-brand);
+}
+
+.hb-sash:focus-visible {
+  outline: none;
+}
+
+/* While a sash is dragged, nothing else reacts to the pointer and the cursor stays the resize cursor. */
+.hb-resizing,
+.hb-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.hb-resizing iframe,
+.hb-resizing .columns {
+  pointer-events: none;
+}
+
+.hb-status-bar {
+  display: flex;
+  height: var(--hb-status-height);
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-5);
+  padding: 0 var(--hb-space-4);
+  border-top: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-chrome);
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+}
+
+.hb-status-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--hb-space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-status-mindspace .hb-icon {
+  color: var(--hb-brand);
+}
+
+/* A status item that does something when clicked: shows the changes, or the conversation's settings. */
+.hb-status-button {
+  height: calc(var(--hb-status-height) - 4px);
+  padding: 0 var(--hb-space-2);
+  border: none;
+  border-radius: var(--hb-radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.hb-status-button:hover,
+.hb-status-button:focus-visible {
+  background: var(--hb-bg-hover);
+  color: var(--hb-text);
+  outline: none;
+}
+
+.hb-status-changes {
+  color: var(--hb-text-subtle);
+}
+
+.hb-status-state:empty {
+  display: none;
+}
+
+.hb-status-spacer {
+  flex: 1;
+}
+
+.hb-titlebar {
+  display: grid;
+  height: var(--hb-titlebar-height);
+  flex: none;
+  align-items: center;
+  grid-template-columns: 1fr minmax(240px, 560px) 1fr;
+  gap: var(--hb-space-3);
+  padding: 0 var(--hb-space-3);
+  border-bottom: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-chrome);
+  color: var(--hb-text-muted);
+}
+
+/* On a Mac the bar is the window's title bar: it moves the window, and leaves room for the window's own buttons. */
+.hb-titlebar-mac {
+  padding-left: var(--hb-titlebar-inset);
+  -webkit-app-region: drag;
+}
+
+.hb-titlebar-mac button {
+  -webkit-app-region: no-drag;
+}
+
+.hb-titlebar-nav {
+  display: flex;
+  gap: var(--hb-space-1);
+}
+
+.hb-titlebar-chat {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.hb-titlebar-more {
+  width: var(--hb-control-sm);
+  min-width: 0;
+}
+
+.hb-titlebar-centre {
+  display: flex;
+  min-width: 0;
+  height: var(--hb-control-md);
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-sunken);
+  overflow: hidden;
+  transition: border-color var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-titlebar-centre:hover,
+.hb-titlebar-centre:focus-within {
+  border-color: var(--hb-border-strong);
+}
+
+.hb-titlebar-search {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-3);
+  border: 0;
+  background: transparent;
+  color: var(--hb-text-muted);
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  cursor: pointer;
+}
+
+.hb-titlebar-search:hover {
+  color: var(--hb-text);
+}
+
+.hb-titlebar-search-name {
+  overflow: hidden;
+  flex: 1;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hb-titlebar-shortcut {
+  color: var(--hb-text-subtle);
+  font-family: var(--hb-font-ui);
+  font-size: var(--hb-text-xs);
+}
+
+.hb-titlebar-activity {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-3);
+  border: 0;
+  border-inline-start: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-raised);
+  color: var(--hb-text-strong);
+  font: inherit;
+  font-size: var(--hb-text-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.hb-titlebar-activity:hover {
+  background: var(--hb-bg-hover);
+}
+
+.hb-titlebar-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-brand);
+  animation: hb-titlebar-pulse 1.6s var(--hb-ease) infinite;
+}
+
+.hb-titlebar-activity[data-state="waiting"] .hb-titlebar-dot {
+  background: var(--hb-warning);
+  animation: none;
+}
+
+@keyframes hb-titlebar-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-titlebar-dot {
+    animation: none;
+  }
+}
+
+/*
+ * The tab overview and carousel: the open tabs as cards over the columns.
+ * The window behind is dimmed and blurred, so the cards are what is seen.
+ */
+.tab-views {
+  position: fixed;
+  z-index: var(--hb-z-overlay);
+  inset: var(--hb-titlebar-height) 0 0;
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--hb-bg-canvas) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  animation: tab-views-in var(--hb-duration-normal) var(--hb-ease);
+  outline: none;
+}
+
+@keyframes tab-views-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.tab-views-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-5) var(--hb-space-7) var(--hb-space-3);
+}
+
+.tab-views-title {
+  margin: 0;
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-lg);
+  font-weight: var(--hb-weight-bold);
+}
+
+.tab-views-count {
+  padding: 0 var(--hb-space-2);
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-bg-raised);
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+  line-height: 20px;
+}
+
+.tab-views-spacer {
+  flex: 1;
+}
+
+.tab-views-keys {
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
+}
+
+.tab-views-modes {
+  display: flex;
+  padding: 2px;
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-sunken);
+}
+
+.tab-views-modes .hb-button[aria-pressed="true"] {
+  background: var(--hb-bg-raised);
+  color: var(--hb-text-strong);
+  box-shadow: var(--hb-shadow-1);
+}
+
+.tab-views-body {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.tab-views-grid {
+  display: grid;
+  align-content: start;
+  gap: var(--hb-space-6);
+  padding: var(--hb-space-4) var(--hb-space-7) var(--hb-space-7);
+  overflow-y: auto;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+
+.tab-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-lg);
+  background: var(--hb-bg-surface);
+  box-shadow: var(--hb-shadow-2);
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: none;
+  transition:
+    border-color var(--hb-duration-fast) var(--hb-ease),
+    box-shadow var(--hb-duration-normal) var(--hb-ease),
+    translate var(--hb-duration-normal) var(--hb-ease),
+    opacity var(--hb-duration-normal) var(--hb-ease);
+}
+
+.tab-views-grid .tab-card:hover {
+  border-color: var(--hb-border-strong);
+  box-shadow: var(--hb-shadow-3);
+  translate: 0 -2px;
+}
+
+/* The card the keyboard is on is ringed in the brand's colour; the focused tab's has the brand's line along its top. */
+.tab-card.selected {
+  border-color: var(--hb-brand);
+  box-shadow: 0 0 0 2px var(--hb-brand), var(--hb-shadow-3);
+}
+
+.tab-card.current .tab-card-header {
+  background-image: var(--hb-brand-gradient);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+}
+
+.tab-card-header {
+  display: flex;
+  height: 34px;
+  flex: none;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-1) 0 var(--hb-space-3);
+  border-bottom: var(--hb-border-width) solid var(--hb-border);
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-sm);
+}
+
+.tab-card-header > svg {
+  flex: none;
+}
+
+.tab-card-header .hb-icon {
+  color: var(--hb-brand);
+}
+
+.tab-card-title {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-card-modified {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-text-muted);
+}
+
+.hb-button.tab-card-close {
+  opacity: 0;
+  transition: opacity var(--hb-duration-fast) var(--hb-ease);
+}
+
+.tab-card:hover .tab-card-close,
+.tab-card.selected .tab-card-close {
+  opacity: 1;
+}
+
+.tab-card-picture {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  background: var(--hb-bg-canvas);
+  overflow: hidden;
+}
+
+.tab-card-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  pointer-events: none;
+}
+
+/* A tab with no picture yet shows its kind, large and faint. */
+.tab-card-placeholder {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--hb-brand) 14%, transparent), transparent 60%),
+    var(--hb-bg-sunken);
+  color: var(--hb-text-subtle);
+}
+
+.tab-card-placeholder svg {
+  width: 48px;
+  height: 48px;
+  opacity: 0.7;
+}
+
+.tab-card-where {
+  overflow: hidden;
+  padding: var(--hb-space-2) var(--hb-space-3);
+  color: var(--hb-text-subtle);
+  font-family: var(--hb-font-code);
+  font-size: var(--hb-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The carousel: the cards turn past one at a time, in perspective, the one in front large and centred. */
+.tab-views-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  perspective: 1600px;
+}
+
+.tab-views-stage .tab-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(46vw, 680px);
+  transition: border-color var(--hb-duration-fast) var(--hb-ease), box-shadow var(--hb-duration-normal) var(--hb-ease);
+  will-change: transform;
+}
+
+.tab-views-stage .tab-card:not(.selected) {
+  box-shadow: var(--hb-shadow-2);
+}
+
+.tab-views-dots {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: var(--hb-space-2);
+  padding: var(--hb-space-4) 0 var(--hb-space-6);
+}
+
+.tab-views-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: none;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-border-strong);
+  cursor: pointer;
+  transition: width var(--hb-duration-normal) var(--hb-ease), background-color var(--hb-duration-normal) var(--hb-ease);
+}
+
+.tab-views-dot.active {
+  width: 22px;
+  background: var(--hb-brand-gradient);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-views,
+  .tab-card {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Focus mode leaves only the tabs, and the title bar where it is the window's own and holds its buttons. */
+.focus-mode .hb-rail,
+.focus-mode .hb-sidebar,
+.focus-mode .hb-sash-sidebar,
+.focus-mode .hb-status-bar,
+.focus-mode .hb-titlebar:not(.hb-titlebar-mac) {
+  display: none;
+}
+
+.focus-mode .hb-titlebar-mac .hb-titlebar-nav,
+.focus-mode .hb-titlebar-mac .hb-titlebar-centre,
+.focus-mode .hb-titlebar-mac .hb-titlebar-chat {
+  visibility: hidden;
+}
+
+/* A tab newly shown in a column, and a sidebar panel chosen from the rail, fade in as they rise a little. */
+.hb-enter {
+  animation: hb-enter var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The mark of a newly shown tab, and of the chosen panel on the rail, grows from its middle. */
+.tab-item.just-shown::before {
+  animation: hb-mark-grow var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-mark-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.hb-rail-tab.active::before {
+  animation: hb-rail-mark-grow var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-rail-mark-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* The tour: a scrim over the window with a spotlight cut out of it, and a card beside what is spotlighted. */
+.hb-tour {
+  position: fixed;
+  z-index: var(--hb-z-dialog);
+  inset: 0;
+  animation: hb-tour-in var(--hb-duration-normal) var(--hb-ease);
+}
+
+.hb-tour-leaving {
+  opacity: 0;
+  transition: opacity var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-tour-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.hb-tour-spotlight {
+  position: fixed;
+  border-radius: var(--hb-radius-md);
+  box-shadow: 0 0 0 2px var(--hb-brand), 0 0 0 200vmax var(--hb-scrim);
+  pointer-events: none;
+  transition-duration: calc(2 * var(--hb-duration-normal));
+  transition-property: left, top, width, height, box-shadow;
+  transition-timing-function: var(--hb-ease);
+}
+
+.hb-tour-spotlight.hb-tour-spotlight-none {
+  box-shadow: 0 0 0 200vmax var(--hb-scrim);
+}
+
+.hb-tour-card {
+  position: fixed;
+  display: flex;
+  width: min(360px, calc(100vw - 28px));
+  flex-direction: column;
+  gap: var(--hb-space-2);
+  padding: var(--hb-space-5);
+  border: var(--hb-border-width) solid var(--hb-border-strong);
+  border-radius: var(--hb-radius-lg);
+  background: var(--hb-bg-raised);
+  box-shadow: var(--hb-shadow-3);
+  color: var(--hb-text);
+  transition-duration: calc(2 * var(--hb-duration-normal));
+  transition-property: left, top;
+  transition-timing-function: var(--hb-ease);
+}
+
+.hb-tour-step {
+  color: var(--hb-brand);
+  font-size: var(--hb-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hb-tour-title {
+  margin: 0;
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-lg);
+}
+
+.hb-tour-text {
+  margin: 0;
+  color: var(--hb-text-muted);
+  line-height: 1.5;
+}
+
+.hb-tour-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--hb-space-2);
+  margin-top: var(--hb-space-3);
+}
+
+.hb-tour-spacer {
+  flex: 1;
+}

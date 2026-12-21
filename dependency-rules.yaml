@@ -303,6 +303,13 @@ modules:
     external_dependencies:
       - "standard_library"
 
+  quick_switcher:
+    internal_dependencies:
+      - context
+      - mindspace
+    external_dependencies:
+      - "standard_library"
+
   syntax:
     internal_dependencies: []
     external_dependencies:
@@ -337,6 +344,35 @@ modules:
       - context
       - mindspace
       - terminal
+    external_dependencies:
+      - "standard_library"
+
+  ui:
+    internal_dependencies:
+      - ai
+      - ai_tool
+      - ai_tool_setup
+      - ai_transcript_conversation
+      - context
+      - context_model_setup
+      - conversation_context
+      - conversation_dag
+      - diff_context
+      - docx
+      - editor_context
+      - file_watcher
+      - git
+      - http_client
+      - markdown_
+      - mindspace
+      - pdf
+      - preview_context
+      - quick_switcher
+      - syntax
+      - terminal
+      - terminal_context
+      - user
+      - version
     external_dependencies:
       - "standard_library"
 
