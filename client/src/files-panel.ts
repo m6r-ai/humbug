@@ -23,6 +23,10 @@ export interface FilesPanelActions {
   act(action: "new_file" | "new_folder" | "rename" | "duplicate" | "delete", path: string, name?: string): void;
   /** Move a file or folder into another folder, which Humbug confirms with the user first. */
   move(path: string, folder: string): void;
+  /** Copy files and folders from anywhere on the machine, by their full paths, into a folder. */
+  copyIn(paths: string[], folder: string): void;
+  /** Return where a file dragged in from the system is, or null if the window cannot tell. */
+  pathOfFile(file: File): string | null;
 }
 
 /**
@@ -39,7 +43,9 @@ export interface FilesPanelActions {
  *
  * A file or folder dragged onto a folder, or onto a file in it, is moved there
  * once the user confirms, and a closed folder held under a drag opens.  A file
- * dragged onto a conversation's prompt is attached to it.
+ * dragged onto a conversation's prompt is attached to it.  Files and folders
+ * dragged in from the system are copied into the folder they are dropped on,
+ * or into the mindspace when dropped below the rows.
  *
  * The same tree is the Preview panel, as in the Qt desktop, when files open in
  * previews rather than in the tab the Files panel chooses.
@@ -76,6 +82,26 @@ export class FilesPanel {
       }
     });
     this.list.addEventListener("keydown", (event) => this.onKey(event));
+    // Below the rows is the mindspace itself, for files dragged in from the system.
+    this.list.addEventListener("dragover", (event) => {
+      if (event.target === this.list && this.isExternal(event)) {
+        event.preventDefault();
+        event.dataTransfer!.dropEffect = "copy";
+        this.list.classList.add("drop-target");
+      }
+    });
+    this.list.addEventListener("dragleave", (event) => {
+      if (event.target === this.list) {
+        this.list.classList.remove("drop-target");
+      }
+    });
+    this.list.addEventListener("drop", (event) => {
+      this.list.classList.remove("drop-target");
+      if (event.target === this.list && this.isExternal(event)) {
+        event.preventDefault();
+        this.copyIn(event, "");
+      }
+    });
     this.element.append(this.list);
   }
 
@@ -108,7 +134,7 @@ export class FilesPanel {
     }
 
     this.draw();
-    this.list.querySelector(".file-row.active")?.scrollIntoView({ block: "nearest" });
+    this.list.querySelector(".file-row.active")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   /**
@@ -121,7 +147,11 @@ export class FilesPanel {
     }
 
     this.draw();
-    this.focusSelected();
+    // The row may be far down a long tree, so the list glides to it rather than jumping.
+    const index = Math.max(0, this.rows.findIndex((row) => row.path === path));
+    const row = this.list.children[index] as HTMLElement | undefined;
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   /**
@@ -304,13 +334,14 @@ export class FilesPanel {
 
     const folder = dropFolder(row);
     item.addEventListener("dragover", (event) => {
-      if (this.dragged === null || !canMove(this.dragged, folder)) {
+      const external = this.isExternal(event);
+      if (!external && (this.dragged === null || !canMove(this.dragged, folder))) {
         return;
       }
 
       event.preventDefault();
       if (event.dataTransfer !== null) {
-        event.dataTransfer.dropEffect = "move";
+        event.dataTransfer.dropEffect = external ? "copy" : "move";
       }
 
       if (!item.classList.contains("drop-target")) {
@@ -332,11 +363,29 @@ export class FilesPanel {
       const dragged = this.dragged;
       item.classList.remove("drop-target");
       this.endHover();
-      if (dragged !== null && canMove(dragged, folder)) {
+      if (this.isExternal(event)) {
+        event.preventDefault();
+        this.copyIn(event, folder);
+      } else if (dragged !== null && canMove(dragged, folder)) {
         event.preventDefault();
         this.actions.move(dragged, folder);
       }
     });
+  }
+
+  /** Return whether a drag holds files from the system rather than a row of this panel. */
+  private isExternal(event: DragEvent): boolean {
+    return this.dragged === null && event.dataTransfer !== null && event.dataTransfer.types.includes("Files");
+  }
+
+  /** Copy the files dropped from the system into a folder. */
+  private copyIn(event: DragEvent, folder: string): void {
+    const paths = [...(event.dataTransfer?.files ?? [])]
+      .map((file) => this.actions.pathOfFile(file))
+      .filter((path): path is string => path !== null);
+    if (paths.length > 0) {
+      this.actions.copyIn(paths, folder);
+    }
   }
 
   /** Stop waiting to open the folder a drag was held over. */

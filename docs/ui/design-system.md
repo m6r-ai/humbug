@@ -146,14 +146,17 @@ How the panes use the tokens and components, so a new pane looks like the others
   is shaded; the focused tab's file takes the brand tint and a gradient bar on its left.
 - **Dragging.** What is being dragged fades to half; where it would go is marked in the brand's
   colour: a folder row tinted and ringed, a line at the edge of the tab a tab would go beside, a
-  column ringed faintly, and a dashed brand border on a prompt a file would be attached to.  A
+  column ringed faintly, and a dashed brand border on a prompt a file would be attached to.  Files
+  dragged in from the system mark the folder they would be copied into the same way, or the whole
+  file list for the mindspace itself.  A
   closed folder held under a drag opens.
 - **Attachments.** A file attached to a prompt is a small bordered chip of its icon, name and size,
   with a button to take it off, in a row above the prompt; a sent prompt lists its files the same
   way, under its text.  The paperclip sits beside the model's Settings.
 - **Prompt markers.** A narrow rail along the conversation's inline end, parted by a line, with a
   short pill for each prompt where it falls in the conversation; the prompt being read is larger
-  and in the brand's colour, and each pill names its prompt as a tooltip.
+  and in the brand's colour, and each pill names its prompt as a tooltip.  Clicking one glides to
+  its prompt, unless the system asks for reduced motion.
 - **Message actions.** A message's Copy and a code block's Copy are icon-only ghost buttons, shown
   while the pointer is over the message or block, or the keyboard is on them.  Jump to latest is a
   raised, rounded button over the foot of the conversation, shown only away from its end.
@@ -179,6 +182,11 @@ how a change to the design is checked by eye.
 - Notifications are announced by screen readers: an error at once (`alert`), anything else
   politely (`status`).
 - Motion is removed when the system asks for reduced motion.
+- A scroll the user asks for (jumping to the latest message, stepping between messages, a prompt
+  marker, a find match, a link to a heading, a search result, revealing a file) glides there
+  (`src/glide.ts`), and is instant under reduced motion.  The user scrolling or pressing in the view
+  stops a glide where it is.  Restoring a view's place, and following a terminal's or a streaming
+  reply's output, stay instant.
 - Both themes keep body text above a 4.5:1 contrast ratio against their canvas.
 
 ## Adding to the design system

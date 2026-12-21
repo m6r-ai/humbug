@@ -1,3 +1,4 @@
+import { glide } from "./glide.ts";
 import { lastAtOrBefore } from "./address.ts";
 import { ask, askText, confirmClose } from "./confirm.ts";
 import type { Choice } from "./confirm.ts";
@@ -185,6 +186,12 @@ let shownIds = "";
 /** The folders each file tree shows, which Humbug is asked for together, since it keeps one set listed. */
 const listedFolders = { files: [] as string[], preview: [] as string[] };
 
+/** Return where a file dragged in from the system is, as the window's shell tells it, or null outside the shell. */
+function pathOfFile(file: File): string | null {
+  const path = window.__humbugPathOfFile?.(file);
+  return typeof path === "string" && path !== "" ? path : null;
+}
+
 /** Return the actions of a file tree, the Files or the Preview panel. */
 function fileTreeActions(tree: keyof typeof listedFolders): FilesPanelActions {
   return {
@@ -196,6 +203,8 @@ function fileTreeActions(tree: keyof typeof listedFolders): FilesPanelActions {
     openDiff: (path) => send({ type: "open_diff", path, ephemeral: false }),
     act: (action, path, name) => send({ type: "file_action", action, path, name }),
     move: (path, target) => send({ type: "file_action", action: "move", path, target }),
+    copyIn: (paths, folder) => send({ type: "file_action", action: "copy_in", path: folder, sources: paths }),
+    pathOfFile,
   };
 }
 
@@ -1321,14 +1330,18 @@ function tabIcon(tab: ContextSummary): SVGSVGElement {
 }
 
 /**
- * Scroll a view so that one of its elements sits at the top, centre or bottom.
+ * Scroll a view so that one of its elements sits at the top, centre or bottom, gliding there if `smooth`.
  */
-function scrollToElement(container: HTMLElement, target: Element, placement: Placement): void {
+function scrollToElement(container: HTMLElement, target: Element, placement: Placement, smooth = false): void {
   const offset = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
   const height = target.getBoundingClientRect().height;
   const room = container.clientHeight - height;
-  const top = placement === "top" ? offset : placement === "bottom" ? offset - room : offset - room / 2;
-  container.scrollTop = Math.max(0, top);
+  const top = Math.max(0, placement === "top" ? offset : placement === "bottom" ? offset - room : offset - room / 2);
+  if (smooth) {
+    glide(container, top);
+  } else {
+    container.scrollTop = top;
+  }
 }
 
 /**
@@ -1374,7 +1387,7 @@ function onDiff(message: DiffMessage): void {
   keepView(contextId, { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null }, () => undefined);
 }
 
-function scrollPreviewToLine(view: ContentView, line: number): void {
+function scrollPreviewToLine(view: ContentView, line: number, smooth = false): void {
   const source = view.element.querySelector("[data-source]");
   if (source === null) {
     return;
@@ -1383,7 +1396,7 @@ function scrollPreviewToLine(view: ContentView, line: number): void {
   // Lines in the content are 0-based; lines asked for are 1-based.
   const lined = [...source.querySelectorAll<HTMLElement>("[data-line]")];
   const index = lastAtOrBefore(lined.map((node) => Number(node.dataset.line)), line - 1);
-  scrollToElement(view.element, lined[Math.max(index, 0)] ?? source, "center");
+  scrollToElement(view.element, lined[Math.max(index, 0)] ?? source, "center", smooth);
 }
 
 function scrollPreviewToAnchor(contextId: string, anchor: string): void {
@@ -1392,7 +1405,7 @@ function scrollPreviewToAnchor(contextId: string, anchor: string): void {
     view?.element.querySelector(`[data-anchor="${CSS.escape(anchor)}"]`) ??
     view?.element.querySelector(`[data-anchor="${CSS.escape(normalizeAnchor(anchor))}"]`);
   if (view !== undefined && heading) {
-    scrollToElement(view.element, heading, "top");
+    scrollToElement(view.element, heading, "top", true);
   }
 }
 
@@ -1419,7 +1432,7 @@ function scrollPreviewToBlock(contextId: string, block: number, placement: Place
   const view = views.get(contextId);
   const target = view?.element.querySelector(`[data-block="${block}"]`);
   if (view !== undefined && target) {
-    scrollWhenShown(view, () => scrollToElement(view.element, target, placement));
+    scrollWhenShown(view, () => scrollToElement(view.element, target, placement, true));
   }
 }
 
@@ -1473,10 +1486,7 @@ function onConversation(message: ConversationMessage): void {
       const chosen = await window.__humbugChooseFile?.();
       return typeof chosen === "string" && chosen !== "" ? chosen : null;
     },
-    pathOfFile: (file) => {
-      const path = window.__humbugPathOfFile?.(file);
-      return typeof path === "string" && path !== "" ? path : null;
-    },
+    pathOfFile,
   });
   pane.setPromptMarkers(layout?.prompt_markers ?? false);
   conversations.set(contextId, pane);
@@ -1617,7 +1627,7 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   }
 
   // The shown tab is scrolled into the bar once the bar is in the page.
-  requestAnimationFrame(() => shown?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  requestAnimationFrame(() => shown?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }));
 
   // Working in a tab's content makes it the focused tab, so the window's
   // commands act on the tab the user is working in.
@@ -2238,7 +2248,7 @@ function connect(url: string): void {
         const view = views.get(message.context_id);
         if (view !== undefined) {
           const line = message.line;
-          scrollWhenShown(view, () => scrollPreviewToLine(view, line));
+          scrollWhenShown(view, () => scrollPreviewToLine(view, line, true));
         }
 
         return;

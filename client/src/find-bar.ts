@@ -1,4 +1,5 @@
 import { button } from "./dom.ts";
+import { glide } from "./glide.ts";
 import { plural, t } from "./i18n.ts";
 import { makeButton } from "./ui/button.ts";
 import { findMatches, matchFrom } from "./find.ts";
@@ -121,7 +122,7 @@ export class TextFindTarget implements FindTarget {
     const box = range.getBoundingClientRect();
     const view = scroller.getBoundingClientRect();
     if (box.top < view.top || box.bottom > view.bottom) {
-      scroller.scrollTop += box.top - view.top - scroller.clientHeight / 2;
+      glide(scroller, scroller.scrollTop + box.top - view.top - scroller.clientHeight / 2);
     }
   }
 

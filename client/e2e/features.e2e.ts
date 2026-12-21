@@ -42,6 +42,21 @@ describe("dragging files, attachments, prompt markers and the workbench's helper
     assert.equal(existsSync(join(session.mindspace, "plan.md")), false);
   });
 
+  test("takes files dragged in from the system onto a folder, to copy them in", async () => {
+    const { page } = session;
+    const accepted = await page.evaluate(() => {
+      const row = [...document.querySelectorAll("#hb-panel-host .file-row")].find((node) => node.textContent === "docs") as HTMLElement;
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["x"], "dropped.txt"));
+      const over = new DragEvent("dragover", { dataTransfer: transfer, bubbles: true, cancelable: true });
+      row.dispatchEvent(over);
+      const marked = row.classList.contains("drop-target");
+      row.dispatchEvent(new DragEvent("dragleave", { dataTransfer: transfer, bubbles: true }));
+      return { taken: over.defaultPrevented, marked };
+    });
+    assert.deepEqual(accepted, { taken: true, marked: true });
+  });
+
   test("attaches a file dragged from the Files panel onto a conversation's prompt, and sends it with the prompt", async () => {
     const { page } = session;
     await command(session, "newConversation");

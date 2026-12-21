@@ -138,7 +138,9 @@ response and keeps what had arrived.
   keeps attachments as text.
 - The status bar names the git branch and counts the files with uncommitted changes, but not a
   conversation's tokens: Token Usage, in the Mindspace menu, has those.
-- Undo is not offered in the Files panel; the Journal panel reverses a move, a rename or a deletion.
+- Undo is not offered in the Files panel; the Journal panel reverses a move, a rename, a copy
+  dragged in from the system, or a deletion.  A link inside a folder copied in is copied as a link
+  but not recorded, so undoing that copy leaves the link and the folder holding it.
 - The window is drawn in English, French or Arabic, as the user's language says, and mirrored for
   Arabic.  Text the server writes, such as its error messages and the journal's descriptions of
   changes, stays in English, as do Monaco's own find and go-to-line widgets and the items Electron

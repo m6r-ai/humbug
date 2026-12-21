@@ -1,3 +1,4 @@
+import { glide } from "./glide.ts";
 import { IS_MAC, h } from "./dom.ts";
 import { makeButton } from "./ui/button.ts";
 import { icon } from "./ui/icons.ts";
@@ -230,6 +231,7 @@ export class ConversationPane implements FindTarget {
   private readonly resizes: ResizeObserver;
   private following = true;
   private target: string | null = null;
+  private stopGlide: () => void = () => undefined;
   private frame: number | null = null;
   private found: MessageMatch[] = [];
   private current = -1;
@@ -277,7 +279,7 @@ export class ConversationPane implements FindTarget {
     });
     this.markerRail = h("nav", { className: "prompt-markers", attributes: { "aria-label": t("Prompt Markers") } });
     this.markerRail.hidden = true;
-    this.jumpButton = makeButton({ label: t("Jump to latest"), kind: "secondary", size: "sm", icon: "arrowDown", onClick: () => this.scrollToEnd() });
+    this.jumpButton = makeButton({ label: t("Jump to latest"), kind: "secondary", size: "sm", icon: "arrowDown", onClick: () => this.glideToEnd() });
     this.jumpButton.classList.add("conversation-jump");
     this.jumpButton.hidden = true;
     this.resizes = new ResizeObserver((records) => {
@@ -445,7 +447,7 @@ export class ConversationPane implements FindTarget {
             attributes: { type: "button", title: marker.text, "aria-label": marker.text || t("Prompt") },
           });
           button.style.insetBlockStart = `${(marker.position * 100).toFixed(3)}%`;
-          button.addEventListener("click", () => this.scrollToMessage(marker.id));
+          button.addEventListener("click", () => this.glideToMessage(marker.id));
           this.markerButtons.set(marker.id, button);
           return button;
         }),
@@ -559,10 +561,40 @@ export class ConversationPane implements FindTarget {
       return;
     }
 
+    this.stopGlide();
     this.following = false;
     this.target = messageId;
     this.scroller.scrollTop = offsetOf(this.sizes(), index);
     this.layout();
+  }
+
+  /**
+   * Scroll smoothly to a message, then settle on its start exactly, since messages drawn on the way are measured.
+   *
+   * With reduced motion asked for, the message is shown at once.
+   */
+  glideToMessage(messageId: string): void {
+    const index = this.positions.get(messageId);
+    if (index === undefined) {
+      return;
+    }
+
+    this.following = false;
+    this.target = null;
+    this.stopGlide();
+    // Once there, the message is in view; scrolling to it then corrects only what measuring moved.
+    this.stopGlide = glide(this.scroller, offsetOf(this.sizes(), index), () => this.scrollToMessage(messageId));
+  }
+
+  /**
+   * Scroll smoothly to the end of the conversation, then keep showing it as messages arrive.
+   */
+  glideToEnd(): void {
+    this.following = false;
+    this.target = null;
+    this.stopGlide();
+    const end = this.sizes().reduce((sum, height) => sum + height, 0);
+    this.stopGlide = glide(this.scroller, Math.max(0, end - this.scroller.clientHeight), () => this.scrollToEnd());
   }
 
   /**
@@ -571,7 +603,7 @@ export class ConversationPane implements FindTarget {
   stepMessage(direction: 1 | -1): void {
     const index = stepTo(this.sizes(), this.scroller.scrollTop, direction);
     if (index !== null) {
-      this.scrollToMessage(this.entries[index].id);
+      this.glideToMessage(this.entries[index].id);
     }
   }
 
@@ -579,6 +611,7 @@ export class ConversationPane implements FindTarget {
    * Show the end of the conversation, and keep showing it as messages arrive.
    */
   scrollToEnd(): void {
+    this.stopGlide();
     this.following = true;
     this.target = null;
     this.layout();
@@ -633,6 +666,18 @@ export class ConversationPane implements FindTarget {
   /** Make a match the current one: draw its message, and bring the match into the middle of the view. */
   show(index: number): void {
     this.current = index;
+    const from = this.scroller.scrollTop;
+    this.placeMatch(index);
+    const to = this.scroller.scrollTop;
+    if (Math.abs(to - from) >= 1) {
+      // Where the match goes is found by drawing it there; the view then glides there from where it was.
+      this.scroller.scrollTop = from;
+      this.stopGlide = glide(this.scroller, to, () => this.placeMatch(index));
+    }
+  }
+
+  /** Draw a match's message, and put the match in the middle of the view at once. */
+  private placeMatch(index: number): void {
     const match = this.found[index];
     const entry = this.entries[match.entry];
     this.scrollToMessage(entry.id);

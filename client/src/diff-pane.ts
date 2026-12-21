@@ -80,6 +80,7 @@ export class DiffPane {
       ...editorFontOptions(),
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
+      smoothScrolling: true,
       renderOverviewRuler: true,
       contextmenu: false,
       "semanticHighlighting.enabled": true,
@@ -158,7 +159,7 @@ export class DiffPane {
         this.editor.getModifiedEditor().revealLineInCenter(Math.max(1, first.modifiedStartLineNumber));
       }
     } else if (reveal !== null) {
-      this.editor.getModifiedEditor().revealLineInCenter(reveal);
+      this.editor.getModifiedEditor().revealLineInCenter(reveal, monaco.editor.ScrollType.Smooth);
       this.editor.getModifiedEditor().setPosition({ lineNumber: reveal, column: 1 });
     }
   }

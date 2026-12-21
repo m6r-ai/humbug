@@ -66,13 +66,45 @@ describe("a long conversation", () => {
     assert.ok(coloured > 0, "the code blocks are in Humbug's colours");
   });
 
+  test("glides to a prompt from its marker, ending with the prompt at the top of the view", async () => {
+    const { page } = session;
+    await page.evaluate(() => (window as unknown as { __humbugCommand(id: string): void }).__humbugCommand("promptMarkers"));
+    const marker = page.locator(".prompt-marker").nth(500);
+    await marker.waitFor();
+    const start = await page.evaluate(() => (document.querySelector(".conversation-scroller") as HTMLElement).scrollTop);
+    // A thousand prompts' markers overlap in the strip, so this one is clicked directly.
+    await marker.evaluate((button) => (button as HTMLElement).click());
+    // Part way through, the view is between where it was and where it is going.
+    await page.waitForTimeout(80);
+    const during = await page.evaluate(() => (document.querySelector(".conversation-scroller") as HTMLElement).scrollTop);
+    await page.locator(".message-slot", { hasText: "Question 1000:" }).waitFor();
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector(".conversation-scroller") as HTMLElement;
+      const slot = [...document.querySelectorAll(".message-slot")].find((node) => node.textContent?.includes("Question 1000:"));
+      return slot !== undefined && Math.abs(slot.getBoundingClientRect().top - scroller.getBoundingClientRect().top) < 2;
+    });
+    assert.ok(during < start, `the view had moved part of the way (${start} to ${during})`);
+    await page.evaluate(() => (window as unknown as { __humbugCommand(id: string): void }).__humbugCommand("promptMarkers"));
+  });
+
   test("offers to jump back to the latest message once scrolled away from it, and copies code", async () => {
     const { page } = session;
     const jump = page.locator(".conversation-jump");
-    assert.equal(await jump.isHidden(), true);
+    await page.evaluate(() => {
+      const scroller = document.querySelector(".conversation-scroller") as HTMLElement;
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    await jump.waitFor({ state: "hidden" });
     await page.evaluate(() => ((document.querySelector(".conversation-scroller") as HTMLElement).scrollTop = 0));
     await jump.waitFor();
     await jump.click();
+    // Part way through, the view is between the top and the end rather than at either.
+    await page.waitForTimeout(80);
+    const during = await page.evaluate(() => {
+      const scroller = document.querySelector(".conversation-scroller") as HTMLElement;
+      return { top: scroller.scrollTop, end: scroller.scrollHeight - scroller.clientHeight };
+    });
+    assert.ok(during.top > 0 && during.top < during.end, `the view had moved part of the way (${during.top} of ${during.end})`);
     await jump.waitFor({ state: "hidden" });
     await page.getByText(`Answer ${MESSAGES - 1}.`, { exact: false }).waitFor();
     assert.ok((await page.locator(".conversation pre.with-copy .code-copy").count()) > 0);

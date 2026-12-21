@@ -29,7 +29,8 @@ def _check_name(name: Any) -> str:
 
 class FileActions:
     """
-    Makes, renames, duplicates, moves and deletes the mindspace's files and folders, as the Qt desktop's Files panel does.
+    Makes, renames, duplicates, moves and deletes the mindspace's files and folders, as the Qt desktop's Files panel does,
+    and copies in files and folders dragged in from outside Humbug.
 
     Every change is recorded in the change journal before it is made, and the
     record is cancelled if the change then fails, so the Journal panel can undo
@@ -59,17 +60,28 @@ class FileActions:
         Carry out an action on a file or folder.
 
         Args:
-            action: "new_file", "new_folder", "rename", "duplicate", "delete" or "move".
+            action: "new_file", "new_folder", "rename", "duplicate", "delete", "move" or "copy_in".
             path: The file or folder, relative to the mindspace with "/" between names; "" for the mindspace itself.
             data: The rest of the message: a "name" for a new item or a rename, the "target"
-                folder of a move, and "confirmed".
+                folder of a move, the full paths of the "sources" copied in, and "confirmed".
 
         Raises:
             ValueError: If the action cannot be done.
         """
         absolute = self._resolve(path)
         confirmed = data.get("confirmed") is True
-        if action in ("new_file", "new_folder"):
+        if action == "copy_in":
+            sources = data.get("sources")
+            if not os.path.isdir(absolute):
+                raise ValueError("Files and folders can only be copied into a folder")
+
+            if not isinstance(sources, list) or not all(isinstance(source, str) and os.path.isabs(source) for source in sources):
+                raise ValueError("Copying in needs the files' full paths")
+
+            for source in sources:
+                self._copy_in(source, absolute)
+
+        elif action in ("new_file", "new_folder"):
             if not os.path.isdir(absolute):
                 raise ValueError("Files and folders can only be made in a folder")
 
@@ -215,6 +227,54 @@ class FileActions:
 
         self._tabs.follow_rename(absolute, target)
 
+    def _copy_in(self, source: str, folder: str) -> None:
+        """
+        Copy a file or folder from anywhere on the machine into a folder of the mindspace, recorded in the journal.
+
+        A folder is recorded as the creation of each folder in it and the write of
+        each file, in one group, so the Journal panel undoes the copy as a whole.
+        Nothing is copied over something already there, nor a folder into itself.
+        """
+        source = os.path.realpath(source)
+        name = os.path.basename(source)
+        target = os.path.join(folder, name)
+        if not os.path.exists(source):
+            raise ValueError(f"{name or source} does not exist")
+
+        if os.path.lexists(target):
+            raise ValueError(f"{name} already exists in {os.path.basename(folder)}")
+
+        if os.path.isdir(source) and (folder == source or folder.startswith(source + os.sep)):
+            raise ValueError(f"{name} cannot be copied into itself")
+
+        group = uuid.uuid4().hex
+        recorded: list[JournalEntry] = []
+        for created, content, is_directory in _copied_paths(source, target):
+            scope = self._mindspace.journal_target(created)
+            if scope is None:
+                continue
+
+            journal, relative = scope
+            entry = (
+                journal.record_creation(created, relative, JournalActor.HUMAN, "", group, is_directory=True) if is_directory
+                else journal.record_write_from_path(created, relative, content, JournalActor.HUMAN, "", group)
+            )
+            if entry is not None:
+                recorded.append(entry)
+
+        try:
+            if os.path.isdir(source):
+                shutil.copytree(source, target, symlinks=True)
+
+            else:
+                shutil.copy2(source, target)
+
+        except (OSError, shutil.Error) as e:
+            self._cancel(recorded)
+            raise ValueError(f"Could not copy {name}: {e}") from e
+
+        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User copied '{source}' into '{target}'")
+
     def _move(self, absolute: str, path: str, target_folder: str, confirmed: bool) -> None:
         """Move a file or folder into another folder of the mindspace, after the window confirms."""
         folder = self._resolve(target_folder)
@@ -292,3 +352,25 @@ class FileActions:
             raise ValueError(f"Could not delete file: {e}") from e
 
         self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User deleted '{absolute}'")
+
+
+def _copied_paths(source: str, target: str) -> list[tuple[str, str, bool]]:
+    """
+    Return each path a copy of a file or folder makes, with what it is copied from and whether it is a folder.
+
+    Folders come before what is in them.  A link is copied as a link, which is
+    not a file's content, so it is left out.
+    """
+    if not os.path.isdir(source):
+        return [(target, source, False)]
+
+    paths: list[tuple[str, str, bool]] = []
+    for here, folders, files in os.walk(source):
+        made = os.path.join(target, os.path.relpath(here, source))
+        paths.append((os.path.normpath(made), here, True))
+        folders[:] = [each for each in folders if not os.path.islink(os.path.join(here, each))]
+        for each in files:
+            if not os.path.islink(os.path.join(here, each)):
+                paths.append((os.path.join(made, each), os.path.join(here, each), False))
+
+    return paths

@@ -162,7 +162,7 @@ export class EditorPane {
   select(line: number, column: number, length: number): void {
     const range = monaco.Range.fromPositions(this.positionAt(line, column), this.positionAt(line, column + length));
     this.editor.setSelection(range);
-    this.editor.revealRangeInCenter(range);
+    this.editor.revealRangeInCenter(range, monaco.editor.ScrollType.Smooth);
     this.editor.focus();
   }
 

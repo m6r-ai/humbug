@@ -228,6 +228,61 @@ class TestMoving:
         assert os.path.isfile(_path(mindspace, "docs", "a.txt"))
 
 
+class TestCopyingIn:
+    """Copying in files and folders dragged into the Files panel from outside Humbug."""
+
+    def test_a_file_from_outside_is_copied_into_a_folder_and_can_be_undone(self, mindspace, tmp_path):
+        """A dropped file is copied, leaving the original, and undoing the copy removes it."""
+        outside = tmp_path / "outside.txt"
+        outside.write_text("hello", encoding="utf-8")
+        os.makedirs(_path(mindspace, "docs"))
+        _act(mindspace, "copy_in", "docs", sources=[str(outside)])
+
+        assert _read(_path(mindspace, "docs", "outside.txt")) == "hello"
+        assert outside.exists()
+        _undo_last(mindspace)
+        assert not os.path.exists(_path(mindspace, "docs", "outside.txt"))
+
+    def test_a_folder_from_outside_is_copied_with_what_is_in_it_and_undone_as_a_whole(self, mindspace, tmp_path):
+        """A dropped folder is copied with its folders and files, and one undo removes all of it."""
+        (tmp_path / "project" / "src").mkdir(parents=True)
+        (tmp_path / "project" / "README.md").write_text("# P", encoding="utf-8")
+        (tmp_path / "project" / "src" / "app.py").write_text("x = 1", encoding="utf-8")
+        _act(mindspace, "copy_in", "", sources=[str(tmp_path / "project")])
+
+        assert _read(_path(mindspace, "project", "src", "app.py")) == "x = 1"
+        _undo_last(mindspace)
+        assert not os.path.exists(_path(mindspace, "project"))
+
+    def test_nothing_is_copied_over_what_is_already_there(self, mindspace, tmp_path):
+        """A dropped file whose name is taken in the folder is refused, and the file there is kept."""
+        outside = tmp_path / "notes.md"
+        outside.write_text("new", encoding="utf-8")
+        _write(mindspace, "notes.md", "old")
+        with pytest.raises(ValueError, match="already exists"):
+            _act(mindspace, "copy_in", "", sources=[str(outside)])
+
+        assert _read(_path(mindspace, "notes.md")) == "old"
+
+    def test_nothing_is_copied_into_humbugs_own_folder(self, mindspace, tmp_path):
+        """The .humbug folder is never a place to copy to."""
+        outside = tmp_path / "a.txt"
+        outside.write_text("a", encoding="utf-8")
+        with pytest.raises(ValueError):
+            _act(mindspace, "copy_in", ".humbug", sources=[str(outside)])
+
+    def test_a_folder_is_not_copied_into_itself(self, mindspace):
+        """A folder of the mindspace dropped into a folder inside it is refused."""
+        os.makedirs(_path(mindspace, "docs", "inner"))
+        with pytest.raises(ValueError, match="into itself"):
+            _act(mindspace, "copy_in", "docs/inner", sources=[_path(mindspace, "docs")])
+
+    def test_only_full_paths_are_copied_in(self, mindspace):
+        """A source given relative to somewhere is refused."""
+        with pytest.raises(ValueError):
+            _act(mindspace, "copy_in", "", sources=["relative.txt"])
+
+
 class TestDuplicating:
     """Duplicating files."""
 

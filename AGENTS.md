@@ -684,7 +684,10 @@ in the change journal before it is made, and the record cancelled if it fails, s
 panel can undo it: a new folder as a creation, a new file as a write of its empty content, a
 file's rename and duplicate as the Qt Files panel records them, and a deletion through
 `Mindspace.remove_path`.  A file or folder dragged onto another folder is moved there (`move`),
-recorded as a rename is; a folder's rename or move is not recorded.  Deleting, moving, and a rename
+recorded as a rename is; a folder's rename or move is not recorded.  Files and folders dragged
+in from the system are copied into the folder they are dropped on (`copy_in`, by their full paths,
+which only the window's shell can give), recorded as the creation of each folder and the write of
+each file in one group, so one undo removes the copy; nothing is copied over what is there.  Deleting, moving, and a rename
 that changes a file's extension are confirmed by the window first (`file_confirm`).  Undo is not
 offered.  A rename or move gives the models of the tabs it moves their new path too
 (`UITabs.follow_rename`), so an editor saves, and a conversation writes, where the file now is.
@@ -806,7 +809,9 @@ switches it, with unchanged regions folded if the user asks.  Settings, a conver
 and About open in a modal (`src/ui/modal.ts`; the settings dialog is `src/settings-dialog.ts`).
 The Files panel's first row is the mindspace, it marks the focused tab's file and opens the
 folders it is in, and it is a tree the arrow keys move through; a row is dragged onto a folder to
-move it, or onto a conversation's prompt to attach it.  A file's tab has the path to it above it
+move it, or onto a conversation's prompt to attach it, and files dragged in from the system are
+copied in.  A scroll the user asks for, such as a prompt marker's, Jump to Latest or a find
+match, glides there (`src/glide.ts`).  A file's tab has the path to it above it
 (`breadcrumbs` in `src/files.ts`), whose folders show themselves in the Files panel.  A tab is
 dragged along its row or onto another column, and a row of tabs that does not fit lists them all
 from a button at its end.  The View menu's Keyboard Shortcuts (`src/shortcut-sheet.ts`, from the
