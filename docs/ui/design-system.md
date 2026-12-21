@@ -140,7 +140,8 @@ How the panes use the tokens and components, so a new pane looks like the others
   work joined to its right edge (a pulsing brand dot while responding, a still warning dot while
   one waits for the user), and the conversation button on the right.  Its height is
   `--hb-titlebar-height`; on a Mac it starts after `--hb-titlebar-inset`, the room the window's
-  own buttons take.
+  own buttons take.  Its controls act on an open mindspace, so over the mindspace picker, and while
+  the window connects, the bar is empty.
 - **The file tree.** The mindspace is the first row, in small capitals.  The row the keyboard is on
   is shaded; the focused tab's file takes the brand tint and a gradient bar on its left.
 

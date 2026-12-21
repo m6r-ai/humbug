@@ -107,6 +107,19 @@ describe("what the Qt desktop offers", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("shows the title bar's controls only over the open mindspace, not over the mindspace picker", async () => {
+    const { page } = session;
+    const search = page.locator(".hb-titlebar-search");
+    assert.equal(await search.isVisible(), true);
+    await command(session, "openMindspace");
+    await page.locator(".picker").waitFor();
+    assert.equal(await search.isVisible(), false);
+    assert.equal(await page.locator(".hb-titlebar button:visible").count(), 0);
+    await page.locator(".picker button", { hasText: "Cancel" }).click();
+    await page.locator(".hb-workbench-body").waitFor();
+    assert.equal(await search.isVisible(), true);
+  });
+
   test("shows the open tabs as an overview and a carousel, to choose one or close one", async () => {
     const { page } = session;
     const views = page.locator(".tab-views");

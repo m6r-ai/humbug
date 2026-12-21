@@ -32,6 +32,10 @@ export class TitleBar {
   private readonly searchName: HTMLElement;
   private readonly activity: HTMLButtonElement;
   private readonly controls: HTMLElement[];
+  /** Whether the controls are shown, which they are only over an open mindspace's workbench. */
+  private controlsShown = false;
+  private responding = 0;
+  private waiting = 0;
 
   constructor(actions: TitleBarActions, mac: boolean, searchShortcut: string) {
     this.backButton = makeButton({ label: t("Go Back"), icon: "back", kind: "ghost", size: "sm", iconOnly: true, onClick: () => actions.back() });
@@ -67,19 +71,31 @@ export class TitleBar {
         h("div", { className: "hb-titlebar-chat", children: [chat, more] }),
       ],
     });
-    this.setActivity(0, 0);
+    this.showControls(false);
   }
 
-  /** Name the open mindspace in the search box, or show no controls when none is open. */
+  /** Name the open mindspace in the search box. */
   setMindspace(name: string | null): void {
     this.searchName.textContent = name === null ? "Humbug" : t("Search {name}", { name });
-    for (const control of this.controls) {
-      control.hidden = name === null;
-    }
-
     if (name === null) {
       this.setActivity(0, 0);
     }
+  }
+
+  /**
+   * Show the controls, or leave the bar empty.
+   *
+   * They act on an open mindspace's tabs and conversations, so they are shown
+   * only over its workbench: never over the mindspace picker, or while the
+   * window is connecting or has lost Humbug.
+   */
+  showControls(shown: boolean): void {
+    this.controlsShown = shown;
+    for (const control of this.controls) {
+      control.hidden = !shown;
+    }
+
+    this.setActivity(this.responding, this.waiting);
   }
 
   /** Enable Back and Forward as there are tabs to go to. */
@@ -90,8 +106,10 @@ export class TitleBar {
 
   /** Show how many conversations are at work, marking those that wait for the user. */
   setActivity(responding: number, waiting: number): void {
+    this.responding = responding;
+    this.waiting = waiting;
     const count = responding + waiting;
-    this.activity.hidden = count === 0;
+    this.activity.hidden = count === 0 || !this.controlsShown;
     this.activity.dataset.state = waiting > 0 ? "waiting" : "responding";
     const respondingText = plural(responding, "{count} responding", "{count} responding");
     const waitingText = plural(waiting, "{count} waiting for approval", "{count} waiting for approval");

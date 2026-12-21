@@ -830,7 +830,7 @@ content security policy allows inline styles; scripts and workers still come onl
   (`src/workbench/title-bar.ts`) runs across the top: Back and Forward through the tabs focused, a
   search box naming the mindspace that opens the Quick Switcher, the number of conversations
   responding or waiting for an approval (a menu of them), and New Conversation with a menu of the
-  conversation commands.  On a Mac it is the window's title bar (`windowFrame` in
+  conversation commands, shown only over an open mindspace's workbench, never over the picker.  On a Mac it is the window's title bar (`windowFrame` in
   `electron/shell.ts`); elsewhere the system's frame is above it.  The Tab Overview and the Tab
   Carousel (`src/tab-views.ts`, with the order, keyboard moves and carousel positions in
   `src/tab-cards.ts`) show every open tab as a card, from the View menu, their shortcuts or the

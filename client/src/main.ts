@@ -571,6 +571,7 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
 }
 
 function showStatus(text: string): void {
+  titleBar.showControls(false);
   app.replaceChildren(element("div", "status", text));
 }
 
@@ -629,6 +630,7 @@ let pickingForNewWindow = false;
 
 function showPicker(newWindow = false): void {
   pickingForNewWindow = newWindow;
+  titleBar.showControls(false);
   app.replaceChildren(picker.element);
   picker.start(layout !== null && layout.mindspace !== "", newWindow);
 }
@@ -667,6 +669,7 @@ function showWorkspace(mindspace: string): void {
   const body = element("div", "hb-workbench-body");
   body.append(rail, sidebar, sidebarSash, workspace);
   app.replaceChildren(body, statusBar.element);
+  titleBar.showControls(true);
   showPanel(panelIndex);
   if (sidebarHidden) {
     setSidebarHidden(true);
