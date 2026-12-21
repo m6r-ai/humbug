@@ -21,6 +21,12 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, qInstallMessageHandler
 from PySide6.QtGui import QColor, QMouseEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
+from context.context_info import ContextInfo
+from ai_transcript_conversation import AITranscriptConversation
+from context_model_setup import conversation_interaction_log, register_model_factories
+from conversation_context.conversation_context import ConversationContext
+from editor_context.editor_context import EditorContext, create_editor_context
+
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.tab_manager.tab_overview import TabOverviewEntry
 from desktop.user.user_manager import UserManager
@@ -90,10 +96,12 @@ def mindspace_sandbox(qapp, tmp_path, monkeypatch):
     UserManager._instance = None  # pylint: disable=protected-access
 
     manager = MindspaceManager()
-    manager._home_config = str(tmp_path / "mindspace.json")  # pylint: disable=protected-access
     path = str(tmp_path / "mindspace")
     manager.create_mindspace(path, [])
     manager.open_mindspace(path)
+
+    # Contexts get their models from the registry, as the application arranges at startup.
+    register_model_factories(manager.mindspace(), lambda: None)
 
     yield MindspaceSandbox(
         manager=manager,
@@ -101,7 +109,7 @@ def mindspace_sandbox(qapp, tmp_path, monkeypatch):
         conversations_dir=manager.mindspace().conversations_dir(),
     )
 
-    manager._release_claim()  # pylint: disable=protected-access
+    manager.close_mindspace()
     MindspaceManager._instance = None  # pylint: disable=protected-access
     UserManager._instance = None  # pylint: disable=protected-access
 
@@ -173,3 +181,39 @@ def settle(qapp):
             time.sleep(0.01)
 
     return _settle
+
+
+def make_editor_context(
+    path: str = "", content: str | None = None, read_only: bool = False, context_id: str = "t1"
+) -> EditorContext:
+    """
+    Build an editor context as the registry would when the context opens.
+
+    Args:
+        path: The file the editor shows, or empty for an untitled file.
+        content: Text the editor shows instead of reading the file, or None.
+        read_only: True for a view of content that must not be written back.
+        context_id: The context's identifier.
+
+    Returns:
+        The editor context, writing through the desktop mindspace's journal.
+    """
+    info = ContextInfo(
+        context_id=context_id, context_type="editor", path=path, title="", is_modified=False, read_only=read_only,
+    )
+    parameters = {} if content is None else {"content": content}
+    return create_editor_context(info, parameters, MindspaceManager().mindspace())
+
+
+def make_conversation_context(transcript: AITranscriptConversation, context_id: str = "c1") -> ConversationContext:
+    """
+    Build a conversation context for a transcript, as the registry would when the context opens.
+
+    Args:
+        transcript: The conversation the context holds.
+        context_id: The context's identifier.
+
+    Returns:
+        The conversation context, recording its activity in the desktop mindspace's interaction log.
+    """
+    return ConversationContext(context_id, transcript, conversation_interaction_log(MindspaceManager().mindspace()))

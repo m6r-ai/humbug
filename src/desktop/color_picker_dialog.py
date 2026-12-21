@@ -11,10 +11,11 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, QPointF, QRectF, QSize, Signal, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen
 
+from user.color_theme import ColorTheme
+
 from desktop.color_role import ColorRole
 from desktop.language.language_manager import LanguageManager
 from desktop.style_manager import StyleManager
-from desktop.color_theme import ColorTheme
 
 
 # Theme the app falls back to when the saved theme currently in use is deleted.

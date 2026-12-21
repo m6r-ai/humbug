@@ -14,7 +14,7 @@ from PySide6.QtGui import (
 
 from diff import DiffParseError, DiffMatchError, DiffValidationError, DiffApplicationError
 from diff_context.diff_context import DiffContext
-from editor_context.editor_context_document import EditorContextDocument
+from editor_context.editor_context import EditorContext
 from mindspace.journal_entry import JournalActor
 from mindspace.mindspace_settings import MindspaceSettings
 from preview_context.preview_context import PreviewContext
@@ -45,34 +45,35 @@ class EditorWidget(QPlainTextEdit):
 
     def __init__(
         self,
-        path: str = "",
+        editor_context: EditorContext,
         untitled_number: int | None = None,
         parent: QWidget | None = None,
-        read_only: bool = False,
     ) -> None:
         """
         Initialize the editor widget.
 
         Args:
-            path: Optional file path to load
+            editor_context: The context model whose document this widget edits.  Its
+                document gives the path, the content, and whether it is a read-only
+                view of something that must not be written back, such as an earlier
+                version of a file
             untitled_number: Optional untitled file number for new files
             parent: Optional parent widget
-            read_only: Whether the content is a view of something that must not be
-                written back, such as an earlier version of a file
         """
         super().__init__(parent)
         self._logger = logging.getLogger("EditorWidget")
         self.setObjectName("EditorWidget")
 
+        # Plain-Python model (source of truth for the backend)
+        self._editor_context = editor_context
+        self._editor_document = editor_context.document()
+
         # File state
-        self._path = path
+        self._path = self._editor_document.path()
         self._untitled_number = untitled_number
-        self._read_only = read_only
+        self._read_only = self._editor_document.read_only()
         self._last_save_content = ""
         self._is_modified = False
-
-        # Plain-Python model (source of truth for the backend)
-        self._editor_document = EditorContextDocument(path=path, read_only=read_only)
 
         # Editor settings
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)  # No word wrap for code
@@ -81,7 +82,7 @@ class EditorWidget(QPlainTextEdit):
         # Enable standard scrollbars
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.setReadOnly(read_only)
+        self.setReadOnly(self._read_only)
 
         self._style_manager = StyleManager()
         self._last_highlights_version = self._style_manager.highlights_version()
@@ -148,9 +149,8 @@ class EditorWidget(QPlainTextEdit):
         self.textChanged.connect(self._on_text_changed)
         self.cursorPositionChanged.connect(self._on_cursor_position_changed)
 
-        # Load file if path provided
-        if self._path:
-            self._load_file()
+        # Show the document the context model loaded
+        self._show_document()
 
         # Update syntax highlighting based on path
         self._update_syntax_from_path()
@@ -158,26 +158,17 @@ class EditorWidget(QPlainTextEdit):
         # Update auto-backup based on current mindspace settings
         self._update_auto_backup_from_settings()
 
-    def _load_file(self) -> None:
-        """Load content from file path."""
-        if not self._path or not os.path.exists(self._path):
-            return
+    def _show_document(self) -> None:
+        """
+        Show the document's content, keeping any change it holds that is not yet saved.
 
-        try:
-            # Undecodable bytes are replaced rather than raising, so files that are
-            # not valid UTF-8 still open (matching the diff and conversation views).
-            with open(self._path, 'r', encoding='utf-8', errors='replace') as f:
-                content = f.read()
-
-        except OSError as e:
-            self._logger.error("Failed to load file '%s': %s", self._path, str(e))
-            return
-
-        self._editor_document.set_text(content)
-        self._editor_document.mark_saved()
-        self.setPlainText(content)
-        self._last_save_content = self.toPlainText()
-        self._set_modified(False)
+        The document may hold changes made while no view showed it, so the modified
+        state is the document's rather than assumed.
+        """
+        modified = self._editor_document.is_modified()
+        self.setPlainText(self._editor_document.to_plain_text())
+        self._last_save_content = self._editor_document.saved_content() if modified else self.toPlainText()
+        self._set_modified(modified)
 
     def refresh_content(self) -> None:
         """
@@ -475,23 +466,6 @@ class EditorWidget(QPlainTextEdit):
         """Close the editor widget and clean up resources."""
         self._cleanup_backup_files()
 
-    def set_content(self, content: str) -> None:
-        """
-        Show content that did not come from the file at the path.
-
-        Used for a read-only view of an earlier version of a file, where the text
-        exists only in the change journal.  The document is marked saved so the
-        view does not claim unsaved changes.
-
-        Args:
-            content: The text to display.
-        """
-        self.setPlainText(content)
-        self._editor_document.set_text(content)
-        self._last_save_content = content
-        self._is_modified = False
-        self._set_modified(False)
-
     def save_file(self, actor: JournalActor = JournalActor.HUMAN, conversation: str = "") -> bool:
         """
         Save the current file.
@@ -511,32 +485,8 @@ class EditorWidget(QPlainTextEdit):
             return self.save_file_as()
 
         content = self.toPlainText()
-
-        mindspace = self._mindspace_manager.mindspace()
-        journal = mindspace.journal_target(self._path)
-        journal_entry = None
-        if journal is not None:
-            file_journal, relative_path = journal
-            journal_entry = file_journal.record_write(
-                self._path,
-                relative_path,
-                content.encode('utf-8'),
-                actor,
-                conversation,
-            )
-
-        try:
-            with open(self._path, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-        except OSError:
-            if journal_entry is not None:
-                mindspace.file_journal().void_entries([journal_entry])
-
-            raise
-
         self._editor_document.set_text(content)
-        self._editor_document.mark_saved()
+        self._editor_context.write_to_file(actor, conversation)
         self._last_save_content = content
         self._set_modified(False)
 
@@ -1986,15 +1936,6 @@ class EditorWidget(QPlainTextEdit):
 
         return info
 
-    def editor_document(self) -> EditorContextDocument:
-        """
-        Return the plain-Python document model.
-
-        Returns:
-            The EditorContextDocument owned by this widget.
-        """
-        return self._editor_document
-
     def get_editor_info(self) -> dict[str, Any]:
         """
         Get editor metadata and document information.
@@ -2344,7 +2285,7 @@ class EditorWidget(QPlainTextEdit):
                 context_type="preview",
                 path=self._path,
                 title=os.path.basename(self._path),
-                initial_model=line,
+                parameters={"line": line},
             )
 
     def _open_in_diff(self, line: int) -> None:
@@ -2371,5 +2312,5 @@ class EditorWidget(QPlainTextEdit):
                 context_type="diff",
                 path=self._path,
                 title=os.path.basename(self._path),
-                initial_model=line,
+                parameters={"line": line},
             )

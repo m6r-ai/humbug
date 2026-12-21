@@ -1,13 +1,70 @@
 """Editor context model."""
 
-from collections.abc import Callable
 import logging
-from typing import Any
+import os
+from typing import Any, Protocol
 
+from context.context_info import ContextInfo
 from diff import DiffParseError, DiffMatchError, DiffValidationError, DiffApplicationError
 from editor_context.editor_context_document import EditorContextDocument
 
 from mindspace.journal_entry import JournalActor
+from mindspace.mindspace import Mindspace
+
+
+class EditorContextView(Protocol):
+    """The operations on an editor that only a frontend showing it can perform."""
+
+    def get_cursor_info(self) -> dict[str, Any]:
+        """Return the cursor position and selection."""
+
+    def get_selected_text(self) -> str:
+        """Return the selected text."""
+
+    def get_editor_info(self) -> dict[str, Any]:
+        """Return editor metadata, including what only the view knows (language, untitled number)."""
+
+    def goto_line(self, line: int, column: int = 1) -> None:
+        """Move the cursor to a position and bring it into view."""
+
+    def apply_unified_diff(self, diff_text: str) -> dict[str, Any]:
+        """Apply a diff through the editing surface, so it joins the view's undo history."""
+
+    def save_for_actor(self, actor: JournalActor, conversation: str) -> bool:
+        """Save the buffer on behalf of an actor, returning True on success."""
+
+
+def apply_diff_to_document(document: EditorContextDocument, diff_text: str) -> dict[str, Any]:
+    """
+    Apply a unified diff to a document, all of it or none of it.
+
+    Args:
+        document: The document to change.
+        diff_text: Unified diff format text.
+
+    Returns:
+        Dictionary with success, message, hunks_applied, and error_details keys.
+    """
+    try:
+        result = document.apply_diff(diff_text)
+
+    except (DiffParseError, DiffMatchError, DiffValidationError, DiffApplicationError) as e:
+        error_details = getattr(e, 'error_details', None) or {
+            'phase': 'diff_application',
+            'reason': str(e),
+        }
+        return {
+            'success': False,
+            'message': str(e),
+            'error_details': error_details,
+        }
+
+    return {
+        'success': result.success,
+        'message': result.message,
+        'hunks_applied': result.hunks_applied,
+        'error_details': result.error_details,
+    }
 
 
 class EditorContext:
@@ -19,22 +76,19 @@ class EditorContext:
     searching, diffing, and applying diffs.
 
     Operations that depend on a frontend widget's cursor or viewport
-    (get_cursor_info, get_selected_text, goto_line, save) are delegated to
-    optional callbacks supplied by the frontend at construction time.  A
-    headless backend supplies ``None`` for these callbacks and the methods
-    return sensible defaults or operate on the document directly.
+    (get_cursor_info, get_selected_text, goto_line) are performed by
+    whichever view a frontend has attached, as are edits and saves, so they
+    join the view's undo history and its file-watching.  With no view
+    attached, the methods return sensible defaults or operate on the document
+    directly.  See ADR-0026.
     """
 
     def __init__(
         self,
         context_id: str,
         document: EditorContextDocument,
-        get_cursor_info_cb: Callable[[], dict[str, Any]] | None = None,
-        get_selected_text_cb: Callable[[], str] | None = None,
-        get_editor_info_cb: Callable[[], dict[str, Any]] | None = None,
-        save_cb: Callable[[JournalActor, str], bool] | None = None,
-        on_goto_line: Callable[[int, int], None] | None = None,
-        on_apply_diff: Callable[[str], dict[str, Any]] | None = None,
+        mindspace: Mindspace,
+        initial_position: tuple[int, int] | None = None,
     ) -> None:
         """
         Initialise the editor context.
@@ -43,40 +97,49 @@ class EditorContext:
             context_id: Stable identifier issued by the ContextRegistry.
             document: The ``EditorContextDocument`` model that owns the text content
                 and file state.
-            get_cursor_info_cb: Optional callable returning cursor position
-                and selection info.  Provided by the front end; a
-                headless backend leaves this ``None``.
-            get_selected_text_cb: Optional callable returning the currently
-                selected text.  Provided by the front end.
-            get_editor_info_cb: Optional callable returning editor metadata
-                (language, untitled_number, etc.).  Provided by the front end.
-                When ``None``, a minimal dict is built from the document.
-            save_cb: Optional callable that takes the actor performing the save
-                and the conversation it belongs to, writes the document to disk,
-                and returns ``True`` on success.  When ``None``, the document's
-                ``save_to_disk`` is used directly, with no record of who made the
-                change.
-            on_goto_line: Optional callable(line, column) that scrolls the
-                viewport to the target position.  A headless backend leaves
-                this ``None`` and the method validates only.
-            on_apply_diff: Optional callable(diff_text) -> result dict that
-                applies the diff via the frontend widget (which also handles
-                cursor and scroll).  When ``None``, the diff is applied
-                directly to the ``EditorContextDocument``.
+            mindspace: The mindspace model, whose change journal records every write.
+            initial_position: (line, column) a view should show first, or None.
         """
         self._context_id = context_id
         self._document = document
-        self._get_cursor_info_cb = get_cursor_info_cb
-        self._get_selected_text_cb = get_selected_text_cb
-        self._get_editor_info_cb = get_editor_info_cb
-        self._save_cb = save_cb
-        self._on_goto_line = on_goto_line
-        self._on_apply_diff = on_apply_diff
+        self._mindspace = mindspace
+        self._initial_position = initial_position
+        self._view: EditorContextView | None = None
         self._logger = logging.getLogger("EditorContext")
 
     def context_id(self) -> str:
         """Return the stable context identifier."""
         return self._context_id
+
+    def document(self) -> EditorContextDocument:
+        """Return the document a view edits."""
+        return self._document
+
+    def initial_position(self) -> tuple[int, int] | None:
+        """Return the (line, column) a view should show first, or None."""
+        return self._initial_position
+
+    def attach_view(self, view: EditorContextView) -> None:
+        """
+        Make a frontend's view the one this editor's view operations act on.
+
+        Args:
+            view: The view now showing this editor.
+        """
+        self._view = view
+
+    def detach_view(self, view: EditorContextView) -> None:
+        """
+        Stop acting on a view that is going away.
+
+        A view that is no longer the attached one is ignored, so a replacement
+        attached first is never detached by the view it replaced.
+
+        Args:
+            view: The view that is going away.
+        """
+        if self._view is view:
+            self._view = None
 
     def save_content_state(self) -> dict[str, Any]:
         """
@@ -117,15 +180,15 @@ class EditorContext:
         """
         Return current cursor position and selection information.
 
-        Delegates to the frontend callback if supplied.  In headless mode,
-        returns a default cursor state (line 1, column 1, no selection).
+        Asks the attached view.  With no view, returns a default cursor state
+        (line 1, column 1, no selection).
 
         Returns:
             Dictionary with line, column, has_selection, and optional
             selection_start/end and selected_text keys.
         """
-        if self._get_cursor_info_cb is not None:
-            return self._get_cursor_info_cb()
+        if self._view is not None:
+            return self._view.get_cursor_info()
 
         return {
             'line': 1,
@@ -137,15 +200,15 @@ class EditorContext:
         """
         Return editor metadata and document information.
 
-        Delegates to the frontend callback if supplied.  In headless mode,
-        builds a minimal dict from the ``EditorContextDocument``.
+        Asks the attached view.  With no view, builds a minimal dict from the
+        ``EditorContextDocument``.
 
         Returns:
             Dictionary with line_count, language, language_id, encoding,
             is_modified, file_path, and untitled_number.
         """
-        if self._get_editor_info_cb is not None:
-            return self._get_editor_info_cb()
+        if self._view is not None:
+            return self._view.get_editor_info()
 
         return {
             'line_count': self._document.block_count(),
@@ -185,14 +248,13 @@ class EditorContext:
         """
         Return the currently selected text.
 
-        Delegates to the frontend callback if supplied.  In headless mode,
-        returns an empty string.
+        Asks the attached view.  With no view, returns an empty string.
 
         Returns:
             Selected text, or empty string if no selection.
         """
-        if self._get_selected_text_cb is not None:
-            return self._get_selected_text_cb()
+        if self._view is not None:
+            return self._view.get_selected_text()
 
         return ''
 
@@ -222,10 +284,10 @@ class EditorContext:
         This operation is atomic — either all hunks apply successfully or
         none do.
 
-        If an ``on_apply_diff`` callback is supplied (frontend path), the
-        callback applies the diff via the frontend widget and returns a
-        result dict.  Otherwise the diff is applied directly to the
-        ``EditorContextDocument`` (headless path).
+        If a view is attached, it applies the diff through its editing
+        surface (which also handles cursor and scroll) and returns a result
+        dict.  Otherwise the diff is applied directly to the
+        ``EditorContextDocument``.
 
         Args:
             diff_text: Unified diff format text.
@@ -234,63 +296,94 @@ class EditorContext:
             Dictionary with success, message, hunks_applied, and
             error_details keys.
         """
-        if self._on_apply_diff is not None:
-            return self._on_apply_diff(diff_text)
+        if self._view is not None:
+            return self._view.apply_unified_diff(diff_text)
 
-        try:
-            result = self._document.apply_diff(diff_text)
-
-        except (DiffParseError, DiffMatchError, DiffValidationError, DiffApplicationError) as e:
-            error_details = getattr(e, 'error_details', None) or {
-                'phase': 'diff_application',
-                'reason': str(e),
-            }
-            return {
-                'success': False,
-                'message': str(e),
-                'error_details': error_details,
-            }
-
-        return {
-            'success': result.success,
-            'message': result.message,
-            'hunks_applied': result.hunks_applied,
-            'error_details': result.error_details,
-        }
+        return apply_diff_to_document(self._document, diff_text)
 
     def save(self, actor: JournalActor = JournalActor.HUMAN, conversation: str = "") -> bool:
         """
         Save the current editor content to file.
 
-        Delegates to the frontend save callback if supplied.  In headless
-        mode, saves directly via ``EditorContextDocument.save_to_disk``.
+        Asks the attached view, so the save goes through the same path as one
+        the user makes.  With no view, writes the document with
+        ``write_to_file``.
 
         Args:
-            actor: Who is performing the save, recorded by the frontend so the
-                change can be attributed.
+            actor: Who is performing the save, recorded in the change journal so
+                the change can be attributed.
             conversation: Identifier of the conversation the save belongs to, or
                 an empty string when it was not made on a conversation's behalf.
 
         Returns:
             True if the save was successful.
         """
-        if self._save_cb is not None:
-            return self._save_cb(actor, conversation)
+        if self._view is not None:
+            return self._view.save_for_actor(actor, conversation)
 
         try:
-            self._document.save_to_disk()
+            self.write_to_file(actor, conversation)
             return True
 
-        except OSError:
+        except (OSError, ValueError):
             return False
+
+    def write_to_file(self, actor: JournalActor, conversation: str) -> None:
+        """
+        Write the document to its path, recording the change in the change journal.
+
+        This is the one place an editor's content reaches its file.  The journal
+        entry is written first and voided if the write fails, so the journal never
+        claims a change that did not happen.
+
+        Args:
+            actor: Who is performing the save, recorded in the change journal.
+            conversation: Identifier of the conversation the save belongs to, or
+                an empty string when it was not made on a conversation's behalf.
+
+        Raises:
+            ValueError: If the document has no path or is a read-only view.
+            OSError: If the file cannot be written.
+        """
+        path = self._document.path()
+        if not path:
+            raise ValueError("the document has no file path")
+
+        if self._document.read_only():
+            raise ValueError("the document is a read-only view and cannot be written back")
+
+        content = self._document.to_plain_text()
+
+        journal = self._mindspace.journal_target(path)
+        journal_entry = None
+        if journal is not None:
+            file_journal, relative_path = journal
+            journal_entry = file_journal.record_write(
+                path,
+                relative_path,
+                content.encode('utf-8'),
+                actor,
+                conversation,
+            )
+
+        try:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(content)
+
+        except OSError:
+            if journal_entry is not None:
+                self._mindspace.file_journal().void_entries([journal_entry])
+
+            raise
+
+        self._document.mark_saved()
 
     def goto_line(self, line: int, column: int = 1) -> None:
         """
-        Request that the frontend move the cursor to a specific line and column.
+        Request that the attached view move the cursor to a specific line and column.
 
-        Validates the position against the document, then fires the
-        ``on_goto_line`` callback if one was supplied.  A headless backend
-        leaves the callback as ``None`` and this method validates only.
+        Validates the position against the document, then asks the attached
+        view to move.  With no view attached this method validates only.
 
         Args:
             line:   Target line number (1-indexed).
@@ -316,5 +409,36 @@ class EditorContext:
         if column > line_length + 1:
             raise ValueError(f"column ({column}) exceeds line length ({line_length})")
 
-        if self._on_goto_line is not None:
-            self._on_goto_line(line, column)
+        if self._view is not None:
+            self._view.goto_line(line, column)
+
+
+def create_editor_context(info: ContextInfo, parameters: dict[str, Any], mindspace: Mindspace) -> EditorContext:
+    """
+    Build the model for an editor context as it opens or is restored.
+
+    The document holds the open parameters' content when there is some, which is
+    how text that is not on disk, such as an earlier version of a file, arrives.
+    Otherwise it is read from the file at the path, when there is one.
+
+    Args:
+        info: The context being opened.
+        parameters: The open parameters or restored content state: optional
+            content, and when opening, an optional line and column to show first.
+        mindspace: The mindspace model, whose change journal records every write.
+
+    Returns:
+        The editor context.
+    """
+    content = parameters.get("content")
+    document = EditorContextDocument(path=info.path, content=content or "", read_only=info.read_only)
+    if content is None and info.path and os.path.exists(info.path):
+        try:
+            document.load_from_disk()
+
+        except OSError as e:
+            logging.getLogger("EditorContext").error("Failed to load file '%s': %s", info.path, str(e))
+
+    line = parameters.get("line")
+    initial_position = (line, parameters.get("column", 1)) if line is not None else None
+    return EditorContext(info.context_id, document, mindspace, initial_position)

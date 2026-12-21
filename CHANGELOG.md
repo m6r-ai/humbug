@@ -58,6 +58,19 @@ Bug fixes:
   AI never asked for appeared with no explanation.  The prompt now names the URL that was redirected.
 - A tool call that asked for approval more than once, such as an HTTP request whose redirect targets each
   need approving, showed only the first prompt.  Every request is now shown.
+- A diff opened from the Journal panel to compare a recorded version with the current file compared
+  against the last commit instead after the mindspace was closed and reopened.  It now still compares
+  against the recorded version.
+- After a previewed file changed, the AI's preview search kept searching the content the tab had when it
+  was opened, so it could miss text the tab was showing or report text that was gone.  It now searches
+  what the tab shows.
+- A conversation's model, temperature or reasoning settings, changed since its last message, were
+  saved with the session but not restored, so the conversation came back with the mindspace's
+  defaults after Humbug was restarted.  They are now restored.
+- Clicking a change in the Journal panel and then double-clicking it opened the recorded version again
+  instead of keeping the tab already showing it.
+- Keystrokes the AI sends to a terminal now prompt a check for changed files, as your own typing
+  already did, rather than waiting for the next periodic check.
 
 ## v59 (2026-11-07)
 

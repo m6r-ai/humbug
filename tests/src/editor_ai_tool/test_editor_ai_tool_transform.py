@@ -387,11 +387,8 @@ class TestEditorAIToolTransform:
         path.write_text("hello world", encoding='utf-8')
 
         document = EditorContextDocument(path=str(path), content="hello world")
-        context = EditorContext(
-            context_id="test-tab-id",
-            document=document,
-            save_cb=lambda _actor, _conversation: False
-        )
+        context = EditorContext(context_id="test-tab-id", document=document, mindspace=mock_mindspace)
+        mock_mindspace.journal_target.side_effect = OSError("the journal could not be written")
         registry = MagicMock()
         registry.get_model.return_value = context
         mock_mindspace.contexts.return_value = registry

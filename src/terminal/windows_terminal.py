@@ -411,28 +411,3 @@ class WindowsTerminal(TerminalBase):
                     return
 
                 raise
-
-    def transfer_to(self, other: 'TerminalBase') -> None:
-        """Transfer Windows terminal ownership."""
-        other_terminal = cast(WindowsTerminal, other)
-
-        other_terminal._process_id = self._process_id
-        other_terminal._process_name = self._process_name
-        other_terminal._process_handle = self._process_handle
-        other_terminal._thread_handle = self._thread_handle
-        other_terminal._pty_handle = self._pty_handle
-        other_terminal._pipe_in = self._pipe_in
-        other_terminal._pipe_out = self._pipe_out
-        other_terminal._main_fd = self._main_fd
-        other_terminal._running = True
-
-        # Clear our state without closing handles
-        self._process_id = None
-        self._process_name = ""
-        self._process_handle = None
-        self._thread_handle = None
-        self._pty_handle = None
-        self._pipe_in = None
-        self._pipe_out = None
-        self._main_fd = None
-        self._running = False

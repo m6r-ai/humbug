@@ -12,11 +12,11 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtCore import QFileInfo
 
 from conversation_dag import first_user_prompt
+from user.user_file_sort_order import UserFileSortOrder
 from desktop.conversation_sidebar.conversation_sidebar_index import ConversationSidebarIndex
 from desktop.language.language_manager import LanguageManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.sidebar.sidebar_tree_icon_provider import SidebarTreeIconProvider
-from desktop.user.user_file_sort_order import UserFileSortOrder
 from desktop.user.user_manager import UserManager
 
 

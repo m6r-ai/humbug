@@ -14,12 +14,26 @@ import tempfile
 import pytest
 from PySide6.QtWidgets import QDialog, QWidget
 
+from user.instance_registry import InstanceRegistry
+
 from desktop.language.en.en_strings import get_english_strings
 from desktop.language.language_strings import LanguageStrings
 from desktop.main_window import MainWindow
 from desktop.message_box import MessageBoxButton, MessageBoxType
-from desktop.user.instance_registry import InstanceRegistry
 from mindspace.mindspace_error import MindspaceError, MindspaceExistsError
+
+
+class FakeChangePoller:
+    """Stands in for the mindspace change poller, recording whether it is running."""
+
+    def __init__(self) -> None:
+        self.running = False
+
+    def start(self) -> None:
+        self.running = True
+
+    def stop(self) -> None:
+        self.running = False
 
 
 class FakeMindspaceManager:
@@ -32,6 +46,10 @@ class FakeMindspaceManager:
         self.is_mindspace = True
         self.create_error: Exception | None = None
         self.created: list[tuple[str, list[str]]] = []
+        self.poller = FakeChangePoller()
+
+    def change_poller(self) -> FakeChangePoller:
+        return self.poller
 
     def get_last_mindspace(self) -> str | None:
         return self._last_mindspace
@@ -215,6 +233,12 @@ class TestOpenMindspacePathRegistersTheOpenMindspace:
                 MainWindow._open_mindspace_path(host, mindspace_path)  # pylint: disable=protected-access
 
             assert registered_path(host._instance_registry) == mindspace_path  # pylint: disable=protected-access
+
+    def test_starts_checkpointing_the_mindspace_it_opens(self, host):
+        with tempfile.TemporaryDirectory() as mindspace_path:
+            MainWindow._open_mindspace_path(host, mindspace_path)  # pylint: disable=protected-access
+
+            assert host._mindspace_manager.poller.running  # pylint: disable=protected-access
 
 
 class FakeMessageBox:

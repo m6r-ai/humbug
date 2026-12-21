@@ -2,19 +2,19 @@
 
 import os
 import logging
-from typing import Any, cast
+from typing import Any
 
 from PySide6.QtCore import Qt, QUrl, QRegularExpression
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from context.context_registry import ContextRegistry
-from preview_context.preview_context import PreviewContext
+from preview_context.preview_context import PreviewContext, follow_preview_link
+from preview_context.preview_error import PreviewError
 
 from desktop.language.language_manager import LanguageManager
 from desktop.message_box import MessageBox, MessageBoxType
 from desktop.mindspace.mindspace_manager import MindspaceManager
-from desktop.preview_tab.preview_error import PreviewError
 from desktop.preview_tab.preview_widget import PreviewWidget
 from desktop.status_message import StatusMessage
 from desktop.style_manager import StyleManager
@@ -30,6 +30,7 @@ class PreviewTab(TabBase):
         self,
         tab_id: str,
         path: str,
+        preview_context: PreviewContext,
         parent: QWidget | None = None
     ) -> None:
         """
@@ -38,11 +39,13 @@ class PreviewTab(TabBase):
         Args:
             tab_id: Unique identifier for this tab, or a UUID will be generated if not provided.
             path: Full path to preview file
+            preview_context: The context model this tab shows, which owns the content
             parent: Optional parent widget
         """
         super().__init__(tab_id, parent)
         self._logger = logging.getLogger("PreviewTab")
         self._path = path
+        self._preview_context = preview_context
 
         # Create layout
         layout = QVBoxLayout(self)
@@ -60,7 +63,7 @@ class PreviewTab(TabBase):
 
         # Create preview content widget
         mindspace_manager = MindspaceManager()
-        self._preview_content_widget = PreviewWidget(path, mindspace_manager, self)
+        self._preview_content_widget = PreviewWidget(path, preview_context, mindspace_manager, self)
         self._preview_content_widget.status_updated.connect(self.update_status)
         self._preview_content_widget.open_link.connect(self._on_open_link)
         self._preview_content_widget.edit_file.connect(self._on_edit_file)
@@ -93,16 +96,13 @@ class PreviewTab(TabBase):
         """Return the tool name for this tab type."""
         return "preview"
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
-        """Register the PreviewContext with the registry."""
-        preview_context = PreviewContext(
-            context_id=self._tab_id,
-            path=self._path,
-            content_blocks=self.get_content_blocks(),
-            on_scroll_to_position=self.scroll_to_content_position,
-            on_scroll_to_line=self.scroll_to_line,
-        )
-        registry.register_model(self._tab_id, preview_context)
+    def attach_context_models(self, registry: ContextRegistry) -> None:
+        """Attach this tab as the view of its PreviewContext."""
+        self._preview_context.attach_view(self)
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """Stop being the view of this tab's PreviewContext."""
+        self._preview_context.detach_view(self)
 
     def on_path_renamed(self, new_path: str) -> None:
         """Update path and emit a new tab bar label after a file rename."""
@@ -168,26 +168,12 @@ class PreviewTab(TabBase):
             url: The URL or file path to open
         """
         try:
-            # Try to resolve the link path
-            resolved_path = self._preview_content_widget.resolve_link(cast(str, self._path), url)
-            if resolved_path is not None:
-                mindspace_manager = MindspaceManager()
-                if mindspace_manager.has_mindspace():
-                    contexts = mindspace_manager.mindspace().contexts()
-                    existing = contexts.get_by_path_and_type(resolved_path, "preview")
-                    if existing:
-                        contexts.focus(existing.context_id)
+            mindspace_manager = MindspaceManager()
+            if not mindspace_manager.has_mindspace():
+                return
 
-                    else:
-                        norm_path = os.path.normpath(resolved_path)
-                        contexts.open(
-                            context_type="preview",
-                            path=resolved_path,
-                            title=os.path.basename(norm_path),
-                            is_ephemeral=True,
-                            requester_id=self._tab_id,
-                        )
-
+            contexts = mindspace_manager.mindspace().contexts()
+            if follow_preview_link(self._preview_context, url, contexts, self._tab_id):
                 return
 
             # Otherwise, it's an external link - open in browser
@@ -257,6 +243,7 @@ class PreviewTab(TabBase):
             self.stop_file_watching()
 
         self._path = path
+        self._preview_context.set_path(path)
         self._preview_content_widget.set_path(path)
 
         # Start watching new path
@@ -306,13 +293,14 @@ class PreviewTab(TabBase):
         return {
             "tab_id": self._tab_id,
             "path": self._path,
+            "preview_context": self._preview_context,
             "metadata": metadata,
         }
 
     @classmethod
     def rebuild_from_migration_state(cls, state: dict, parent: QWidget) -> 'PreviewTab':
         """Create a replacement preview tab carrying state from a column move."""
-        tab = cls(state["tab_id"], state["path"], parent)
+        tab = cls(state["tab_id"], state["path"], state["preview_context"], parent)
         metadata = state["metadata"]
 
         try:
@@ -453,15 +441,6 @@ class PreviewTab(TabBase):
             Dictionary containing preview metadata
         """
         return self._preview_content_widget.get_preview_info()
-
-    def get_content_blocks(self) -> list[tuple[Any, str]]:
-        """
-        Return the cached raw content blocks for the PreviewContext.
-
-        Returns:
-            List of (PreviewContentType, str) tuples from the last load.
-        """
-        return self._preview_content_widget.get_content_blocks()
 
     def search_content(
         self,

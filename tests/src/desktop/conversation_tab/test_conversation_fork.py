@@ -8,6 +8,7 @@ import pytest
 from ai import AIMessage, AIMessageSource
 from ai_transcript_conversation import AITranscriptConversation
 from desktop.conversation_tab.conversation_widget import ConversationWidget
+from tests.src.desktop.conftest import make_conversation_context
 
 # pylint: disable=protected-access
 
@@ -17,7 +18,7 @@ def conversation(qapp, mindspace_sandbox):
     """A conversation widget holding two prompts and a response to each."""
     transcript_path = os.path.join(mindspace_sandbox.conversations_dir, "test.conv")
     transcript = AITranscriptConversation(transcript_path)
-    widget = ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    widget = ConversationWidget(make_conversation_context(transcript))
 
     history = widget._ai_conversation.get_conversation_history()
     messages = [
@@ -31,7 +32,7 @@ def conversation(qapp, mindspace_sandbox):
         history.add_message(message)
 
     widget._load_message_history(
-        history.get_messages(), True, attachments=history.attachments()
+        history.get_messages()
     )
     widget.resize(1000, 700)
     widget.show()

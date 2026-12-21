@@ -97,11 +97,3 @@ class TerminalBase(ABC):
             Platform string (e.g., 'linux', 'darwin', 'win32')
         """
         return sys.platform
-
-    def transfer_to(self, other: 'TerminalBase') -> None:
-        """
-        Transfer terminal ownership to another terminal instance.
-
-        Args:
-            other: Terminal instance to transfer to
-        """

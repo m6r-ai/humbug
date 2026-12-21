@@ -20,6 +20,7 @@ from ai_tool import AIToolResult
 from ai_transcript_conversation import AITranscriptConversation
 from desktop.conversation_tab.conversation_message import ConversationMessage
 from desktop.conversation_tab.conversation_widget import ConversationWidget
+from tests.src.desktop.conftest import make_conversation_context
 
 
 def _write_history(transcript_path: str, messages: list[AIMessage]) -> None:
@@ -36,7 +37,7 @@ def _make_widget(transcript_path: str) -> ConversationWidget:
     transcript = AITranscriptConversation(transcript_path)
     transcript.set_conversation_history(AITranscriptConversation(transcript_path).read())
 
-    widget = ConversationWidget(transcript_path, ai_transcript_conversation=transcript)
+    widget = ConversationWidget(make_conversation_context(transcript))
     widget.resize(1000, 800)
     widget.show()
 

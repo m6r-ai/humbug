@@ -5,10 +5,11 @@
 import pytest
 from PySide6.QtWidgets import QMainWindow, QWidget
 
+from user.onboarding_tour_status import OnboardingTourStatus
+from user.user_settings import UserSettings
+
 from desktop.tour.tour_controller import CURRENT_TOUR_VERSION, TourController
 from desktop.tour.tour_step import TourStep
-from desktop.user.onboarding_tour_status import OnboardingTourStatus
-from desktop.user.user_settings import UserSettings
 
 
 class _FakeUserManager:
