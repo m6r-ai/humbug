@@ -75,8 +75,18 @@ declare global {
     __humbugCapture?: (area: { x: number; y: number; width: number; height: number }) => Promise<unknown>;
     /** Tell the window's shell which language its menu bar is in; absent outside it. */
     __humbugLanguage?: (chosen: string) => void;
+    /** Tell the window's shell which mindspaces were opened recently, for its menu bar; absent outside it. */
+    __humbugRecentMindspaces?: (paths: string[]) => void;
+    /** Ask the system to choose a folder, giving its path, or null if the user cancelled; absent outside the window's shell. */
+    __humbugChooseFolder?: () => Promise<unknown>;
   }
 }
+
+/** What the window's shell reports when the user chooses a recent mindspace from its menu bar, followed by its path. */
+const RECENT_MINDSPACE_COMMAND = "openRecentMindspace:";
+
+/** The mindspaces Humbug last said were opened recently, most recent first, leaving out the open one. */
+let recentMindspaces: string[] = [];
 
 type Placement = "top" | "center" | "bottom";
 
@@ -456,20 +466,16 @@ const picker = new MindspacePicker(
         return;
       }
 
+      // The new window opens the mindspace; this one goes back to its own.
       send({ type: "open_in_new_window", path });
-      if (layout !== null && layout.mindspace !== "") {
-        showWorkspace(layout.mindspace);
-        render();
-      }
+      picker.close();
+      titleBar.showControls(layout !== null && layout.mindspace !== "");
     },
     settings: () => showSettings(),
+    chooseFolder: window.__humbugChooseFolder === undefined ? null : chooseFolder,
   },
-  () => {
-    if (layout !== null && layout.mindspace !== "") {
-      showWorkspace(layout.mindspace);
-      render();
-    }
-  },
+  // The picker can only be cancelled over an open mindspace, which is still there behind it.
+  () => titleBar.showControls(true),
 );
 const systemLight = window.matchMedia("(prefers-color-scheme: light)");
 let theme: WindowTheme = "system";
@@ -628,11 +634,26 @@ const reports = new MindspaceReports({
 /** Whether the picker is choosing a mindspace to open in a new window. */
 let pickingForNewWindow = false;
 
+/**
+ * Ask the system to choose a folder, giving its path, or null if the user cancelled or the shell sent something else.
+ */
+async function chooseFolder(): Promise<string | null> {
+  const chosen = await window.__humbugChooseFolder?.();
+  return typeof chosen === "string" && chosen !== "" ? chosen : null;
+}
+
+/**
+ * Open the mindspace picker in a modal: over the open mindspace, or, with none open, over Humbug's mark.
+ */
 function showPicker(newWindow = false): void {
   pickingForNewWindow = newWindow;
   titleBar.showControls(false);
-  app.replaceChildren(picker.element);
-  picker.start(layout !== null && layout.mindspace !== "", newWindow);
+  const open = layout !== null && layout.mindspace !== "";
+  if (!open) {
+    app.replaceChildren(h("div", { className: "picker-backdrop", children: [humbugLogo(120)] }));
+  }
+
+  picker.start(open, newWindow);
 }
 
 /**
@@ -1021,6 +1042,16 @@ declare global {
 }
 
 window.__humbugCommand = (id: string): void => {
+  // Only a mindspace Humbug said was recent is opened, whatever the shell sends.
+  if (id.startsWith(RECENT_MINDSPACE_COMMAND)) {
+    const path = id.slice(RECENT_MINDSPACE_COMMAND.length);
+    if (recentMindspaces.includes(path)) {
+      send({ type: "open_mindspace", path });
+    }
+
+    return;
+  }
+
   if (runner.isNewChoice(id, performance.now())) {
     commandAction(id)?.();
   }
@@ -1695,7 +1726,11 @@ function connect(url: string): void {
         if (message.mindspace === "") {
           forgetMindspace();
           layout = message;
-          showPicker();
+          // A layout sent again while the picker is open leaves what the user has typed or browsed to.
+          if (!picker.isOpen()) {
+            showPicker();
+          }
+
           return;
         }
 
@@ -1706,7 +1741,10 @@ function connect(url: string): void {
           journalPanel.reset();
           trashPanel.reset();
           searchPanel.reset();
+          picker.close();
           showWorkspace(message.mindspace);
+          // The open mindspace is left out of the recent ones, so the menu bar's list changes with it.
+          send({ type: "list_mindspaces" });
           const name = message.mindspace.split(/[\\/]/).filter((part) => part !== "").pop() ?? message.mindspace;
           filesPanel.start(name);
           previewPanel.start(name);
@@ -1717,7 +1755,9 @@ function connect(url: string): void {
         return;
 
       case "mindspaces":
+        recentMindspaces = message.recent;
         picker.showRecent(message);
+        window.__humbugRecentMindspaces?.(message.recent);
         return;
 
       case "user_settings":

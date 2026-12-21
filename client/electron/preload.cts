@@ -11,6 +11,16 @@ electron.contextBridge.exposeInMainWorld("__humbugLanguage", (language: unknown)
   electron.ipcRenderer.send("humbug:language", language),
 );
 
+// The mindspaces opened recently, for the menu bar's Recent Mindspaces.
+electron.contextBridge.exposeInMainWorld("__humbugRecentMindspaces", (paths: unknown): void =>
+  electron.ipcRenderer.send("humbug:recent", paths),
+);
+
+// The system's folder chooser, for the mindspace picker: the folder chosen, or null.
+electron.contextBridge.exposeInMainWorld("__humbugChooseFolder", (): Promise<unknown> =>
+  electron.ipcRenderer.invoke("humbug:chooseFolder"),
+);
+
 // A picture of an area of the window, as a data URL, for the tab overview's cards.
 electron.contextBridge.exposeInMainWorld("__humbugCapture", (area: unknown): Promise<unknown> =>
   electron.ipcRenderer.invoke("humbug:capture", area),

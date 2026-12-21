@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import { accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, pageFile, windowFrame } from "./shell.ts";
+import { RECENT_PREFIX, accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, pageFile, recentPaths, windowFrame } from "./shell.ts";
 import type { MenuDefinition, MenuGroup } from "./shell.ts";
 
 const MENUS = JSON.parse(readFileSync(new URL("../src/menu.json", import.meta.url), "utf-8")) as MenuGroup[];
@@ -85,6 +85,66 @@ describe("menuTemplate", () => {
     const [item] = menuTemplate(menus, false, (id) => chosen.push(id))[0].submenu as MenuItemConstructorOptions[];
     (item.click as () => void)();
     assert.deepEqual(chosen, ["save"]);
+  });
+});
+
+describe("Recent Mindspaces", () => {
+  const menus: MenuGroup[] = [
+    { title: "Mindspace", items: [{ id: "recentMindspaces", label: "Recent Mindspaces…", fr: "Espaces mentaux récents…" }] },
+  ];
+
+  function recentMenu(recent: string[], mac = true, chosen: string[] = []): MenuItemConstructorOptions {
+    const [item] = menuTemplate(menus, mac, (id) => chosen.push(id), "EN", recent)[0].submenu as MenuItemConstructorOptions[];
+    return item;
+  }
+
+  test("is a submenu of the recent mindspaces, each by its folder's name, in the order given", () => {
+    const item = recentMenu(["/work/alpha", "C:\\projects\\beta\\"]);
+    assert.equal(item.label, "Recent Mindspaces");
+    assert.equal(item.enabled, true);
+    assert.deepEqual(labels(item.submenu as MenuItemConstructorOptions[]), ["alpha", "beta"]);
+  });
+
+  test("names mindspaces whose folders share a name by their whole paths", () => {
+    const item = recentMenu(["/work/app", "/home/app", "/work/site"]);
+    assert.deepEqual(labels(item.submenu as MenuItemConstructorOptions[]), ["/work/app", "/home/app", "site"]);
+  });
+
+  test("choosing a mindspace reports it by its path", () => {
+    const chosen: string[] = [];
+    const [first] = recentMenu(["/work/alpha"], true, chosen).submenu as MenuItemConstructorOptions[];
+    (first.click as () => void)();
+    assert.deepEqual(chosen, [`${RECENT_PREFIX}/work/alpha`]);
+  });
+
+  test("is disabled when no mindspace was opened recently", () => {
+    const item = recentMenu([]);
+    assert.equal(item.enabled, false);
+    assert.deepEqual(item.submenu, []);
+  });
+
+  test("shows an ampersand in a folder's name as itself on every platform", () => {
+    assert.deepEqual(labels(recentMenu(["/work/R&D"], true).submenu as MenuItemConstructorOptions[]), ["R&D"]);
+    assert.deepEqual(labels(recentMenu(["/work/R&D"], false).submenu as MenuItemConstructorOptions[]), ["R&&D"]);
+  });
+
+  test("is named in the menu bar's language", () => {
+    const [item] = menuTemplate(menus, true, () => undefined, "FR", [])[0].submenu as MenuItemConstructorOptions[];
+    assert.equal(item.label, "Espaces mentaux récents");
+  });
+});
+
+describe("recentPaths", () => {
+  test("takes a list of paths, at most twenty of them", () => {
+    assert.deepEqual(recentPaths(["/a", "/b"]), ["/a", "/b"]);
+    const many = Array.from({ length: 30 }, (_, index) => `/m${index}`);
+    assert.deepEqual(recentPaths(many), many.slice(0, 20));
+  });
+
+  test("refuses anything that is not a list of paths", () => {
+    for (const value of [null, "/a", [1], ["/a", ""], ["x".repeat(5000)], { 0: "/a" }]) {
+      assert.equal(recentPaths(value), null);
+    }
   });
 });
 

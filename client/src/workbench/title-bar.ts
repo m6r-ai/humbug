@@ -61,13 +61,15 @@ export class TitleBar {
     });
     more.setAttribute("aria-haspopup", "menu");
     more.classList.add("hb-titlebar-more");
-    this.controls = [this.backButton, this.forwardButton, this.search, chat, more];
+    // The search box's outline is drawn around the centre, so the centre is hidden with it.
+    const centre = h("div", { className: "hb-titlebar-centre", children: [this.search, this.activity] });
+    this.controls = [this.backButton, this.forwardButton, centre, chat, more];
     this.element = h("header", {
       className: `hb-titlebar hb-chrome${mac ? " hb-titlebar-mac" : ""}`,
       attributes: { "aria-label": t("Title bar") },
       children: [
         h("div", { className: "hb-titlebar-nav", children: [this.backButton, this.forwardButton] }),
-        h("div", { className: "hb-titlebar-centre", children: [this.search, this.activity] }),
+        centre,
         h("div", { className: "hb-titlebar-chat", children: [chat, more] }),
       ],
     });

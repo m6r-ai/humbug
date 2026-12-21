@@ -451,6 +451,10 @@
   width: min(520px, calc(100vw - 48px));
 }
 
+.hb-modal-large {
+  width: min(680px, calc(100vw - 48px));
+}
+
 .hb-modal-wide {
   width: min(960px, calc(100vw - 48px));
   height: min(680px, calc(100vh - 64px));

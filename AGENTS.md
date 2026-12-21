@@ -731,7 +731,7 @@ server first (`quit`): if an editor has unsaved changes or a conversation is res
 window confirms with the user (`confirm_quit`), and can save every editor before quitting; a
 save that fails stops the quit.  Once the server has quit, `__main__` closes the window.  It refuses to start if the window has not
 been built.  With no mindspace to open, or one that cannot be opened, it starts with none, and
-the window shows the mindspace picker.
+the window shows the mindspace picker, which cannot then be dismissed until one is chosen.
 
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and
@@ -775,9 +775,7 @@ a named slot stands for Electron's own items: `edit` (undo and the clipboard) an
 platform, with the clipboard's shortcuts left to the page except on a Mac so a terminal keeps
 Control-C, and `app`, `fullscreen` and `window` for the items macOS expects, and for nothing
 elsewhere.  A shortcut marked `bare` holds no Command or Control, as Qt's Alt+Down for Next
-Message does.  Of the Qt desktop's menu items, the window does not have Recent Mindspaces (the
-picker lists them), Open in New Window, Mindspace Log, Humbug Shell, Token Usage, the tab
-overview and carousel, Check for Updates, the tour, or prompt markers.  It has no Close Window, whose Command-W would take the page's Close
+Message does.  Of the Qt desktop's menu items, the window does not have Humbug Shell, Check for Updates, the tour, or prompt markers.  It has no Close Window, whose Command-W would take the page's Close
 Tab.  The shell tells the page which command was chosen (`__humbugCommand`), and cannot grey out
 a command that cannot be done then: the page does nothing instead.  The page also runs a
 shortcut it sees, before a tab's own keys, as in the Qt desktop, except when the command cannot
@@ -835,8 +833,15 @@ content security policy allows inline styles; scripts and workers still come onl
   Carousel (`src/tab-views.ts`, with the order, keyboard moves and carousel positions in
   `src/tab-cards.ts`) show every open tab as a card, from the View menu, their shortcuts or the
   rail; a card is chosen, dragged up or deleted to close its tab.  A card's picture is taken by the
-  shell (`humbug:capture`, the one request the page can make of it besides the address, checked by
-  `captureArea`): of the page's own window only, a moment after a tab is drawn.
+  shell (`humbug:capture`, checked by `captureArea`): of the page's own window only, a moment after
+  a tab is drawn.  Besides the address and pictures, the page asks the shell only to name its
+  language and recent mindspaces for the menu bar (`humbug:language`, `humbug:recent`) and to show
+  the system's folder chooser for the mindspace picker (`humbug:chooseFolder`), which gives the
+  page only the folder the user chose.
+- The mindspace picker (`src/picker.ts`) is a modal: over the open mindspace, which Cancel and
+  Escape go back to, or, with none open, over Humbug's mark, and then it cannot be dismissed
+  until a mindspace is chosen.  It offers the recent mindspaces, a typed path, Browse… (the
+  system's folder chooser) and the server's folder listing.
 - Message decoding (`src/protocol.ts`, which checks every message from the server before
   it is used), layout, address, editing, highlighting, settings-choice and terminal-frame
   logic, finding text in a tab (`src/find.ts`), the Files panel's folder tree (`src/files.ts`), where a tab can move (`src/tab-moves.ts`),

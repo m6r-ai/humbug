@@ -128,4 +128,5 @@ export const PART: Record<string, [french: string, arabic: string]> = {
 
   // ui/notifications.ts
   "Dismiss": ["Ignorer", "تجاهل"],
+  "Browse…": ["Parcourir…", "استعراض…"],
 };

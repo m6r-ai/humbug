@@ -123,9 +123,11 @@ response and keeps what had arrived.
   the tour.
 - The tab overview's and carousel's pictures of the tabs are taken by the window's shell a moment
   after a tab is drawn, so a tab that has not been shown since the window opened, or since the
-  theme changed, has its icon instead.  Recent Mindspaces opens the mindspace picker, which
-  lists them, rather than a submenu, because the menu bar is fixed when the window starts; for the
-  same reason saved colour themes are chosen in the colour picker rather than the View menu.
+  theme changed, has its icon instead.  Recent Mindspaces is a submenu the shell rebuilds whenever
+  the page passes on Humbug's recent list (at each mindspace it opens, and whenever the picker asks);
+  unlike the Qt desktop's, it does not disable a mindspace another instance has open.  Saved colour
+  themes are chosen in the colour picker rather than the View menu, which the shell does not
+  rebuild for them.
 - The Mindspace Log and Token Usage open in a modal rather than a tab.  The window records token
   usage itself (`UsageRecorder`), as the Qt conversation tab does.
 - The settings dialog offers the mindspace's automatic backup and prompt markers, and update

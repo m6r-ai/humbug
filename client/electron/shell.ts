@@ -60,6 +60,63 @@ export function nameIn(english: string, translated: Translated, language: MenuLa
 /** The id of the menu bar's Quit command, which the shell asks the page about itself. */
 export const QUIT_ID = "quit";
 
+/** The id of the menu bar's Recent Mindspaces command, which the shell shows as a submenu of the mindspaces themselves. */
+export const RECENT_ID = "recentMindspaces";
+
+/** What the shell reports when the user chooses a recent mindspace, followed by its path.  The page matches it. */
+export const RECENT_PREFIX = "openRecentMindspace:";
+
+/** The most recent mindspaces the menu bar lists, and the longest path it takes for one. */
+const MAX_RECENT = 20;
+const MAX_RECENT_PATH = 4096;
+
+/**
+ * Return the recent mindspaces the page sent, most recent first, or null if what it sent is not a list of them.
+ */
+export function recentPaths(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const paths = value.slice(0, MAX_RECENT);
+  return paths.every((entry) => typeof entry === "string" && entry !== "" && entry.length <= MAX_RECENT_PATH)
+    ? (paths as string[])
+    : null;
+}
+
+/**
+ * Return the last name in a folder's path.
+ */
+function folderName(folder: string): string {
+  const parts = folder.split(/[\\/]/).filter((part) => part !== "");
+  return parts[parts.length - 1] ?? folder;
+}
+
+/**
+ * Return the Recent Mindspaces submenu: each mindspace by its folder's name, or by its whole path where two share a name.
+ *
+ * It is disabled when there are none, as the Qt desktop's is.  Elsewhere than
+ * a Mac an ampersand marks a menu's access key, so one in a path is doubled to
+ * be shown as itself.
+ */
+function recentMenu(
+  command: MenuCommand,
+  recent: string[],
+  mac: boolean,
+  choose: (id: string) => void,
+  language: MenuLanguage,
+): MenuItemConstructorOptions {
+  const names = recent.map(folderName);
+  const submenu = recent.map((folder, index): MenuItemConstructorOptions => {
+    const shared = names.filter((name) => name === names[index]).length > 1;
+    const label = shared ? folder : names[index];
+    return { label: mac ? label : label.replace(/&/g, "&&"), click: () => choose(`${RECENT_PREFIX}${folder}`) };
+  });
+  // The command opens the picker, so its name ends in an ellipsis; a submenu's does not.
+  const label = nameIn(command.label, command, language).replace(/…$/, "");
+  return { id: RECENT_ID, label, submenu, enabled: submenu.length > 0 };
+}
+
 const KEY_NAMES: Record<string, string> = {
   Comma: ",",
   Period: ".",
@@ -158,16 +215,19 @@ function menuItems(
   mac: boolean,
   choose: (id: string) => void,
   language: MenuLanguage,
+  recent: string[],
 ): MenuItemConstructorOptions[] {
   const entries: (MenuItemConstructorOptions | "separator")[] = [];
   for (const definition of definitions) {
     if (typeof definition === "string") {
       entries.push(...namedItems(definition, mac));
     } else if ("items" in definition) {
-      const submenu = menuItems(definition.items, mac, choose, language);
+      const submenu = menuItems(definition.items, mac, choose, language, recent);
       if (submenu.length > 0) {
         entries.push({ label: nameIn(definition.title, definition, language), submenu });
       }
+    } else if (definition.id === RECENT_ID) {
+      entries.push(recentMenu(definition, recent, mac, choose, language));
     } else {
       const { id } = definition;
       const label = nameIn(definition.label, definition, language);
@@ -198,16 +258,18 @@ function menuItems(
  *
  * It has the Qt desktop's menus, with the commands the window has.  It has no
  * Close Window, whose Command-W would take the page's Close Tab, and no Reload,
- * which would drop the page's connection to Humbug.
+ * which would drop the page's connection to Humbug.  Recent Mindspaces lists
+ * the mindspaces the page last said were recent.
  */
 export function menuTemplate(
   menus: MenuGroup[],
   mac: boolean,
   choose: (id: string) => void,
   language: MenuLanguage = "EN",
+  recent: string[] = [],
 ): MenuItemConstructorOptions[] {
   return menus.flatMap((menu) => {
-    const submenu = menuItems(menu.items, mac, choose, language);
+    const submenu = menuItems(menu.items, mac, choose, language, recent);
     return submenu.length > 0 ? [{ label: nameIn(menu.title, menu, language), submenu }] : [];
   });
 }

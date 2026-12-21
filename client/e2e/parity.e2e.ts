@@ -107,6 +107,18 @@ describe("what the Qt desktop offers", () => {
     await page.keyboard.press("Escape");
   });
 
+  test("opens the mindspace picker in a modal over the open mindspace, which Escape closes", async () => {
+    const { page } = session;
+    await command(session, "openMindspace");
+    const modal = page.locator("dialog.hb-modal", { has: page.locator(".picker") });
+    await modal.waitFor();
+    assert.equal(await modal.locator(".hb-modal-title").textContent(), "Open a Mindspace");
+    assert.equal(await modal.locator("button", { hasText: "Browse…" }).isVisible(), true);
+    assert.equal(await page.locator(".hb-workbench-body").isVisible(), true);
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+  });
+
   test("shows the title bar's controls only over the open mindspace, not over the mindspace picker", async () => {
     const { page } = session;
     const search = page.locator(".hb-titlebar-search");
@@ -115,8 +127,9 @@ describe("what the Qt desktop offers", () => {
     await page.locator(".picker").waitFor();
     assert.equal(await search.isVisible(), false);
     assert.equal(await page.locator(".hb-titlebar button:visible").count(), 0);
-    await page.locator(".picker button", { hasText: "Cancel" }).click();
-    await page.locator(".hb-workbench-body").waitFor();
+    assert.equal(await page.locator(".hb-titlebar-centre").isVisible(), false);
+    await page.locator("dialog.hb-modal button", { hasText: "Cancel" }).click();
+    await page.locator(".picker").waitFor({ state: "detached" });
     assert.equal(await search.isVisible(), true);
   });
 

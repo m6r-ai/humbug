@@ -227,7 +227,7 @@ try {
   await shoot(page, "empty");
 
   await command(page, "closeMindspace");
-  await page.locator(".picker-panel").waitFor();
+  await page.locator(".picker").waitFor();
   await page.waitForTimeout(400);
   await shoot(page, "picker");
 } finally {

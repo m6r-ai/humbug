@@ -2,9 +2,9 @@ import { fstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BrowserWindow, Menu, app, ipcMain, nativeImage, net, protocol, session } from "electron";
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, net, protocol, session } from "electron";
 
-import { MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, windowFrame } from "./shell.ts";
+import { MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, recentPaths, windowFrame } from "./shell.ts";
 import type { MenuGroup, MenuLanguage } from "./shell.ts";
 
 /**
@@ -143,6 +143,15 @@ function openWindow(url: string): void {
   // A picture of part of the window, for the tab overview's cards.  Only the
   // window's own page may ask, only for an area of itself, and it is given a
   // small image of what it already shows.
+  // The system's folder chooser, for the mindspace picker's Browse; the page is given only the folder the user chose.
+  ipcMain.handle("humbug:chooseFolder", async (event) => {
+    if (event.sender !== opened.webContents) {
+      return null;
+    }
+
+    const chosen = await dialog.showOpenDialog(opened, { properties: ["openDirectory", "createDirectory"] });
+    return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+  });
   ipcMain.handle("humbug:capture", async (event, value: unknown) => {
     const area = captureArea(value);
     if (event.sender !== opened.webContents || area === null) {
@@ -213,13 +222,24 @@ function main(): void {
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
     const menus = JSON.parse(readFileSync(path.join(root, "src", "menu.json"), "utf-8")) as MenuGroup[];
     const choose = (id: string): void => (id === QUIT_ID ? askToQuit() : runCommand(id));
-    const build = (language: MenuLanguage): void => Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(menus, mac, choose, language)));
-    build("EN");
+    let language: MenuLanguage = "EN";
+    let recent: string[] = [];
+    const build = (): void => Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(menus, mac, choose, language, recent)));
+    build();
     // The page says which language it is drawn in, and the menu bar follows.
     ipcMain.on("humbug:language", (event, value: unknown) => {
-      const language = MENU_LANGUAGES.find((known) => known === value);
-      if (window !== null && event.sender === window.webContents && language !== undefined) {
-        build(language);
+      const chosen = MENU_LANGUAGES.find((known) => known === value);
+      if (window !== null && event.sender === window.webContents && chosen !== undefined) {
+        language = chosen;
+        build();
+      }
+    });
+    // The page says which mindspaces were opened recently, for Recent Mindspaces to list.
+    ipcMain.on("humbug:recent", (event, value: unknown) => {
+      const paths = recentPaths(value);
+      if (window !== null && event.sender === window.webContents && paths !== null) {
+        recent = paths;
+        build();
       }
     });
     // A packaged app's Dock icon is its bundle's; Electron run from the build shows Electron's own without this.

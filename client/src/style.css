@@ -1464,38 +1464,32 @@ kbd {
   resize: none;
 }
 
-.picker {
+/* With no mindspace open, the picker's modal is over Humbug's mark, faint on the brand's glow. */
+.picker-backdrop {
   display: flex;
-  overflow: auto;
   flex: 1;
+  align-items: center;
   justify-content: center;
-  padding: 72px var(--hb-space-7) var(--hb-space-8);
   background:
     radial-gradient(ellipse 60% 40% at 50% 0%, var(--hb-brand-soft), transparent 70%),
     var(--hb-bg-canvas);
 }
 
-.picker-panel {
+.picker-backdrop > * {
+  opacity: 0.35;
+  filter: grayscale(0.4);
+}
+
+/* The mindspace picker, in its modal. */
+.picker {
   display: flex;
-  width: 100%;
-  max-width: 680px;
   flex-direction: column;
-  gap: var(--hb-space-4);
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-5) var(--hb-space-6) var(--hb-space-6);
 }
 
-.picker h1 {
-  width: fit-content;
-  margin: 0;
-  background: var(--hb-brand-gradient);
-  background-clip: text;
-  color: transparent;
-  font-size: 32px;
-  font-weight: var(--hb-weight-bold);
-  letter-spacing: -0.02em;
-}
-
-.picker h2 {
-  margin: var(--hb-space-4) 0 0;
+.picker h3 {
+  margin: var(--hb-space-3) 0 0;
   color: var(--hb-text-subtle);
   font-size: var(--hb-text-xs);
   font-weight: var(--hb-weight-bold);
@@ -1506,7 +1500,6 @@ kbd {
 .picker-intro {
   margin: 0;
   color: var(--hb-text-muted);
-  font-size: var(--hb-text-lg);
   line-height: var(--hb-leading-normal);
 }
 
@@ -1516,12 +1509,12 @@ kbd {
 }
 
 .picker-path input {
+  min-width: 0;
   flex: 1;
-  height: var(--hb-control-lg);
 }
 
 .picker-path .hb-button {
-  height: var(--hb-control-lg);
+  flex: none;
 }
 
 .picker-list {
@@ -1535,13 +1528,19 @@ kbd {
 }
 
 .picker-folders {
-  max-height: 320px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+/* The recent mindspaces scroll in the modal rather than lengthening it. */
+.picker-list:not(.picker-folders) {
+  max-height: 240px;
   overflow: auto;
 }
 
 .picker-row {
   display: flex;
-  min-height: 44px;
+  min-height: 38px;
   align-items: center;
   gap: var(--hb-space-4);
   padding: var(--hb-space-2) var(--hb-space-5);
@@ -1609,10 +1608,9 @@ kbd {
   white-space: nowrap;
 }
 
-.picker-footer {
-  display: flex;
-  gap: var(--hb-space-3);
-  margin-top: var(--hb-space-3);
+/* Settings sits at the start of the picker's foot, apart from Cancel at its end. */
+.hb-modal-footer .picker-settings {
+  margin-inline-end: auto;
 }
 
 /* The settings dialog: its pages listed down the left, in two groups, and the page chosen on the right. */
@@ -2132,12 +2130,6 @@ kbd {
 
 .picker-list:empty {
   display: none;
-}
-
-.picker-logo {
-  margin-bottom: var(--hb-space-2);
-  border-radius: var(--hb-radius-lg);
-  box-shadow: var(--hb-shadow-1);
 }
 
 .about {

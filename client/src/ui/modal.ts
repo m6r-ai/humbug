@@ -13,8 +13,10 @@ export interface ModalOptions {
   body: HTMLElement;
   /** The buttons along its foot, if any; the content may have its own. */
   footer?: HTMLElement[];
-  /** A wide modal for content with its own navigation, such as the settings. */
-  size?: "medium" | "wide";
+  /** A wide modal for content with its own navigation, such as the settings; a large one for a longer form. */
+  size?: "medium" | "large" | "wide";
+  /** Whether the user can close it without choosing anything; a modal with nothing behind it to go back to cannot be. */
+  dismissable?: boolean;
   /** Called once it has closed, however that happened. */
   onClose?: () => void;
 }
@@ -44,6 +46,12 @@ export function openModal(options: ModalOptions): Modal {
     attributes: { "aria-labelledby": titleId },
   });
   const close = makeButton({ label: t("Close"), icon: "close", iconOnly: true, kind: "ghost", size: "sm", onClick: () => dialog.close() });
+  if (options.dismissable === false) {
+    close.hidden = true;
+    // Escape asks a dialog to cancel; one that cannot be dismissed stays.
+    dialog.addEventListener("cancel", (event) => event.preventDefault());
+  }
+
   const header = h("header", {
     className: "hb-modal-header",
     children: [
