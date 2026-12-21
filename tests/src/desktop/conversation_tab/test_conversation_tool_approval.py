@@ -12,6 +12,7 @@ from ai_transcript_conversation import AITranscriptConversation
 from desktop.conversation_tab.conversation_message import ConversationMessage
 from desktop.conversation_tab.conversation_widget import ConversationWidget
 from mindspace.mindspace_message import MindspaceMessage
+from tests.src.desktop.conftest import make_conversation_context
 
 _TOOL_CALL = AIToolCall(id="call-1", name="filesystem", arguments={"operation": "write_file"})
 
@@ -20,7 +21,7 @@ def _make_widget(mindspace_sandbox) -> tuple[ConversationWidget, AIConversation]
     """Return a conversation widget backed by a fresh transcript, and its conversation."""
     transcript_path = os.path.join(mindspace_sandbox.conversations_dir, "approval.conv")
     transcript = AITranscriptConversation(transcript_path)
-    widget = ConversationWidget(transcript)
+    widget = ConversationWidget(make_conversation_context(transcript))
 
     return widget, widget._ai_conversation.inner_conversation()  # pylint: disable=protected-access
 

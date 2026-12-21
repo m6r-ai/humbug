@@ -516,6 +516,27 @@ class TestMindspaceClaim:
         assert released is not None
         released.close()
 
+    def test_shutting_down_releases_the_claim(self, session, tmp_path):
+        """Shutting down closes the mindspace and lets another instance open it."""
+        ms_path = _create_openable_mindspace(session, str(tmp_path), "alpha")
+        session.open_mindspace(ms_path)
+
+        session.shut_down()
+
+        assert not session.mindspace().has_mindspace()
+        released = json_store.acquire(session._claim_path(ms_path))
+        assert released is not None
+        released.close()
+
+    def test_shutting_down_keeps_the_mindspace_as_the_last_opened(self, session, tmp_path):
+        """A mindspace open when the process shuts down is the one the next start opens."""
+        ms_path = _create_openable_mindspace(session, str(tmp_path), "alpha")
+        session.open_mindspace(ms_path)
+
+        session.shut_down()
+
+        assert session.get_last_mindspace() == ms_path
+
     def test_switching_mindspaces_releases_the_previous_claim(self, session, tmp_path):
         """Opening a second mindspace gives up the claim on the first."""
         first = _create_openable_mindspace(session, str(tmp_path), "alpha")

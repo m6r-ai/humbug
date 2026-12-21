@@ -8,6 +8,7 @@ import pytest
 from ai import AIMessage, AIMessageSource
 from ai_transcript_conversation import AITranscriptConversation
 from desktop.conversation_tab.conversation_widget import ConversationWidget
+from tests.src.desktop.conftest import make_conversation_context
 
 # pylint: disable=protected-access
 
@@ -23,7 +24,7 @@ def conv_env(mindspace_sandbox):
 def _make_widget(transcript_path: str) -> ConversationWidget:
     """Create a ConversationWidget backed by a fresh transcript."""
     transcript = AITranscriptConversation(transcript_path)
-    return ConversationWidget(transcript)
+    return ConversationWidget(make_conversation_context(transcript))
 
 
 def _two_turn_messages() -> list[AIMessage]:

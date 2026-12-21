@@ -19,6 +19,7 @@ import syntax.parser_imports
 
 from ai import AIConversationHistory
 from ai_transcript_conversation import AITranscriptConversation
+from conversation_context.conversation_context import ConversationContext
 from desktop.conversation_tab.conversation_message import ConversationMessage
 from desktop.conversation_tab.conversation_widget import ConversationWidget
 
@@ -188,7 +189,8 @@ def run(
 
     def construct() -> None:
         transcript = AITranscriptConversation(transcript_path)
-        view = ConversationWidget(transcript)
+        # The benchmark measures the view, so the conversation's activity is not logged.
+        view = ConversationWidget(ConversationContext("bench", transcript, lambda _conversation, _content, _error: None))
         view.resize(1000, 800)
         view.show()
         app.processEvents()

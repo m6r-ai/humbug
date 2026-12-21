@@ -8,7 +8,7 @@ from context.context_info import ContextInfo
 from mindspace.mindspace import Mindspace
 from preview_context import PreviewContext
 from preview_context.preview_content import PreviewContent
-from preview_context.preview_context import create_preview_context
+from preview_context.preview_context import create_preview_context, follow_preview_link
 from preview_context.preview_error import PreviewIOError
 
 
@@ -203,3 +203,55 @@ class TestCreatePreviewContext:
         assert context.context_id() == "ctx-1"
         assert context.path() == path
         assert context.initial_line() == 4
+
+
+class TestFollowPreviewLink:
+    """Following a link in a preview's content."""
+
+    def test_a_relative_link_is_resolved_against_the_previewed_file(self, mindspace) -> None:
+        """A relative link names the path beside the previewed file."""
+        target = _write(mindspace, "other.md", "beta\n")
+        context = _context(mindspace, _write(mindspace, "notes.md", "[x](other.md)\n"))
+
+        assert context.resolve_link("other.md") == target
+
+    def test_a_local_link_opens_an_ephemeral_preview(self, mindspace) -> None:
+        """Following a link to a path opens a temporary preview of it, requested by the preview."""
+        target = _write(mindspace, "other.md", "beta\n")
+        context = _context(mindspace, _write(mindspace, "notes.md", "[x](other.md)\n"))
+        contexts = mindspace.contexts()
+
+        assert follow_preview_link(context, "other.md", contexts, "ctx-1") is True
+
+        opened = contexts.get_by_path_and_type(target, "preview")
+        assert opened is not None
+        assert opened.is_ephemeral
+        assert opened.title == "other.md"
+
+    def test_a_link_to_an_open_preview_focuses_it(self, mindspace) -> None:
+        """Following a link to a path already previewed focuses that preview rather than opening another."""
+        target = _write(mindspace, "other.md", "beta\n")
+        context = _context(mindspace, _write(mindspace, "notes.md", "[x](other.md)\n"))
+        contexts = mindspace.contexts()
+        existing = contexts.open("preview", path=target, title="other.md")
+        contexts.open("preview", path=_write(mindspace, "third.md", ""), title="third.md")
+
+        follow_preview_link(context, "other.md", contexts, "ctx-1")
+
+        assert contexts.current_context_id() == existing
+        assert len(contexts) == 2
+
+    def test_an_external_link_is_left_to_the_frontend(self, mindspace) -> None:
+        """A web link opens nothing, and says so."""
+        context = _context(mindspace, _write(mindspace, "notes.md", "alpha\n"))
+        contexts = mindspace.contexts()
+
+        assert follow_preview_link(context, "https://example.com", contexts, "ctx-1") is False
+        assert len(contexts) == 0
+
+    def test_a_link_to_a_missing_path_is_an_error(self, mindspace) -> None:
+        """A link naming a path that does not exist is reported, and opens nothing."""
+        context = _context(mindspace, _write(mindspace, "notes.md", "alpha\n"))
+
+        with pytest.raises(PreviewIOError):
+            follow_preview_link(context, "missing.md", mindspace.contexts(), "ctx-1")

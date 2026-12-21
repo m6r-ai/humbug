@@ -402,19 +402,6 @@ class PreviewWidget(QWidget):
 
         self._content_blocks = []
 
-    def resolve_link(self, current_path: str, target_path: str) -> str | None:
-        """
-        Resolve a link to an absolute path.
-
-        Args:
-            current_path: Path of the current preview page
-            target_path: Target path from the link
-
-        Returns:
-            Absolute path to the target or None if it's an external link
-        """
-        return self._preview.resolve_link(current_path, target_path)
-
     def set_path(self, new_path: str) -> None:
         """
         Set the path for the preview file.

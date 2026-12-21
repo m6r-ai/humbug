@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QApplication
 from ai import AIMessage, AIMessageSource
 from ai_transcript_conversation import AITranscriptConversation
 from desktop.conversation_tab.conversation_widget import ConversationWidget
+from tests.src.desktop.conftest import make_conversation_context
 
 MESSAGE_COUNT = 160
 
@@ -32,7 +33,7 @@ def _make_widget(transcript_path: str) -> ConversationWidget:
     transcript = AITranscriptConversation(transcript_path)
     transcript.set_conversation_history(history)
 
-    widget = ConversationWidget(transcript)
+    widget = ConversationWidget(make_conversation_context(transcript))
     widget.resize(1000, 800)
     widget.show()
 

@@ -22,7 +22,9 @@ from PySide6.QtGui import QColor, QMouseEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 from context.context_info import ContextInfo
-from context_model_setup import register_model_factories
+from ai_transcript_conversation import AITranscriptConversation
+from context_model_setup import conversation_interaction_log, register_model_factories
+from conversation_context.conversation_context import ConversationContext
 from editor_context.editor_context import EditorContext, create_editor_context
 
 from desktop.mindspace.mindspace_manager import MindspaceManager
@@ -201,3 +203,17 @@ def make_editor_context(
     )
     parameters = {} if content is None else {"content": content}
     return create_editor_context(info, parameters, MindspaceManager().mindspace())
+
+
+def make_conversation_context(transcript: AITranscriptConversation, context_id: str = "c1") -> ConversationContext:
+    """
+    Build a conversation context for a transcript, as the registry would when the context opens.
+
+    Args:
+        transcript: The conversation the context holds.
+        context_id: The context's identifier.
+
+    Returns:
+        The conversation context, recording its activity in the desktop mindspace's interaction log.
+    """
+    return ConversationContext(context_id, transcript, conversation_interaction_log(MindspaceManager().mindspace()))

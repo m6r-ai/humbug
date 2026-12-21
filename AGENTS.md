@@ -190,7 +190,8 @@ registers every tool with `AIToolManager`, together with the path resolver the f
 and document converter tools use and the access lists built from the user's settings.  The
 filesystem denylist always gains the open mindspace's `.humbug/**`.  Every front-end calls
 this rather than registering tools itself, so a new tool, or a change to an access rule, is
-made once.  A new tool is added here, and to the README's capability list.
+made once.  A new tool is added here, and to the README's capability list.  The AI system
+prompt is defined here too (`set_ai_system_prompt`), for the same reason.
 
 ### `src/ai_transcript_conversation/`
 AI transcript and conversation support.
@@ -231,6 +232,15 @@ passed as the `transcript` open parameter, and otherwise reads the transcript at
 starting from the default settings.  On restore it applies the settings saved with the
 session.  `ConversationContextView` is what a frontend implements to be attached as a
 conversation's view.
+
+`ConversationContext` is also what every frontend acts through when the user sends a prompt,
+answers a tool approval, interrupts a tool's wait, retries a failed turn or cancels a turn, and it records the
+conversation's activity in the interaction log (prompts, responses, tool approvals, failures)
+for as long as the context is open, whether or not a view shows it.  A frontend must not call
+the transcript's `submit_message`, `approve_pending_tool_calls`, `retry_last_request` and the like directly, or
+those actions would go unrecorded.  The log is written through a function the factory is given
+(`context_model_setup.conversation_interaction_log`), because `mindspace` depends on this
+module.  `is_displayable` is the one rule for which messages a conversation view shows.
 
 ### `src/conversation_dag/`
 Frontend-agnostic DAG model of the conversation files in a mindspace conversations
@@ -295,7 +305,8 @@ Context model for open diff tabs (`DiffContext`), the sources a diff is loaded f
 (`GitWorkingTreeDiffSource`, `JournalDiffSource`), and the row model a diff view is
 built from (`DiffRow`, `DiffViewBuilder`).  No Qt dependencies.
 `create_diff_context` is the diff type's model factory, and `DiffContextView` is what a
-frontend implements to be attached as a diff's view.
+frontend implements to be attached as a diff's view.  `load_diff` builds the rows a view
+shows, or the message it shows instead; every frontend loads a diff through it.
 
 ### `src/document_converter_ai_tool/`
 AI tool implementation for converting documents between supported formats (e.g. Markdown ↔ DOCX).
@@ -400,7 +411,8 @@ exclusive claim (a `json_store.acquire` lock under `.humbug/`) that refuses a mi
 another instance already has open, the last and recently opened mindspaces in
 `~/.humbug/mindspace.json` (merged on write so every instance's entries survive), and the
 change poller.  Every front-end must open mindspaces through it, or two front-ends could
-hold the same mindspace at once.
+hold the same mindspace at once.  A front-end that is quitting calls `shut_down` rather than
+`close_mindspace`, so the mindspace stays recorded as the last one opened.
 
 The interaction log (`MindspaceInteractions`) is an append-only store of segmented JSON Lines
 files under `.humbug/log/`, addressed by contiguous sequence numbers that start at 1.  It never
@@ -436,7 +448,9 @@ only one for a conversation: a transcript lives under `.humbug/`, which the jour
 covers.  `Mindspace.remove_path()` is the single entry point a removal takes, for the AI's
 filesystem tool and for the desktop panels alike, and it decides between the two with
 `Mindspace.journal_target()`.  Do not add a second removal path, or a second place for
-removed content to survive; see ADR-0021.
+removed content to survive; see ADR-0021.  A conversation, or an empty conversations folder,
+is moved to the trash with `Mindspace.move_to_trash()`, which every front-end's Conversations
+panel uses.
 
 `Mindspace.journalled_path()` is the same scope test without the journal itself, and it is what
 an AI tool calls to classify a request as a change the journal will record.  That classification
@@ -521,9 +535,13 @@ preview's content for a file or directory (`PreviewContent`).  The model owns th
 it reads it when first needed and again whenever a view reloads it, so the AI searches
 what the tab shows.  `create_preview_context` is the preview type's model factory, and
 `PreviewContextView` is what a frontend implements to be attached as a preview's view.
+`follow_preview_link` is what every frontend does when the user follows a link in a
+preview: it opens, or focuses, a preview of the path the link names, and leaves an
+external link to the frontend.
 
 ### `src/syntax/`
-Language-specific syntax highlighting system.
+Language-specific syntax highlighting system.  `TOKEN_STYLES` is the one table of which style
+each kind of token is coloured in; each front-end turns a style number into its theme's colour.
 
 **Language subdirectories:**
 - `bash/`, `batch/`, `c/`, `cpp/`, `csharp/`, `css/`, `diff/`, `go/`, `html/`, `java/`
@@ -546,7 +564,8 @@ process and emulator state and runs the loop that reads the process's output int
 state, so a terminal runs whether or not a view shows it, and a column move only moves the
 view.  `create_terminal_context` is the terminal type's model factory; the process is
 terminated when the context closes.  `TerminalContextView` is what a frontend implements
-to be told about new output.
+to be told about new output.  Input is written to the process in the order `write_input`
+was given it, by one task at a time, so keys that arrive together never overtake each other.
 
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and

@@ -34,6 +34,39 @@ class EditorContextView(Protocol):
         """Save the buffer on behalf of an actor, returning True on success."""
 
 
+def apply_diff_to_document(document: EditorContextDocument, diff_text: str) -> dict[str, Any]:
+    """
+    Apply a unified diff to a document, all of it or none of it.
+
+    Args:
+        document: The document to change.
+        diff_text: Unified diff format text.
+
+    Returns:
+        Dictionary with success, message, hunks_applied, and error_details keys.
+    """
+    try:
+        result = document.apply_diff(diff_text)
+
+    except (DiffParseError, DiffMatchError, DiffValidationError, DiffApplicationError) as e:
+        error_details = getattr(e, 'error_details', None) or {
+            'phase': 'diff_application',
+            'reason': str(e),
+        }
+        return {
+            'success': False,
+            'message': str(e),
+            'error_details': error_details,
+        }
+
+    return {
+        'success': result.success,
+        'message': result.message,
+        'hunks_applied': result.hunks_applied,
+        'error_details': result.error_details,
+    }
+
+
 class EditorContext:
     """
     Model-layer context for an open editor tab.
@@ -266,26 +299,7 @@ class EditorContext:
         if self._view is not None:
             return self._view.apply_unified_diff(diff_text)
 
-        try:
-            result = self._document.apply_diff(diff_text)
-
-        except (DiffParseError, DiffMatchError, DiffValidationError, DiffApplicationError) as e:
-            error_details = getattr(e, 'error_details', None) or {
-                'phase': 'diff_application',
-                'reason': str(e),
-            }
-            return {
-                'success': False,
-                'message': str(e),
-                'error_details': error_details,
-            }
-
-        return {
-            'success': result.success,
-            'message': result.message,
-            'hunks_applied': result.hunks_applied,
-            'error_details': result.error_details,
-        }
+        return apply_diff_to_document(self._document, diff_text)
 
     def save(self, actor: JournalActor = JournalActor.HUMAN, conversation: str = "") -> bool:
         """

@@ -1,20 +1,12 @@
 """Diff widget supporting inline and side-by-side layouts."""
 
-import logging
-import os
-
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QScrollBar, QSplitter, QLabel, QSizePolicy
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent, QResizeEvent
 
-from diff import DiffParser, DiffParseError
-from diff.diff_types import DiffHunk
 from syntax import ProgrammingLanguageUtils
+from diff_context.diff_loader import load_diff
 from diff_context.diff_row import DiffRow, DiffRowType, DiffViewMode
-from diff_context.diff_source import (
-    DiffSourceError, GitWorkingTreeDiffSource, JournalDiffSource,
-)
-from diff_context.diff_view_builder import DiffViewBuilder
 
 from desktop.style_manager import StyleManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
@@ -65,10 +57,9 @@ class DiffWidget(QWidget):
                 recorded for that entry rather than the file at HEAD.
         """
         super().__init__(parent)
-        self._logger = logging.getLogger("DiffWidget")
         self._path = path
         self._mode = mode
-        self._source = self._build_source(journal_sequence)
+        self._journal_sequence = journal_sequence
         self._style_manager = StyleManager()
         self._language_manager = LanguageManager()
         self.setObjectName("DiffWidget")
@@ -429,22 +420,12 @@ class DiffWidget(QWidget):
         )
         saved_scroll = scrollbar.value() if scrollbar is not None else 0
 
-        result = self._fetch_content()
-        if result is None:
+        load = load_diff(self._path, self._journal_sequence, MindspaceManager().mindspace(), self._mode)
+        if load.message is not None:
+            self._show_message(load.message)
             return
 
-        old_lines, new_lines, diff_text = result
-
-        if not diff_text.strip():
-            self._show_message(self._no_changes_message())
-            return
-
-        hunks = self._parse_diff(diff_text)
-        if hunks is None:
-            return
-
-        builder = DiffViewBuilder()
-        self._rows = builder.build(old_lines, new_lines, hunks, mode=self._mode)
+        self._rows = load.rows
 
         language = ProgrammingLanguageUtils.from_file_extension(self._path)
 
@@ -560,52 +541,6 @@ class DiffWidget(QWidget):
         assert self._inline_pane is not None
         return [self._inline_pane]
 
-    def _build_source(
-        self, journal_sequence: int | None
-    ) -> GitWorkingTreeDiffSource | JournalDiffSource:
-        """
-        Choose what this view compares against.
-
-        Args:
-            journal_sequence: The journal entry whose earlier version is the old
-                side, or None to compare the working tree against HEAD.
-        """
-        mindspace_manager = MindspaceManager()
-        if journal_sequence is None:
-            return GitWorkingTreeDiffSource(self._path, mindspace_manager.mindspace_path())
-
-        return JournalDiffSource(self._path, journal_sequence, mindspace_manager.mindspace())
-
-    def _fetch_content(self) -> tuple[list[str], list[str], str] | None:
-        """
-        Retrieve the old content, new content, and diff text from this view's source.
-
-        Returns a tuple of (old_lines, new_lines, diff_text), or None if an
-        error occurred that has already been surfaced via the message label.
-        """
-        try:
-            return self._source.fetch()
-
-        except DiffSourceError as e:
-            self._logger.error("Could not build a diff for '%s': %s", self._path, e)
-            self._show_message(str(e))
-            return None
-
-    def _parse_diff(self, diff_text: str) -> list[DiffHunk] | None:
-        """
-        Parse diff text into hunks.
-
-        Returns the hunk list, or None if parsing failed.
-        """
-        try:
-            parser = DiffParser()
-            return parser.parse(diff_text)
-
-        except DiffParseError as e:
-            self._logger.error("Failed to parse diff for '%s': %s", self._path, e)
-            self._show_message("Could not parse the diff output.")
-            return None
-
     def _show_panes(self) -> None:
         """Switch the display to show the diff panes."""
         self._message_label.hide()
@@ -617,11 +552,6 @@ class DiffWidget(QWidget):
         self._message_label.show()
         self._pane_container.hide()
         self._rows = []
-
-    def _no_changes_message(self) -> str:
-        """Return the message to show when the file is identical to HEAD."""
-        rel = os.path.basename(self._path)
-        return f"No differences — '{rel}' is identical to HEAD."
 
     def _on_left_scrolled(self, value: int) -> None:
         """Propagate left-pane scroll to the right pane and shared scrollbar."""

@@ -2,14 +2,14 @@
 
 import os
 import logging
-from typing import Any, cast
+from typing import Any
 
 from PySide6.QtCore import Qt, QUrl, QRegularExpression
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from context.context_registry import ContextRegistry
-from preview_context.preview_context import PreviewContext
+from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewError
 
 from desktop.language.language_manager import LanguageManager
@@ -168,26 +168,12 @@ class PreviewTab(TabBase):
             url: The URL or file path to open
         """
         try:
-            # Try to resolve the link path
-            resolved_path = self._preview_content_widget.resolve_link(cast(str, self._path), url)
-            if resolved_path is not None:
-                mindspace_manager = MindspaceManager()
-                if mindspace_manager.has_mindspace():
-                    contexts = mindspace_manager.mindspace().contexts()
-                    existing = contexts.get_by_path_and_type(resolved_path, "preview")
-                    if existing:
-                        contexts.focus(existing.context_id)
+            mindspace_manager = MindspaceManager()
+            if not mindspace_manager.has_mindspace():
+                return
 
-                    else:
-                        norm_path = os.path.normpath(resolved_path)
-                        contexts.open(
-                            context_type="preview",
-                            path=resolved_path,
-                            title=os.path.basename(norm_path),
-                            is_ephemeral=True,
-                            requester_id=self._tab_id,
-                        )
-
+            contexts = mindspace_manager.mindspace().contexts()
+            if follow_preview_link(self._preview_context, url, contexts, self._tab_id):
                 return
 
             # Otherwise, it's an external link - open in browser

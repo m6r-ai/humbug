@@ -19,6 +19,7 @@ modules:
 
   ai_tool_setup:
     internal_dependencies:
+      - ai
       - ai_tool
       - clock_ai_tool
       - conversation_ai_tool
@@ -35,6 +36,7 @@ modules:
       - system_ai_tool
       - terminal_ai_tool
       - user
+      - version
     external_dependencies:
       - "standard_library"
 
@@ -78,6 +80,7 @@ modules:
   conversation_context:
     internal_dependencies:
       - ai
+      - ai_tool
       - ai_transcript_conversation
       - context
     external_dependencies:

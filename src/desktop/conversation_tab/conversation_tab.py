@@ -36,7 +36,7 @@ class ConversationTab(TabBase):
         self,
         tab_id: str,
         path: str,
-        ai_transcript_conversation: AITranscriptConversation,
+        conversation_context: ConversationContext,
         parent: QWidget | None = None
     ) -> None:
         """
@@ -45,7 +45,7 @@ class ConversationTab(TabBase):
         Args:
             tab_id: Unique identifier for this tab, or a UUID will be generated if not provided.
             path: Full path to transcript file
-            ai_transcript_conversation: The conversation this tab shows, owned by its context model
+            conversation_context: The model of the conversation this tab shows
             parent: Optional parent widget
         """
         super().__init__(tab_id, parent)
@@ -68,7 +68,7 @@ class ConversationTab(TabBase):
         layout.addWidget(self._find_widget)
 
         # Create conversation widget
-        self._conversation_widget = ConversationWidget(ai_transcript_conversation, self)
+        self._conversation_widget = ConversationWidget(conversation_context, self)
         self._conversation_widget.fork_from_index_requested.connect(self.fork_from_index)
         self._conversation_widget.conversation_settings_requested.connect(
             self.show_conversation_settings_dialog
@@ -265,7 +265,7 @@ class ConversationTab(TabBase):
     def rebuild_from_migration_state(cls, state: dict, parent: QWidget) -> 'ConversationTab':
         """Create a replacement conversation tab carrying state from a column move."""
         metadata = state["metadata"]
-        tab = cls(state["tab_id"], state["path"], metadata['ai_conversation_ref'], parent)
+        tab = cls(state["tab_id"], state["path"], metadata['conversation_context_ref'], parent)
 
         try:
             tab._conversation_widget.restore_migration_state(metadata)

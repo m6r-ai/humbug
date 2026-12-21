@@ -2,7 +2,7 @@
 
 import pytest
 
-from terminal.terminal_state import TerminalState
+from terminal.terminal_state import DEFAULT_ANSI_COLORS, TerminalState
 from terminal.terminal_buffer import TerminalBuffer
 
 from conftest import get_screen_text
@@ -294,3 +294,13 @@ class TestResizeViaState:
         _put(state, '\x1b[?1049l')   # Leave alternate screen
         assert state.terminal_rows() == 10
         assert state.terminal_columns() == 40
+
+
+def test_colours_written_before_any_view_sets_a_palette_use_the_standard_one():
+    """Coloured output resolves through the standard palette when no view has given its own."""
+    state = TerminalState(2, 10)
+    state.put_data(b"\x1b[31mr\x1b[44mb")
+    line = state.current_buffer().lines()[0]
+
+    assert line.get_character(0)[2] == DEFAULT_ANSI_COLORS[1]
+    assert line.get_character(1)[3] == DEFAULT_ANSI_COLORS[4]

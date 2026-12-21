@@ -21,6 +21,9 @@ from ai import (
 )
 from ai_tool import AIToolApprovalKind, AIToolCall
 from ai_transcript_conversation import AITranscriptConversation
+from conversation_context.conversation_context import (
+    STREAMING_ONLY_SOURCES, ConversationContext, is_displayable, is_placeholder_ai_content
+)
 from docx import DocxError, DocxUnsupportedError, extract_text as extract_docx_text
 from pdf import PDFUnsupportedError, PDFError, extract_text, parse as parse_pdf
 from syntax.programming_language_utils import ProgrammingLanguageUtils
@@ -38,10 +41,6 @@ from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.style_manager import StyleManager
 from desktop.widgets import SMOOTH_SCROLL_DURATION_MS, SMOOTH_SCROLL_INTERVAL_MS
 from desktop.markdown import MarkdownTextEdit
-from mindspace.mindspace_log_level import MindspaceLogLevel
-
-
-LOG_PREVIEW_CHARS = 120
 
 
 # How long a reveal slice may run before yielding to the event loop, in seconds.
@@ -64,33 +63,6 @@ _VISIBLE_RANGE_STEPS = 32
 # hidden messages interleaved with the visible ones, so it has a separate budget.
 _VISIBLE_RANGE_SCAN_STEPS = 256
 
-# Sources that only ever exist while a conversation is live.  A connection notice is
-# shown while a response is arriving, so it is given a widget when it is streamed, but
-# history is full of them and none of those are ever shown.
-_STREAMING_ONLY_SOURCES = frozenset({AIMessageSource.AI_CONNECTED})
-
-
-def _summarize_for_log(text: str) -> str:
-    """
-    Return a single-line excerpt of text, for the interaction log.
-
-    Args:
-        text: Text to summarise.
-
-    Returns:
-        The text flattened onto one line, with a trailing ellipsis when shortened.
-    """
-    flat = " ".join(text.split())
-    if len(flat) <= LOG_PREVIEW_CHARS:
-        return flat
-
-    return f"{flat[:LOG_PREVIEW_CHARS]}..."
-
-
-def _tool_call_label(tool_call: AIToolCall) -> str:
-    """Return a human-readable label for a tool call, naming its operation if it has one."""
-    operation = tool_call.arguments.get("operation", "")
-    return f"{tool_call.name}.{operation}" if operation else tool_call.name
 
 
 class ConversationWidget(QWidget):
@@ -122,15 +94,15 @@ class ConversationWidget(QWidget):
 
     def __init__(
         self,
-        ai_transcript_conversation: AITranscriptConversation,
+        conversation_context: ConversationContext,
         parent: QWidget | None = None
     ) -> None:
         """
         Initialize the conversation widget.
 
         Args:
-            ai_transcript_conversation: The conversation this widget shows, already
-                loaded by its context model
+            conversation_context: The model of the conversation this widget shows,
+                which it acts through when the user sends a prompt or answers a tool call
             parent: Optional parent widget
         """
         # Protect against resizeEvent being called before we're ready
@@ -147,7 +119,8 @@ class ConversationWidget(QWidget):
         self._style_manager = style_manager
         self._message_style = self._build_message_style()
 
-        self._ai_conversation = ai_transcript_conversation
+        self._conversation_context = conversation_context
+        self._ai_conversation = conversation_context.ai_transcript_conversation()
 
         # Register UI callbacks on the inner AIConversation
         self._register_ai_conversation_callbacks()
@@ -963,9 +936,6 @@ class ConversationWidget(QWidget):
             AIConversationEvent.TOOL_APPROVAL_REQUIRED, self._on_tool_approval_required
         )
         self._ai_conversation.unregister_callback(
-            AIConversationEvent.TOOL_APPROVAL_AUTO_APPROVED, self._on_tool_approval_auto_approved
-        )
-        self._ai_conversation.unregister_callback(
             AIConversationEvent.TOOL_INTERRUPTIBLE_WAIT_STARTED, self._on_interruptible_wait_started
         )
         self._ai_conversation.unregister_callback(
@@ -1003,9 +973,6 @@ class ConversationWidget(QWidget):
         )
         self._ai_conversation.register_callback(
             AIConversationEvent.TOOL_APPROVAL_REQUIRED, self._on_tool_approval_required
-        )
-        self._ai_conversation.register_callback(
-            AIConversationEvent.TOOL_APPROVAL_AUTO_APPROVED, self._on_tool_approval_auto_approved
         )
         self._ai_conversation.register_callback(
             AIConversationEvent.TOOL_INTERRUPTIBLE_WAIT_STARTED, self._on_interruptible_wait_started
@@ -1261,11 +1228,6 @@ class ConversationWidget(QWidget):
             self._stop_message_border_animation()
             self.status_updated.emit()
 
-            self._log_conversation_interaction(
-                f"AI response failed: {_summarize_for_log(message.content)}",
-                MindspaceLogLevel.ERROR
-            )
-
             result = self._create_completion_result()
             self.submit_finished.emit(result)
             self.update_label.emit()
@@ -1338,19 +1300,6 @@ class ConversationWidget(QWidget):
         )
         self.update_label.emit()
 
-    async def _on_tool_approval_auto_approved(self, message: AIMessage | None, reason: str) -> None:
-        """
-        Handle a tool call that a standing approval resolved without asking.
-
-        Args:
-            message: The tool call message that was resolved, if it was known
-            reason: The reason the tool gave for the change it is about to make
-        """
-        del message
-        self._log_conversation_interaction(
-            f"Human's standing approval authorised tool call: {reason}"
-        )
-
     async def _on_interruptible_wait_started(
         self,
         message: AIMessage | None,
@@ -1376,10 +1325,8 @@ class ConversationWidget(QWidget):
 
     def _on_interruptible_wait_cancelled(self) -> None:
         """Handle the user cancelling an interruptible tool wait."""
-        self._log_conversation_interaction("Human interrupted tool wait")
-
         loop = asyncio.get_event_loop()
-        loop.create_task(self._ai_conversation.interrupt_pending_wait())
+        loop.create_task(self._conversation_context.interrupt_wait())
 
     async def _on_interruptible_wait_ended(self) -> None:
         """Remove the cancel control once an interruptible tool wait ends."""
@@ -1390,33 +1337,16 @@ class ConversationWidget(QWidget):
 
     def _on_auto_approve_toggled(self, enabled: bool) -> None:
         """Handle the user granting or withdrawing a standing approval of file changes."""
-        self._ai_conversation.set_auto_approve_file_changes(enabled)
-
-        if enabled:
-            self._log_conversation_interaction(
-                "Human enabled auto-approval of file changes for the rest of this turn"
-            )
-
-        else:
-            self._log_conversation_interaction(
-                "Human withdrew auto-approval of file changes"
-            )
+        self._conversation_context.set_auto_approve_file_changes(enabled)
 
     def _on_tool_call_approved(self, _tool_call: AIToolCall) -> None:
         """Handle user approval of tool calls."""
         # The user has resolved the approval, so move focus to the input box
         # where they can continue the conversation.
         self._focus_input()
-        if self._pending_tool_call_approval:
-            info = self._pending_tool_call_approval.get_tool_approval_info()
-            if info and info.get("tool_call"):
-                self._log_conversation_interaction(
-                    f"Human approved tool call: {_tool_call_label(info['tool_call'])}"
-                )
-
         self._pending_tool_call_approval = None
         loop = asyncio.get_event_loop()
-        loop.create_task(self._ai_conversation.approve_pending_tool_calls())
+        loop.create_task(self._conversation_context.approve_tool_call())
 
     def _on_tool_call_i_am_unsure(self) -> None:
         """Handle user indicating uncertainty about tool calls."""
@@ -1425,42 +1355,21 @@ class ConversationWidget(QWidget):
         self._focus_input()
         # Clean up the tool approval UI
         if self._pending_tool_call_approval:
-            info = self._pending_tool_call_approval.get_tool_approval_info()
-            if info and info.get("tool_call"):
-                self._log_conversation_interaction(
-                    f"Human indicated uncertainty about tool call: "
-                    f"{_tool_call_label(info['tool_call'])}"
-                )
-
             self._pending_tool_call_approval.remove_tool_approval_ui()
             self._pending_tool_call_approval = None
 
-        # Reject the pending tool calls with explanation
+        # Reject the pending tool calls with explanation, and continue the conversation
         loop = asyncio.get_event_loop()
-        loop.create_task(self._ai_conversation.reject_pending_tool_calls(
-            "User is unsure about this tool request and wants to discuss"
-        ))
-
-        # Submit the user's message to continue the conversation
-        loop.create_task(self._ai_conversation.submit_message(
-            None, "I'm not sure about this tool request. Let's discuss."))
+        loop.create_task(self._conversation_context.answer_unsure())
 
     def _on_tool_call_rejected(self, reason: str) -> None:
         """Handle user rejection of tool calls."""
         # The user has resolved the approval, so move focus to the input box
         # where they can continue the conversation.
         self._focus_input()
-        if self._pending_tool_call_approval:
-            info = self._pending_tool_call_approval.get_tool_approval_info()
-            if info and info.get("tool_call"):
-                self._log_conversation_interaction(
-                    f"Human denied tool call: {_tool_call_label(info['tool_call'])}\n"
-                    f"reason: {reason}"
-                )
-
         self._pending_tool_call_approval = None
         loop = asyncio.get_event_loop()
-        loop.create_task(self._ai_conversation.reject_pending_tool_calls(reason))
+        loop.create_task(self._conversation_context.reject_tool_call(reason))
 
     def _focus_input(self) -> None:
         """Spotlight and focus the input box so the user can type immediately."""
@@ -1516,7 +1425,7 @@ class ConversationWidget(QWidget):
             self._start_message_border_animation()
 
         loop = asyncio.get_event_loop()
-        loop.create_task(self._ai_conversation.retry_last_request())
+        loop.create_task(self._conversation_context.retry())
 
     def _on_message_expand_requested(self, expanded: bool) -> None:
         """
@@ -1531,61 +1440,6 @@ class ConversationWidget(QWidget):
         if self._is_animating:
             self._update_animated_messages()
 
-    @staticmethod
-    def _is_placeholder_ai_content(source: AIMessageSource | None, content: str) -> bool:
-        """
-        Check whether a message is an AI response with no meaningful content.
-
-        Some AI backends substitute "..." for empty content when sending
-        assistant messages back to the API.  Models may echo this placeholder
-        in their next response.  Such messages add no value to the user and
-        should be hidden from the conversation view.
-
-        Args:
-            source: The message source to check.
-            content: The message content to check.
-
-        Returns:
-            True if the source is AI/REASONING and the content is empty or
-            exactly the "..." placeholder.
-        """
-        if source not in (AIMessageSource.AI, AIMessageSource.REASONING):
-            return False
-
-        return not content or content == "..."
-
-    @staticmethod
-    def _is_placeholder_ai_message(message: AIMessage) -> bool:
-        """Check whether an AIMessage is a placeholder AI response."""
-        return ConversationWidget._is_placeholder_ai_content(message.source, message.content)
-
-    @staticmethod
-    def _is_displayable(message: AIMessage) -> bool:
-        """
-        Return whether a loaded transcript message is given a message widget.
-
-        History carries messages that are never shown: connection notices, the user-role
-        wrappers that a model API uses to carry tool results, and empty or placeholder
-        responses.  They still occupy a position in the display order, because tools and
-        view state address messages by position, but building a widget for each of them
-        is most of the cost of loading a long conversation.
-
-        A user message is kept when it has text or attachments, since either is shown.
-
-        Args:
-            message: The transcript message to test.
-
-        Returns:
-            True if the message should be built as a widget.
-        """
-        if message.source in _STREAMING_ONLY_SOURCES:
-            return False
-
-        if message.source == AIMessageSource.USER:
-            return bool(message.content) or bool(message.attachments)
-
-        return not ConversationWidget._is_placeholder_ai_content(message.source, message.content)
-
     async def _on_message_added(self, message: AIMessage) -> None:
         """
         Handle a new message being added to the conversation.
@@ -1595,7 +1449,7 @@ class ConversationWidget(QWidget):
         """
         self._current_unfinished_message = message
 
-        is_placeholder = self._is_placeholder_ai_message(message)
+        is_placeholder = is_placeholder_ai_content(message.source, message.content)
 
         display_message = message
         should_reveal_from_empty = (
@@ -1641,7 +1495,7 @@ class ConversationWidget(QWidget):
         if message.source not in (AIMessageSource.AI, AIMessageSource.REASONING):
             return
 
-        if self._is_placeholder_ai_message(message):
+        if is_placeholder_ai_content(message.source, message.content):
             return
 
         widget = self._message_widgets.get(message.id)
@@ -1865,8 +1719,6 @@ class ConversationWidget(QWidget):
         """
         self._current_unfinished_message = None
 
-        self._log_completed_message(message)
-
         # Update with the completed message immediately
         self._update_last_message(message)
         self.status_updated.emit()
@@ -1874,65 +1726,8 @@ class ConversationWidget(QWidget):
         # A completed message that is never shown will not be shown later either, so
         # its widget is deleted rather than left hidden in the layout.  A connection
         # notice is the exception: it stays on show until the next message arrives.
-        if message.source not in _STREAMING_ONLY_SOURCES and not self._is_displayable(message):
+        if message.source not in STREAMING_ONLY_SOURCES and not is_displayable(message):
             self._delete_message_widget(message.id)
-
-    def _log_completed_message(self, message: AIMessage) -> None:
-        """
-        Record a completed message in the mindspace interaction log.
-
-        A turn is only visible in the audit trail if its prompts, reasoning and
-        responses are recorded as they complete, so this is the single place the
-        log learns what was said in this conversation.
-
-        Args:
-            message: The message that was completed
-        """
-        content = _summarize_for_log(message.content)
-
-        if message.source == AIMessageSource.REASONING:
-            if content:
-                self._log_conversation_interaction(f"AI reasoning: '{content}'")
-
-        elif message.source == AIMessageSource.AI:
-            if content:
-                self._log_conversation_interaction(f"AI response: '{content}'")
-
-            elif message.tool_calls:
-                tools = ", ".join(_tool_call_label(tc) for tc in message.tool_calls)
-                self._log_conversation_interaction(f"AI requested tool calls: {tools}")
-
-        elif message.source == AIMessageSource.USER and not message.tool_results:
-            if message.user_name:
-                self._log_conversation_interaction(
-                    f"AI '{message.user_name}' submitted prompt: '{content}'"
-                )
-
-            else:
-                attachment_note = (
-                    f"\nattachments: {len(message.attachments)}" if message.attachments else ""
-                )
-                self._log_conversation_interaction(
-                    f"Human submitted prompt: '{content}'{attachment_note}"
-                )
-
-        elif message.source == AIMessageSource.USER_QUEUED:
-            self._log_conversation_interaction(f"Human queued prompt: '{content}'")
-
-    def _log_conversation_interaction(
-        self,
-        content: str,
-        level: MindspaceLogLevel = MindspaceLogLevel.INFO
-    ) -> None:
-        """Append an entry to the interaction log that is attributed to this conversation."""
-        if not self._mindspace_manager.has_mindspace():
-            return
-
-        self._mindspace_manager.add_interaction(
-            level,
-            content,
-            context=self._mindspace_manager.conversation_log_context(self._ai_conversation.inner_conversation())
-        )
 
     async def _on_message_added_and_completed(self, message: AIMessage) -> None:
         """
@@ -2927,13 +2722,13 @@ class ConversationWidget(QWidget):
         head = messages[:-self._load_tail_size]
 
         for message in tail:
-            if not self._is_displayable(message):
+            if not is_displayable(message):
                 self._message_ids.append(message.id)
                 continue
 
             skip_style = (
                 message.source == AIMessageSource.USER_QUEUED
-                or self._is_placeholder_ai_message(message)
+                or is_placeholder_ai_content(message.source, message.content)
             )
             message_widget = self._add_message_core(message, apply_style=not skip_style)
             if skip_style:
@@ -2970,14 +2765,14 @@ class ConversationWidget(QWidget):
                 break
 
             message = self._load_queue.pop(0)
-            if not self._is_displayable(message):
+            if not is_displayable(message):
                 self._message_ids.insert(self._load_head_display_pos, message.id)
                 self._load_head_display_pos += 1
                 continue
 
             skip_style = (
                 message.source in (AIMessageSource.USER_QUEUED, AIMessageSource.AI_CONNECTED)
-                or self._is_placeholder_ai_message(message)
+                or is_placeholder_ai_content(message.source, message.content)
             )
             message_widget = self._add_message_core(
                 message, self._load_head_insert_pos, self._load_head_display_pos, apply_style=not skip_style
@@ -3041,7 +2836,7 @@ class ConversationWidget(QWidget):
         if source in (AIMessageSource.USER_QUEUED, AIMessageSource.AI_CONNECTED):
             return False
 
-        return not self._is_placeholder_ai_content(source, message.message_content())
+        return not is_placeholder_ai_content(source, message.message_content())
 
     def _reveal_next_chunk(self) -> None:
         """Reveal loaded messages for one time slice, continuing on the next turn."""
@@ -3219,7 +3014,7 @@ class ConversationWidget(QWidget):
             self._pending_interruptible_wait.remove_interruptible_wait_ui()
             self._pending_interruptible_wait = None
 
-        self._ai_conversation.cancel_current_tasks(notify)
+        self._conversation_context.cancel(notify)
 
     def handle_esc_key(self) -> bool:
         """
@@ -3562,18 +3357,6 @@ class ConversationWidget(QWidget):
         has_text = bool(self._input.to_plain_text())
         return has_text
 
-    def _sanitize_input(self, text: str) -> str:
-        """
-        Strip control characters from input text, preserving newlines and tabs.
-
-        Args:
-            text: Text to sanitize
-
-        Returns:
-            Sanitized text
-        """
-        return ''.join(char for char in text if char == '\n' or char == '\t' or (ord(char) >= 32 and ord(char) != 127))
-
     def submit(
         self,
         requester: str | None = None
@@ -3596,19 +3379,16 @@ class ConversationWidget(QWidget):
             guid = history.add_attachment(file_content, filename, "file")
             attachment_guids.append(guid)
 
-        sanitized_content = self._sanitize_input(content)
         self._input.clear()
         self._input.clear_attachments()
 
         # We need to decide if we're already streaming or if this is a new message.
         if self._is_streaming:
-            # We're streaming, so auto-reject any pending tool approval
+            # We're streaming, so remove any pending tool approval, which the
+            # conversation rejects when it receives the message
             if self._pending_tool_call_approval:
                 self._pending_tool_call_approval.remove_tool_approval_ui()
                 self._pending_tool_call_approval = None
-
-                loop = asyncio.get_event_loop()
-                loop.create_task(self._ai_conversation.reject_pending_tool_calls("User interrupted with new message"))
 
         else:
             # We're not streaming, so mark that we are now
@@ -3627,14 +3407,14 @@ class ConversationWidget(QWidget):
             self._auto_scroll = True
             self._scroll_to_bottom()
 
-        # Submit the message to the AIConversation instance
+        # Submit the message to the conversation
         loop = asyncio.get_event_loop()
         if not loop.is_running():
             return
 
-        loop.create_task(self._ai_conversation.submit_message(
+        loop.create_task(self._conversation_context.submit(
+            content,
             requester,
-            sanitized_content,
             attachment_guids=attachment_guids if attachment_guids else None
         ))
 
@@ -3725,7 +3505,7 @@ class ConversationWidget(QWidget):
                 return
 
         self._input.add_attachment(filename, content)
-        self._log_conversation_interaction(f"Human attached file to conversation: '{path}'")
+        self._conversation_context.record_interaction(f"Human attached file to conversation: '{path}'")
 
     def _extract_pdf_text(self, path: str) -> str | None:
         """
@@ -3886,8 +3666,8 @@ class ConversationWidget(QWidget):
         # Unregister callbacks from the current widget
         self._unregister_ai_conversation_callbacks()
 
-        # Store AIConversation reference in metadata
-        metadata["ai_conversation_ref"] = self._ai_conversation
+        # Store the conversation's model in metadata
+        metadata["conversation_context_ref"] = self._conversation_context
         metadata["is_streaming"] = self._is_streaming
         metadata["current_unfinished_message"] = self._current_unfinished_message
 
