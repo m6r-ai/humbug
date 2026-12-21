@@ -39,6 +39,18 @@ electron.contextBridge.exposeInMainWorld("__humbugShare", (text: unknown): Promi
   electron.ipcRenderer.invoke("humbug:share", text),
 );
 
+// A desktop notification about a tab, and the tab of each one the user clicks.
+electron.contextBridge.exposeInMainWorld("__humbugNotify", (title: unknown, body: unknown, contextId: unknown): Promise<unknown> =>
+  electron.ipcRenderer.invoke("humbug:notify", { title, body, contextId }),
+);
+electron.contextBridge.exposeInMainWorld("__humbugOnNoticeClicked", (clicked: (contextId: string) => void): void => {
+  electron.ipcRenderer.on("humbug:noticeClicked", (_event, contextId: unknown) => {
+    if (typeof contextId === "string") {
+      clicked(contextId);
+    }
+  });
+});
+
 // A picture of an area of the window, as a data URL, for the tab overview's cards.
 electron.contextBridge.exposeInMainWorld("__humbugCapture", (area: unknown): Promise<unknown> =>
   electron.ipcRenderer.invoke("humbug:capture", area),

@@ -11,6 +11,8 @@ export interface StatusBarActions {
   showChanges(): void;
   /** Show the focused conversation's settings, where its model is chosen. */
   showConversationSettings(): void;
+  /** Open or create another mindspace, in the mindspace picker. */
+  chooseMindspace(): void;
 }
 
 /**
@@ -18,14 +20,15 @@ export interface StatusBarActions {
  */
 export class StatusBar {
   readonly element: HTMLElement;
-  private readonly mindspace: HTMLElement;
+  private readonly mindspace: HTMLButtonElement;
   private readonly git: HTMLButtonElement;
   private readonly model: HTMLButtonElement;
   private readonly focused: HTMLElement;
   private readonly state: HTMLElement;
 
   constructor(actions: StatusBarActions) {
-    this.mindspace = h("span", { className: "hb-status-item hb-status-mindspace" });
+    this.mindspace = h("button", { className: "hb-status-item hb-status-button hb-status-mindspace", attributes: { type: "button" } });
+    this.mindspace.addEventListener("click", () => actions.chooseMindspace());
     this.git = h("button", { className: "hb-status-item hb-status-button hb-status-git", attributes: { type: "button" } });
     this.git.hidden = true;
     this.git.addEventListener("click", () => actions.showChanges());
@@ -41,11 +44,11 @@ export class StatusBar {
     });
   }
 
-  /** Show the open mindspace's name, with its path as a tooltip. */
+  /** Show the open mindspace's name, with its path and what clicking it does as a tooltip. */
   setMindspace(path: string): void {
     const name = path.split(/[\\/]/).filter((part) => part !== "").pop() ?? path;
     this.mindspace.replaceChildren(icon("folder", 14), document.createTextNode(name));
-    this.mindspace.title = path;
+    this.mindspace.title = `${path}\n${t("Open or create a mindspace")}`;
   }
 
   /** Show the mindspace's git branch and how many files have uncommitted changes, or nothing outside a repository. */

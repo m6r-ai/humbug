@@ -29,6 +29,7 @@ from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewIOError
 from terminal_context.terminal_context import TerminalContext
 from user.color_theme import ColorTheme
+from user.onboarding_tour_status import OnboardingTourStatus
 from user.user_settings import UserSettings
 from user.user_settings_store import UserError
 from version import CURRENT_VERSION
@@ -78,6 +79,11 @@ MINDSPACE_MESSAGES = ("list_mindspaces", "browse_folders", "open_mindspace", "cl
 MAX_TERMINAL_SIZE = 1000
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
+
+
+# The version of the tour the window gives, the same as the Qt desktop's (its CURRENT_TOUR_VERSION), so a
+# user who has seen either tour is not shown the other.  Both raise it together when the tour changes.
+TOUR_VERSION = 1
 
 class HandshakeRejected(Exception):
     """A connection's opening request is refused with an HTTP error response."""
@@ -503,6 +509,10 @@ class UIServer:
 
         if message_type == "set_theme":
             self._set_theme(data.get("theme"))
+            return
+
+        if message_type == "tour_done":
+            self._tour_done(data.get("status"))
             return
 
         if message_type == "set_colours":
@@ -1057,6 +1067,20 @@ class UIServer:
         self._panel = name
         if name is not None and self._mindspace.has_mindspace():
             self._panels[name].start()
+
+    def _tour_done(self, status: Any) -> None:
+        """Record that the user finished or skipped the tour where the Qt desktop records it, so neither shows it again."""
+        if status not in ("completed", "skipped"):
+            self._queue({"type": "error", "message": f"A tour ends completed or skipped, not {status!r}"})
+            return
+
+        try:
+            self._host.update_user_settings(
+                onboarding_tour_status=OnboardingTourStatus[status.upper()], onboarding_tour_version=TOUR_VERSION
+            )
+
+        except UserError as e:
+            self._queue({"type": "error", "message": f"The tour could not be marked as seen: {e}"})
 
     def _set_theme(self, theme: Any) -> None:
         """Change the user's theme, as chosen from the window's View menu."""
@@ -1889,6 +1913,7 @@ class UIServer:
             "font_ligatures": self._host.user_settings().font_ligatures,
             "language": self._host.user_settings().language.name,
             "prompt_markers": self._prompt_markers_visible(),
+            "tour_due": self._host.user_settings().onboarding_tour_version < TOUR_VERSION,
             "version": CURRENT_VERSION,
             "focused_id": self._registry.current_context_id(),
             "num_columns": self._registry.num_columns(),

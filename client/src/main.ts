@@ -1,4 +1,7 @@
 import { glide, playEntrance } from "./motion.ts";
+import { activities, activityNotices } from "./notices.ts";
+import type { ActivityNotice } from "./notices.ts";
+import { Tour, tourSteps } from "./tour.ts";
 import { lastAtOrBefore } from "./address.ts";
 import { ask, askText, confirmClose } from "./confirm.ts";
 import type { Choice } from "./confirm.ts";
@@ -90,6 +93,10 @@ declare global {
     __humbugSaveText?: (name: string, text: string) => Promise<unknown>;
     /** Offer text to the system's share menu; absent outside the window's shell. */
     __humbugShare?: (text: string) => Promise<unknown>;
+    /** Show a desktop notification about a tab; absent outside the window's shell. */
+    __humbugNotify?: (title: string, body: string, contextId: string) => Promise<unknown>;
+    /** Be told the tab of each desktop notification the user clicks; absent outside the window's shell. */
+    __humbugOnNoticeClicked?: (clicked: (contextId: string) => void) => void;
   }
 }
 
@@ -197,6 +204,45 @@ const listedFolders = { files: [] as string[], preview: [] as string[] };
 function pathOfFile(file: File): string | null {
   const path = window.__humbugPathOfFile?.(file);
   return typeof path === "string" && path !== "" ? path : null;
+}
+
+/** What each conversation was doing in the last layout, to see which have finished or come to wait since. */
+let conversationActivity = new Map<string, string>();
+
+/** Whether the tour has been offered since the window opened, which happens once even if the user leaves it. */
+let tourOffered = false;
+
+/** Tell the user, with a desktop notification, that a conversation has finished or waits for them. */
+function notifyOf(notice: ActivityNotice): void {
+  const body = notice.kind === "approval" ? t("A tool call is waiting for your approval.") : t("The reply is ready.");
+  void window.__humbugNotify?.(notice.title, body, notice.contextId);
+}
+
+// Clicking a notification brings its conversation forward.
+window.__humbugOnNoticeClicked?.((contextId) => goTo(contextId));
+
+/** Show the tour, from its first step, and tell Humbug when the user finishes or skips it. */
+function startTour(): void {
+  if (document.querySelector(".hb-tour") !== null) {
+    return;
+  }
+
+  const panelBefore = panelIndex;
+  const hiddenBefore = sidebarHidden;
+  new Tour(tourSteps(IS_MAC ? "⌘Enter" : "Ctrl+Enter"), {
+    showConversations: () => {
+      setSidebarHidden(false);
+      showPanel(PANELS.findIndex((panel) => panel.element === conversationsPanel.element));
+    },
+    done: (status) => {
+      showPanel(panelBefore);
+      if (hiddenBefore) {
+        setSidebarHidden(true);
+      }
+
+      send({ type: "tour_done", status });
+    },
+  }).start();
 }
 
 /** Return the actions of a file tree, the Files or the Preview panel. */
@@ -338,7 +384,7 @@ const railButtons = PANELS.map((panel, index) => {
 });
 railTabs.append(...railButtons);
 const settingsButton = makeButton({ label: t("Settings"), icon: "settings", iconOnly: true, kind: "ghost", onClick: () => showSettings() });
-settingsButton.classList.add("hb-rail-action");
+settingsButton.classList.add("hb-rail-action", "hb-rail-settings");
 const overviewButton = makeButton({
   label: t("Tab Overview"), icon: "overview", iconOnly: true, kind: "ghost", onClick: () => commandAction("tabOverview")?.(),
 });
@@ -529,6 +575,7 @@ const statusBar = new StatusBar({
     showPanel(PANELS.findIndex((panel) => panel.element === vcsPanel.element));
   },
   showConversationSettings: () => commandAction("conversationSettings")?.(),
+  chooseMindspace: () => showPicker(),
 });
 const tabHistory = new TabHistory();
 const titleBar = new TitleBar(
@@ -809,6 +856,9 @@ function commandAction(id: string): (() => void) | null {
 
     case "about":
       return showAbout;
+
+    case "takeTour":
+      return layout?.mindspace ? () => startTour() : null;
 
     case "customiseColours":
       return customiseColours;
@@ -1887,6 +1937,13 @@ function showTabViews(mode: TabViewMode): void {
 function onLayout(message: LayoutMessage): void {
   const previous = layout;
   layout = message;
+  // A conversation that finishes, or comes to wait for an approval, while the user is elsewhere is told about.
+  const notices = previous !== null && previous.mindspace === message.mindspace ? activityNotices(conversationActivity, message.contexts) : [];
+  conversationActivity = activities(message.contexts);
+  if (!document.hasFocus()) {
+    notices.forEach(notifyOf);
+  }
+
   const open = new Set(message.contexts.map((context) => context.context_id));
   for (const contextId of [...pictures.keys()]) {
     if (!open.has(contextId)) {
@@ -1996,6 +2053,16 @@ function connect(url: string): void {
 
         onLayout(message);
         drawFocusedStatus();
+        if (message.tour_due && !tourOffered) {
+          tourOffered = true;
+          // The tour waits for the window to settle into the mindspace before it starts.
+          window.setTimeout(() => {
+            if (!document.querySelector("dialog[open], .hb-tour")) {
+              startTour();
+            }
+          }, 600);
+        }
+
         return;
 
       case "mindspaces":

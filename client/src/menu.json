@@ -5,6 +5,7 @@
     "ar": "هامبج",
     "items": [
       { "id": "about", "label": "About Humbug", "fr": "À propos de Humbug", "ar": "حول هامبج" },
+      { "id": "takeTour", "label": "Take a Tour", "fr": "Faire une visite guidée", "ar": "أخذ جولة" },
       "separator",
       { "id": "settings", "label": "Settings…", "shortcut": { "code": "Comma" }, "fr": "Paramètres…", "ar": "الإعدادات…" },
       "separator",

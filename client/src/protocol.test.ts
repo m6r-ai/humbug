@@ -22,7 +22,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, tour_due: false, version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("parseServerMessage", () => {
@@ -424,13 +424,13 @@ describe("parseServerMessage for choosing a mindspace", () => {
 
   for (const [name, message] of [
     ["a layout with an unknown theme", { type: "layout", mindspace: "", theme: "sepia", version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
-    ["a layout without Humbug's version", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without Humbug's version", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, tour_due: false, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
     [
       "a tab without its file",
-      { type: "layout", mindspace: "/m", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, version: 60, contexts: [{ ...context("a", 0, 0), file: undefined }], focused_id: null, num_columns: 1, current_by_column: {} },
+      { type: "layout", mindspace: "/m", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, tour_due: false, version: 60, contexts: [{ ...context("a", 0, 0), file: undefined }], focused_id: null, num_columns: 1, current_by_column: {} },
     ],
     ["a layout in a language Humbug is not written in", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "DE", version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
-    ["a layout without a mindspace", { type: "layout", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without a mindspace", { type: "layout", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, tour_due: false, version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
     ["a layout without its palette", { ...layout([]), palette: undefined }],
     ["a layout whose custom colours are not #rrggbb", { ...layout([]), palette: { theme: "CUSTOM", custom: { TEXT_PRIMARY: { DARK: "red" } } } }],
     ["a layout with a font size that is not a number", { ...layout([]), font_size: "large" }],

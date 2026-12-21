@@ -712,6 +712,9 @@ failed turn).  Deleting, and asking again for a reply that is not the last, are 
 window first (`message_confirm`, counting the shown messages that would go).  The conversation is
 sent whole again after it is cut.  The mindspace's prompt-markers setting is in the layout
 (`prompt_markers`), and `set_prompt_markers` changes only it, as the Qt View menu's item does.  The
+layout says whether the user has yet to see the tour (`tour_due`, from the onboarding tour settings
+the Qt desktop keeps, so a tour seen in one is not shown again in the other), and `tour_done` records
+that it was completed or skipped.  The
 status bar is sent the mindspace's git branch and how many files have uncommitted changes
 (`git_summary.py`, `git_summary`), from a git status poller of its own and the repository's HEAD.
 A dragged tab is moved with `move_tab` and a `position` among its new column's tabs.
@@ -804,7 +807,7 @@ a named slot stands for Electron's own items: `edit` (undo and the clipboard) an
 platform, with the clipboard's shortcuts left to the page except on a Mac so a terminal keeps
 Control-C, and `app`, `fullscreen` and `window` for the items macOS expects, and for nothing
 elsewhere.  A shortcut marked `bare` holds no Command or Control, as Qt's Alt+Down for Next
-Message does.  Of the Qt desktop's menu items, the window does not have Humbug Shell, Check for Updates, or the tour.  It has no Close Window, whose Command-W would take the page's Close
+Message does.  Of the Qt desktop's menu items, the window does not have Humbug Shell, or Check for Updates.  It has no Close Window, whose Command-W would take the page's Close
 Tab.  The shell tells the page which command was chosen (`__humbugCommand`), and cannot grey out
 a command that cannot be done then: the page does nothing instead.  The page also runs a
 shortcut it sees, before a tab's own keys, as in the Qt desktop, except when the command cannot
@@ -879,7 +882,15 @@ content security policy allows inline styles; scripts and workers still come onl
   (`webUtils.getPathForFile`).  It also asks the shell to save a message's Markdown where the user
   chooses in the system's save dialog (`humbug:saveText`, checked by `savedText`, whose name is
   only offered and never a path), and, on a Mac, to show the system's share menu for a message's
-  text (`humbug:share`, checked by `sharedText`).
+  text (`humbug:share`, checked by `sharedText`).  A conversation that finishes its reply, or comes
+  to wait for an approval, while the window is not in use is told about in a desktop notification
+  (`humbug:notify`, checked by `notice`; which ones is `src/notices.ts`), and clicking it brings
+  that tab forward.  The shell keeps the window's size, place, maximised or full-screen state and
+  zoom in its own data folder (`window-state.json`), and puts them back only where the window would
+  still be on a screen (`restoredState`).
+- The tour (`src/tour.ts`) is the Qt desktop's eight steps, in its words: shown once a mindspace is
+  open if it is due, and again from Humbug → Take a Tour; each step spotlights the part of the
+  window it is about, falling back to the workspace when that part is not shown.
 - The mindspace picker (`src/picker.ts`) is a modal: over the open mindspace, which Cancel and
   Escape go back to, or, with none open, over Humbug's mark, and then it cannot be dismissed
   until a mindspace is chosen.  It offers the recent mindspaces, a typed path, Browse… (the

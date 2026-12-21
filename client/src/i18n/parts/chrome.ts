@@ -129,4 +129,52 @@ export const PART: Record<string, [french: string, arabic: string]> = {
   // ui/notifications.ts
   "Dismiss": ["Ignorer", "تجاهل"],
   "Browse…": ["Parcourir…", "استعراض…"],
+  "A tool call is waiting for your approval.": ["Un appel d’outil attend votre approbation.", "استدعاء أداة ينتظر موافقتك."],
+  "The reply is ready.": ["La réponse est prête.", "الرد جاهز."],
+  "Open or create a mindspace": ["Ouvrir ou créer un espace mental", "فتح مساحة ذهنية أو إنشاؤها"],
+  "Welcome to Humbug": ["Bienvenue dans Humbug", "مرحباً بك في Humbug"],
+  "Humbug helps you collaborate with AI on your projects — chat, edit files, run terminals, and review changes, all in one workspace. Let's take a quick tour.": [
+    "Humbug vous aide à collaborer avec l'IA sur vos projets — discutez, modifiez des fichiers, exécutez des terminaux et examinez les modifications, le tout dans un seul espace de travail. Faisons une visite rapide.",
+    "يساعدك Humbug على التعاون مع الذكاء الاصطناعي في مشاريعك — الدردشة، وتعديل الملفات، وتشغيل الطرفيات، ومراجعة التغييرات، كل ذلك في مساحة عمل واحدة. لنأخذ جولة سريعة.",
+  ],
+  "Start Here": ["Commencez ici", "ابدأ من هنا"],
+  "Click here to create or open a mindspace — your project workspace in Humbug.": [
+    "Cliquez ici pour créer ou ouvrir un espace mental — votre espace de travail de projet dans Humbug.",
+    "انقر هنا لإنشاء أو فتح مساحة ذهنية — مساحة عمل مشروعك في Humbug.",
+  ],
+  "Open a Conversation": ["Ouvrir une conversation", "فتح محادثة"],
+  "Open your conversations here — use + to start a new one, or the folder icon to organize them.": [
+    "Ouvrez vos conversations ici — utilisez + pour en commencer une nouvelle, ou l'icône de dossier pour les organiser.",
+    "افتح محادثاتك هنا — استخدم + لبدء محادثة جديدة، أو أيقونة المجلد لتنظيمها.",
+  ],
+  "Your Workspace": ["Votre espace de travail", "مساحة عملك"],
+  "Conversations and other tabs open here. This is where you'll do most of your work.": [
+    "Les conversations et autres onglets s'ouvrent ici. C'est ici que vous ferez l'essentiel de votre travail.",
+    "تُفتح المحادثات وعلامات التبويب الأخرى هنا. هذا هو المكان الذي ستقوم فيه بمعظم عملك.",
+  ],
+  "Send a Message": ["Envoyer un message", "إرسال رسالة"],
+  "Type a message and press Send (or {key}) to talk with the AI.": [
+    "Tapez un message et appuyez sur Envoyer (ou {key}) pour discuter avec l'IA.",
+    "اكتب رسالة واضغط على إرسال (أو {key}) للتحدث مع الذكاء الاصطناعي.",
+  ],
+  "Conversation History": ["Historique de la conversation", "سجل المحادثة"],
+  "AI responses and your conversation history appear here as you chat.": [
+    "Les réponses de l'IA et l'historique de votre conversation apparaissent ici au fil de la discussion.",
+    "تظهر ردود الذكاء الاصطناعي وسجل محادثتك هنا أثناء الدردشة.",
+  ],
+  "Navigation": ["Navigation", "التنقل"],
+  "Switch between Conversations, Files, Search, Preview, and more using this sidebar.": [
+    "Passez d'un panneau à l'autre (Conversations, Fichiers, Recherche, Aperçu, etc.) grâce à cette barre latérale.",
+    "بدّل بين المحادثات والملفات والبحث والمعاينة والمزيد باستخدام هذا الشريط الجانبي.",
+  ],
+  "Settings & Help": ["Paramètres et aide", "الإعدادات والمساعدة"],
+  "Open Settings here anytime. You can restart this tour from Humbug → Take a Tour.": [
+    "Ouvrez les Paramètres ici à tout moment. Vous pouvez relancer cette visite depuis Humbug → Faire une visite guidée.",
+    "افتح الإعدادات هنا في أي وقت. يمكنك إعادة تشغيل هذه الجولة من Humbug ← أخذ جولة.",
+  ],
+  "Start Using Humbug": ["Commencer à utiliser Humbug", "ابدأ استخدام Humbug"],
+  "Next": ["Suivant", "التالي"],
+  "Back": ["Précédent", "رجوع"],
+  "Step {current} of {total}": ["Étape {current} sur {total}", "الخطوة {current} من {total}"],
+  "Skip Tour": ["Ignorer la visite", "تخطي الجولة"],
 };

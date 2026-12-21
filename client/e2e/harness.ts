@@ -26,21 +26,21 @@ export interface Session {
 /**
  * Start Humbug's server on a new mindspace holding the given files, and open the built window on it.
  *
- * The user's settings, such as an AI backend to use, can be given too.
+ * The user's settings, such as an AI backend to use, can be given too.  The tour is taken to have been
+ * seen, so that it does not cover what a test is doing, unless the settings say otherwise.
  *
  * Nothing outside a temporary folder is read or written: the server and the
- * window are given a home folder of their own.
+ * window are given a home folder of their own.  The window's own data folder can be given the size and
+ * place it last closed at, as `windowState`.
  */
-export async function openSession(files: Record<string, string> = {}, userSettings?: object): Promise<Session> {
+export async function openSession(files: Record<string, string> = {}, userSettings?: object, windowState?: object): Promise<Session> {
   const root = mkdtempSync(join(tmpdir(), "humbug-e2e-"));
   const home = join(root, "home");
   const mindspace = join(root, "mindspace");
   mkdirSync(home);
   mkdirSync(mindspace);
-  if (userSettings !== undefined) {
-    mkdirSync(join(home, ".humbug"));
-    writeFileSync(join(home, ".humbug", "user-settings.json"), JSON.stringify(userSettings));
-  }
+  mkdirSync(join(home, ".humbug"));
+  writeFileSync(join(home, ".humbug", "user-settings.json"), JSON.stringify({ onboardingTourVersion: 1, ...userSettings }));
 
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(mindspace, name)), { recursive: true });
@@ -58,6 +58,11 @@ export async function openSession(files: Record<string, string> = {}, userSettin
     });
     server.on("exit", (code) => failed(new Error(`Humbug's server stopped (${code})`)));
   });
+  if (windowState !== undefined) {
+    mkdirSync(join(root, "electron"));
+    writeFileSync(join(root, "electron", "window-state.json"), JSON.stringify(windowState));
+  }
+
   const app = await electron.launch({
     args: [CLIENT, `--user-data-dir=${join(root, "electron")}`],
     cwd: CLIENT,

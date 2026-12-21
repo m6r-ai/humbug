@@ -175,6 +175,12 @@ How the panes use the tokens and components, so a new pane looks like the others
   at their head that narrows what is shown as it is typed; in Settings every page is searched at
   once, and pages with nothing found are faded in the list.
 - **Focus mode.** Leaves only the columns of tabs, and on a Mac the title bar's own empty frame.
+- **Tour.** A scrim over the window with the step's part cut out of it and ringed in the brand
+  colour, and a raised card beside it (below, above, after or before, whichever has room) with the
+  step count, title, text, Skip Tour, Back and Next.  The spotlight and the card glide between
+  steps.  Arrow keys step, Escape skips, and the keyboard stays on the card.
+- **Notifications.** Only while the window is not in use, and only for what needs the user: a reply
+  finished, or a tool call waiting for approval.  The notification's title is the conversation's.
 
 `npm run screenshots` saves every main screen in both themes (`client/e2e/screenshot.ts`), and is
 how a change to the design is checked by eye.

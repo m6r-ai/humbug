@@ -365,3 +365,74 @@ export function savedText(value: unknown): SavedText | null {
 export function sharedText(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT ? value : null;
 }
+
+/** Where and how big the window was, and how it was shown, when it last closed. */
+export interface WindowState {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+  fullScreen: boolean;
+  zoom: number;
+}
+
+/** A part of the screen a window can be put in. */
+export interface ScreenArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The least of the window that must be on a screen for it to be put back where it was. */
+const ON_SCREEN = 100;
+
+/**
+ * Return the window's saved state, if it is one and the window would still be seen where it was.
+ *
+ * A window left on a screen no longer connected would open out of sight, so
+ * one whose title bar would not be on any screen is not put back.  A size
+ * bigger than the screen it is on is brought within it.
+ */
+export function restoredState(saved: unknown, screens: ScreenArea[]): WindowState | null {
+  if (typeof saved !== "object" || saved === null) {
+    return null;
+  }
+
+  const { x, y, width, height, maximized, fullScreen, zoom } = saved as Record<string, unknown>;
+  const numbers = [x, y, width, height, zoom];
+  if (!numbers.every((value) => typeof value === "number" && Number.isFinite(value)) || typeof maximized !== "boolean" || typeof fullScreen !== "boolean") {
+    return null;
+  }
+
+  const state = { x: x as number, y: y as number, width: width as number, height: height as number, maximized, fullScreen, zoom: zoom as number };
+  const screen = screens.find((area) => overlap(state.x, state.width, area.x, area.width) >= ON_SCREEN && state.y >= area.y && state.y < area.y + area.height - 32);
+  if (screen === undefined || state.width < 320 || state.height < 240 || state.zoom < 0.25 || state.zoom > 5) {
+    return null;
+  }
+
+  return { ...state, width: Math.min(state.width, screen.width), height: Math.min(state.height, screen.height) };
+}
+
+function overlap(start: number, length: number, otherStart: number, otherLength: number): number {
+  return Math.min(start + length, otherStart + otherLength) - Math.max(start, otherStart);
+}
+
+/** A desktop notification the page asks for, about one of its tabs. */
+export interface Notice {
+  title: string;
+  body: string;
+  contextId: string;
+}
+
+/** Return the notification the page sent, or null if what it sent is not one. */
+export function notice(value: unknown): Notice | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+
+  const { title, body, contextId } = value as Record<string, unknown>;
+  const fits = (text: unknown, most: number): text is string => typeof text === "string" && text.length > 0 && text.length <= most;
+  return fits(title, 200) && fits(body, 500) && fits(contextId, 200) ? { title, body, contextId } : null;
+}

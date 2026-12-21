@@ -6,7 +6,8 @@ import { describe, test } from "node:test";
 import type { MenuItemConstructorOptions } from "electron";
 
 import {
-  RECENT_PREFIX, accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, pageFile, recentPaths, savedText, sharedText, windowFrame,
+  RECENT_PREFIX, accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, notice, pageFile, recentPaths, restoredState, savedText, sharedText,
+  windowFrame,
 } from "./shell.ts";
 import type { MenuDefinition, MenuGroup } from "./shell.ts";
 
@@ -57,8 +58,10 @@ describe("menuTemplate", () => {
     // The Window menu holds only macOS's items, so elsewhere it is left out.
     assert.deepEqual(labels(other), MENUS.map((menu) => menu.title).filter((title) => title !== "Window"));
     const appMenu = labels(mac[0].submenu as MenuItemConstructorOptions[]);
-    assert.deepEqual(appMenu.slice(0, 5), ["About Humbug", "separator", "Settings…", "separator", "services"]);
-    assert.deepEqual(labels(other[0].submenu as MenuItemConstructorOptions[]), ["About Humbug", "separator", "Settings…", "separator", "Quit Humbug"]);
+    assert.deepEqual(appMenu.slice(0, 6), ["About Humbug", "Take a Tour", "separator", "Settings…", "separator", "services"]);
+    assert.deepEqual(labels(other[0].submenu as MenuItemConstructorOptions[]), [
+      "About Humbug", "Take a Tour", "separator", "Settings…", "separator", "Quit Humbug",
+    ]);
   });
 
   test("a separator is left out where it would have nothing to separate", () => {
@@ -235,5 +238,47 @@ describe("sharedText", () => {
     assert.equal(sharedText("hello"), "hello");
     assert.equal(sharedText(""), null);
     assert.equal(sharedText({ text: "hello" }), null);
+  });
+});
+
+describe("restoredState", () => {
+  const screen = { x: 0, y: 25, width: 1440, height: 875 };
+  const saved = { x: 100, y: 60, width: 1200, height: 760, maximized: false, fullScreen: false, zoom: 1.1 };
+
+  test("puts the window back where it was, at its size and zoom", () => {
+    assert.deepEqual(restoredState(saved, [screen]), saved);
+  });
+
+  test("keeps the window within the screen it is on", () => {
+    assert.deepEqual(restoredState({ ...saved, width: 3000, height: 2000 }, [screen]), { ...saved, width: 1440, height: 875 });
+  });
+
+  test("does not put the window on a screen that is no longer there", () => {
+    assert.equal(restoredState({ ...saved, x: 2600 }, [screen]), null);
+    assert.equal(restoredState({ ...saved, y: 5000 }, [screen]), null);
+  });
+
+  test("finds the window on a second screen", () => {
+    const second = { x: 1440, y: 0, width: 1920, height: 1080 };
+    assert.deepEqual(restoredState({ ...saved, x: 1600 }, [screen, second]), { ...saved, x: 1600 });
+  });
+
+  test("ignores a saved state that is not one", () => {
+    for (const value of [null, "big", { ...saved, zoom: "1" }, { ...saved, maximized: 1 }, { ...saved, width: 10 }, { ...saved, zoom: 40 }]) {
+      assert.equal(restoredState(value, [screen]), null, JSON.stringify(value));
+    }
+  });
+});
+
+describe("notice", () => {
+  test("takes a title, a body and the tab it is about", () => {
+    const asked = { title: "chat", body: "The reply is ready.", contextId: "c1" };
+    assert.deepEqual(notice(asked), asked);
+  });
+
+  test("refuses anything missing, empty or too long", () => {
+    for (const value of [null, { title: "chat", body: "" , contextId: "c1" }, { title: "x".repeat(201), body: "b", contextId: "c1" }, { title: "t", body: "b" }]) {
+      assert.equal(notice(value), null, JSON.stringify(value));
+    }
   });
 });

@@ -18,8 +18,16 @@ export function glide(scroller: HTMLElement, top: number, settle?: () => void): 
     return () => undefined;
   }
 
+  let fallback = 0;
+  // A scroll that is already where it is going ends without a scrollend, so a glide also ends once the view
+  // has been still for a moment; a slow machine's glide that is still moving is not cut short.
+  const wait = (): void => {
+    clearTimeout(fallback);
+    fallback = window.setTimeout(finish, 300);
+  };
   const stop = (): void => {
     clearTimeout(fallback);
+    scroller.removeEventListener("scroll", wait);
     scroller.removeEventListener("scrollend", finish);
     scroller.removeEventListener("wheel", stop);
     scroller.removeEventListener("pointerdown", stop);
@@ -29,8 +37,8 @@ export function glide(scroller: HTMLElement, top: number, settle?: () => void): 
     stop();
     settle?.();
   };
-  // A scroll that is already where it is going ends without a scrollend.
-  const fallback = window.setTimeout(finish, 1500);
+  wait();
+  scroller.addEventListener("scroll", wait, { passive: true });
   scroller.addEventListener("scrollend", finish);
   scroller.addEventListener("wheel", stop, { passive: true });
   scroller.addEventListener("pointerdown", stop);

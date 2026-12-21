@@ -40,6 +40,8 @@ export interface LayoutMessage {
   language: Language;
   /** Whether conversations show a marker for each prompt beside them, from the mindspace's settings. */
   prompt_markers: boolean;
+  /** Whether the user has yet to see the tour of the window, in this window or the Qt desktop's. */
+  tour_due: boolean;
   /** Humbug's version, which About Humbug shows. */
   version: number;
   contexts: ContextSummary[];
@@ -1893,7 +1895,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return null;
   }
 
-  const { mindspace, theme, palette, font_size, font_ligatures, language, prompt_markers, version, contexts, focused_id, num_columns, current_by_column } = value;
+  const { mindspace, theme, palette, font_size, font_ligatures, language, prompt_markers, tour_due, version, contexts, focused_id, num_columns, current_by_column } = value;
   if (
     typeof mindspace !== "string" ||
     (theme !== "light" && theme !== "dark" && theme !== "system") ||
@@ -1904,6 +1906,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     typeof font_ligatures !== "boolean" ||
     !LANGUAGES.some((known) => known === language) ||
     typeof prompt_markers !== "boolean" ||
+    typeof tour_due !== "boolean" ||
     !Number.isInteger(version) ||
     !Array.isArray(contexts) ||
     !contexts.every(isContextSummary) ||
@@ -1924,6 +1927,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     font_ligatures,
     language: language as Language,
     prompt_markers,
+    tour_due,
     version: version as number,
     contexts,
     focused_id,

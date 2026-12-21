@@ -1,11 +1,14 @@
-import { fstatSync, readFileSync } from "node:fs";
+import { fstatSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BrowserWindow, Menu, ShareMenu, app, dialog, ipcMain, nativeImage, net, protocol, session } from "electron";
+import { BrowserWindow, Menu, Notification, ShareMenu, app, dialog, ipcMain, nativeImage, net, protocol, screen, session } from "electron";
 
-import { MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, recentPaths, savedText, sharedText, windowFrame } from "./shell.ts";
+import {
+  MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, notice, pageFile, recentPaths, restoredState, savedText, sharedText, windowFrame,
+} from "./shell.ts";
+import type { WindowState } from "./shell.ts";
 import type { MenuGroup, MenuLanguage } from "./shell.ts";
 
 /**
@@ -118,11 +121,48 @@ function servePage(): void {
  * It cannot navigate away, open other windows, or be granted permissions; it
  * can only load itself again, as it does to change its language.
  */
+/** Where the window's size, place and zoom are kept between runs, in the window's own data folder. */
+function windowStatePath(): string {
+  return path.join(app.getPath("userData"), "window-state.json");
+}
+
+/** Return how the window was when it last closed, if it can be put back so. */
+function savedWindowState(): WindowState | null {
+  try {
+    const screens = screen.getAllDisplays().map((display) => display.workArea);
+    return restoredState(JSON.parse(readFileSync(windowStatePath(), "utf8")), screens);
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the window's size and place as it is when not maximised or full screen, how it is shown, and its zoom. */
+function saveWindowState(opened: BrowserWindow): void {
+  if (opened.isDestroyed() || opened.isMinimized()) {
+    return;
+  }
+
+  const bounds = opened.getNormalBounds();
+  const state: WindowState = {
+    ...bounds,
+    maximized: opened.isMaximized(),
+    fullScreen: opened.isFullScreen(),
+    zoom: opened.webContents.getZoomFactor(),
+  };
+  try {
+    writeFileSync(windowStatePath(), JSON.stringify(state));
+  } catch {
+    // A window that cannot keep its state opens at the default size next time; nothing else depends on it.
+  }
+}
+
 function openWindow(url: string): void {
+  const saved = savedWindowState();
   const opened = new BrowserWindow({
     title: "Humbug",
-    width: 1280,
-    height: 800,
+    width: saved?.width ?? 1280,
+    height: saved?.height ?? 800,
+    ...(saved !== null ? { x: saved.x, y: saved.y } : {}),
     minWidth: 480,
     minHeight: 320,
     show: false,
@@ -176,6 +216,29 @@ function openWindow(url: string): void {
     await writeFile(chosen.filePath, saved.text, "utf8");
     return true;
   });
+  // A desktop notification about a tab, shown while the window is not being used; clicking it brings the window
+  // and that tab forward.  Each is kept until it is clicked or closed, or the system would forget its click.
+  const notices = new Set<Notification>();
+  ipcMain.handle("humbug:notify", (event, value: unknown) => {
+    const asked = notice(value);
+    if (event.sender !== opened.webContents || asked === null || !Notification.isSupported()) {
+      return false;
+    }
+
+    const shown = new Notification({ title: asked.title, body: asked.body });
+    notices.add(shown);
+    shown.on("click", () => {
+      notices.delete(shown);
+      if (!opened.isDestroyed()) {
+        opened.show();
+        opened.focus();
+        opened.webContents.send("humbug:noticeClicked", asked.contextId);
+      }
+    });
+    shown.on("close", () => notices.delete(shown));
+    shown.show();
+    return true;
+  });
   // The system's share menu, which macOS has, for a message's text.
   ipcMain.handle("humbug:share", (event, value: unknown) => {
     const text = sharedText(value);
@@ -207,8 +270,34 @@ function openWindow(url: string): void {
     }
   });
   opened.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  opened.once("ready-to-show", () => opened.show());
+  opened.once("ready-to-show", () => {
+    if (saved?.maximized === true) {
+      opened.maximize();
+    }
+
+    opened.show();
+    if (saved?.fullScreen === true) {
+      opened.setFullScreen(true);
+    }
+  });
+  if (saved !== null) {
+    opened.webContents.on("did-finish-load", () => opened.webContents.setZoomFactor(saved.zoom));
+  }
+
+  // The state is kept a moment after the window stops moving or changing size, and as it closes.
+  let saveTimer: NodeJS.Timeout | undefined;
+  const saveSoon = (): void => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => saveWindowState(opened), 500);
+  };
+  for (const change of ["resize", "move", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"] as const) {
+    opened.on(change as "resize", saveSoon);
+  }
+
+  opened.webContents.on("zoom-changed", saveSoon);
   opened.on("close", (event) => {
+    clearTimeout(saveTimer);
+    saveWindowState(opened);
     if (!closing) {
       event.preventDefault();
       askToQuit();

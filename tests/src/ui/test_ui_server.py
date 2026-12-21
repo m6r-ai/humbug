@@ -23,6 +23,7 @@ from editor_context.editor_context import EditorContext, create_editor_context
 from preview_context.preview_context import create_preview_context
 from terminal.terminal_state import TerminalState
 from user.color_theme import ColorTheme
+from user.onboarding_tour_status import OnboardingTourStatus
 from user.language_code import LanguageCode
 from user.user_settings import UserSettings
 from version import CURRENT_VERSION
@@ -1606,6 +1607,48 @@ class TestMindspaces:
         assert (before["prompt_markers"], after["prompt_markers"]) == (False, True)
         settings = open_mindspace.settings()
         assert settings is not None and settings.prompt_markers_visible is True
+
+    def test_the_tour_is_due_until_the_user_has_seen_it_in_either_window(self, open_mindspace):
+        """A user who has not seen the tour is told it is due; one who has seen the Qt desktop's is not."""
+        async def test(_server, port):
+            client = await _connect(port)
+            layout = await _receive_type(client, "layout")
+            await client.close()
+            return layout
+
+        assert _run(test, host=_Host(open_mindspace))["tour_due"] is True
+        assert _run(test, host=_Host(open_mindspace, UserSettings(onboarding_tour_version=1)))["tour_due"] is False
+
+    @pytest.mark.parametrize("status, kept", [("completed", OnboardingTourStatus.COMPLETED), ("skipped", OnboardingTourStatus.SKIPPED)])
+    def test_ending_the_tour_is_kept_where_the_qt_desktop_keeps_it(self, open_mindspace, status, kept):
+        """Finishing or skipping the tour records it, with the tour's version, in the user's shared settings."""
+        host = _Host(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "tour_done", "status": status}))
+            await client.send(json.dumps({"type": "list_mindspaces"}))
+            await _receive_type(client, "mindspaces")
+            await client.close()
+
+        _run(test, host=host)
+        assert (host.settings.onboarding_tour_status, host.settings.onboarding_tour_version) == (kept, 1)
+
+    def test_a_tour_cannot_end_any_other_way(self, open_mindspace):
+        """A tour's end that is neither completed nor skipped is refused, and nothing is recorded."""
+        host = _Host(open_mindspace)
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "tour_done", "status": "abandoned"}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return error
+
+        assert "completed or skipped" in _run(test, host=host)["message"]
+        assert host.settings.onboarding_tour_version == 0
 
     def test_switching_saves_the_shown_tabs_and_opens_the_other_mindspace(self, open_mindspace, tmp_path):
         """Opening another mindspace closes this one with the tabs shown, and sends the new layout."""

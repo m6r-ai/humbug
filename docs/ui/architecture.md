@@ -155,3 +155,5 @@ response and keeps what had arrived.
 - The context registry's `merge_column` cannot merge a column to the right, so the server merges
   the right-hand column left instead; the tabs of both columns end up together, but their order
   within the merged column can differ from the Qt desktop's.
+- Desktop notifications are shown by the system and follow its settings: where Humbug's
+  notifications are turned off, or the system has none, nothing is shown.
