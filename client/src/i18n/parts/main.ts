@@ -153,4 +153,37 @@ export const PART: Record<string, [french: string, arabic: string]> = {
   ],
   "Scroll the tabs back": ["Faire défiler les onglets vers l'arrière", "تمرير التبويبات إلى الخلف"],
   "Scroll the tabs forward": ["Faire défiler les onglets vers l'avant", "تمرير التبويبات إلى الأمام"],
+
+  // Moving in the Files panel, and attaching a large file
+  "Are you sure you want to move the file '{name}'?": [
+    "Êtes-vous sûr de vouloir déplacer le fichier '{name}' ?",
+    "هل أنت متأكد من أنك تريد نقل الملف '{name}'؟",
+  ],
+  "Are you sure you want to move the folder '{name}'?": [
+    "Êtes-vous sûr de vouloir déplacer le dossier '{name}' ?",
+    "هل أنت متأكد من أنك تريد نقل المجلد '{name}'؟",
+  ],
+  "From:": ["De :", "من:"],
+  "To:": ["Vers :", "إلى:"],
+  "Move": ["Déplacer", "نقل"],
+  "Attach": ["Joindre", "إرفاق"],
+  "'{name}' is {size}KB, which exceeds the recommended 100KB limit. Large files may use a lot of context window. Attach anyway?": [
+    "'{name}' fait {size}Ko, ce qui dépasse la limite recommandée de 100Ko. Les fichiers volumineux peuvent utiliser beaucoup de fenêtre de contexte. Joindre quand même ?",
+    "'{name}' حجمه {size}كيلوبايت، وهو يتجاوز الحد الموصى به البالغ 100 كيلوبايت. قد تستهلك الملفات الكبيرة جزءاً كبيراً من نافذة السياق. هل تريد الإرفاق على أي حال؟",
+  ],
+
+  // Tabs: their menu, the list of a column's tabs, and the path above a file's tab
+  "Copy Path": ["Copier le chemin", "نسخ المسار"],
+  "Reveal in Files": ["Afficher dans Fichiers", "إظهار في الملفات"],
+  "Close Others": ["Fermer les autres", "إغلاق الأخرى"],
+  "Close Tabs to the Right": ["Fermer les onglets à droite", "إغلاق التبويبات التالية"],
+  "Show all tabs": ["Afficher tous les onglets", "عرض كل التبويبات"],
+  "Path": ["Chemin", "المسار"],
+
+  // Focus mode, the keyboard shortcuts sheet and the status bar
+  "Focus mode. Press {key} to leave it.": ["Mode concentration. Appuyez sur {key} pour le quitter.", "وضع التركيز. اضغط {key} للخروج منه."],
+  "Keyboard Shortcuts": ["Raccourcis clavier", "اختصارات لوحة المفاتيح"],
+  "Search shortcuts": ["Rechercher un raccourci", "البحث في الاختصارات"],
+  "No shortcut matches.": ["Aucun raccourci ne correspond.", "لا يوجد اختصار مطابق."],
+  "Show the uncommitted changes": ["Afficher les modifications non validées", "عرض التغييرات غير المُثبَّتة"],
 };

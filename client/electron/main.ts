@@ -152,6 +152,14 @@ function openWindow(url: string): void {
     const chosen = await dialog.showOpenDialog(opened, { properties: ["openDirectory", "createDirectory"] });
     return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
   });
+  ipcMain.handle("humbug:chooseFile", async (event) => {
+    if (event.sender !== opened.webContents) {
+      return null;
+    }
+
+    const chosen = await dialog.showOpenDialog(opened, { properties: ["openFile"] });
+    return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+  });
   ipcMain.handle("humbug:capture", async (event, value: unknown) => {
     const area = captureArea(value);
     if (event.sender !== opened.webContents || area === null) {

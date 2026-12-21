@@ -164,6 +164,70 @@ class TestRenaming:
         assert _read(_path(mindspace, "b.txt")) == "b"
 
 
+class TestMoving:
+    """Moving files and folders into another folder, as by dragging them in the Files panel."""
+
+    def test_a_move_is_confirmed_first(self, mindspace):
+        """Moving asks the window first, naming the item and the folder, and moves nothing until confirmed."""
+        _write(mindspace, "a.txt", "x")
+        os.makedirs(_path(mindspace, "docs"))
+        sent = _act(mindspace, "move", "a.txt", target="docs")
+
+        assert sent == [{"type": "file_confirm", "action": "move", "path": "a.txt", "target": "docs", "name": "a.txt", "kind": "file"}]
+        assert os.path.isfile(_path(mindspace, "a.txt"))
+
+    def test_a_moved_file_keeps_its_tab_and_can_be_undone(self, mindspace):
+        """A moved file keeps its content, a tab showing it follows, and undoing puts it back."""
+        old = _write(mindspace, "a.txt", "hello")
+        os.makedirs(_path(mindspace, "docs"))
+        UITabs(mindspace).open_path(old, "editor", False)
+        _act(mindspace, "move", "a.txt", target="docs", confirmed=True)
+        new = _path(mindspace, "docs", "a.txt")
+
+        assert _read(new) == "hello"
+        [info] = mindspace.contexts().list_all()
+        assert info.path == os.path.realpath(new)
+        _undo_last(mindspace)
+        assert _read(old) == "hello"
+        assert not os.path.exists(new)
+
+    def test_a_folder_is_moved_with_what_is_in_it(self, mindspace):
+        """A moved folder keeps what is in it."""
+        _write(mindspace, "notes/a.txt", "x")
+        os.makedirs(_path(mindspace, "archive"))
+        _act(mindspace, "move", "notes", target="archive", confirmed=True)
+
+        assert os.path.isfile(_path(mindspace, "archive", "notes", "a.txt"))
+
+    def test_a_folder_is_not_moved_into_itself(self, mindspace):
+        """A folder cannot be moved into a folder inside it."""
+        _write(mindspace, "notes/inner/a.txt", "x")
+        with pytest.raises(ValueError, match="into itself"):
+            _act(mindspace, "move", "notes", target="notes/inner", confirmed=True)
+
+    def test_a_move_onto_another_item_is_refused(self, mindspace):
+        """Nothing is moved over an item of the same name in the folder."""
+        _write(mindspace, "a.txt", "a")
+        _write(mindspace, "docs/a.txt", "b")
+        with pytest.raises(ValueError, match="already exists"):
+            _act(mindspace, "move", "a.txt", target="docs", confirmed=True)
+
+        assert _read(_path(mindspace, "docs", "a.txt")) == "b"
+
+    def test_nothing_is_moved_into_humbugs_own_folder(self, mindspace):
+        """The .humbug folder is never a place to move to."""
+        _write(mindspace, "a.txt", "a")
+        with pytest.raises(ValueError):
+            _act(mindspace, "move", "a.txt", target=".humbug", confirmed=True)
+
+    def test_moving_into_the_folder_it_is_in_does_nothing(self, mindspace):
+        """Dropping an item on its own folder neither asks nor moves."""
+        _write(mindspace, "docs/a.txt", "a")
+
+        assert not _act(mindspace, "move", "docs/a.txt", target="docs")
+        assert os.path.isfile(_path(mindspace, "docs", "a.txt"))
+
+
 class TestDuplicating:
     """Duplicating files."""
 

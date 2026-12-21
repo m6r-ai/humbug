@@ -683,10 +683,24 @@ duplicates and deletions are carried out by `file_actions.py`, on paths resolved
 in the change journal before it is made, and the record cancelled if it fails, so the Journal
 panel can undo it: a new folder as a creation, a new file as a write of its empty content, a
 file's rename and duplicate as the Qt Files panel records them, and a deletion through
-`Mindspace.remove_path`.  A folder's rename is not recorded.  Deleting, and a rename that changes
-a file's extension, are confirmed by the window first (`file_confirm`).  Drag-and-drop and undo
-are not offered.  A rename gives the models of the tabs it moves their new path too
+`Mindspace.remove_path`.  A file or folder dragged onto another folder is moved there (`move`),
+recorded as a rename is; a folder's rename or move is not recorded.  Deleting, moving, and a rename
+that changes a file's extension are confirmed by the window first (`file_confirm`).  Undo is not
+offered.  A rename or move gives the models of the tabs it moves their new path too
 (`UITabs.follow_rename`), so an editor saves, and a conversation writes, where the file now is.
+
+Files are attached to a conversation's next prompt with `attach` and `detach` conversation actions
+(`attachments.py`): the paperclip's chosen file, or one dragged onto the prompt from the Files panel
+or the system, anywhere on the machine as in the Qt desktop, but never under `.humbug`.  The server
+reads the file when it is attached (a PDF's or Word document's text through `src/pdf` and
+`src/docx`), asks the window first for one over 100KB (`attachment_confirm`), and sends what is
+attached (`attachments`); sending the prompt stores each in the conversation's history, which the
+prompt refers to, as the Qt conversation tab does, and a prompt may be only attachments.  Each
+message names its attached files.  The mindspace's prompt-markers setting is in the layout
+(`prompt_markers`), and `set_prompt_markers` changes only it, as the Qt View menu's item does.  The
+status bar is sent the mindspace's git branch and how many files have uncommitted changes
+(`git_summary.py`, `git_summary`), from a git status poller of its own and the repository's HEAD.
+A dragged tab is moved with `move_tab` and a `position` among its new column's tabs.
 
 The Quick Switcher (`quick_switch.py`) gathers its entries when the window opens it and ranks each
 query with `src/quick_switcher`; the window sends the commands it can run then, and runs a command
@@ -775,7 +789,7 @@ a named slot stands for Electron's own items: `edit` (undo and the clipboard) an
 platform, with the clipboard's shortcuts left to the page except on a Mac so a terminal keeps
 Control-C, and `app`, `fullscreen` and `window` for the items macOS expects, and for nothing
 elsewhere.  A shortcut marked `bare` holds no Command or Control, as Qt's Alt+Down for Next
-Message does.  Of the Qt desktop's menu items, the window does not have Humbug Shell, Check for Updates, the tour, or prompt markers.  It has no Close Window, whose Command-W would take the page's Close
+Message does.  Of the Qt desktop's menu items, the window does not have Humbug Shell, Check for Updates, or the tour.  It has no Close Window, whose Command-W would take the page's Close
 Tab.  The shell tells the page which command was chosen (`__humbugCommand`), and cannot grey out
 a command that cannot be done then: the page does nothing instead.  The page also runs a
 shortcut it sees, before a tab's own keys, as in the Qt desktop, except when the command cannot
@@ -791,7 +805,13 @@ Replace and Go to Line in an editor are Monaco's own.  A diff tab is Monaco's di
 switches it, with unchanged regions folded if the user asks.  Settings, a conversation's settings
 and About open in a modal (`src/ui/modal.ts`; the settings dialog is `src/settings-dialog.ts`).
 The Files panel's first row is the mindspace, it marks the focused tab's file and opens the
-folders it is in, and it is a tree the arrow keys move through.  Other tabs have the window's find bar, which
+folders it is in, and it is a tree the arrow keys move through; a row is dragged onto a folder to
+move it, or onto a conversation's prompt to attach it.  A file's tab has the path to it above it
+(`breadcrumbs` in `src/files.ts`), whose folders show themselves in the Files panel.  A tab is
+dragged along its row or onto another column, and a row of tabs that does not fit lists them all
+from a button at its end.  The View menu's Keyboard Shortcuts (`src/shortcut-sheet.ts`, from the
+menu bar's own shortcuts) and the settings dialog have search boxes, and Focus Mode hides
+everything but the tabs.  Other tabs have the window's find bar, which
 searches the text the tab shows and replaces nothing.  Monaco writes its own style elements, so the
 content security policy allows inline styles; scripts and workers still come only from the build.
 
@@ -835,9 +855,11 @@ content security policy allows inline styles; scripts and workers still come onl
   rail; a card is chosen, dragged up or deleted to close its tab.  A card's picture is taken by the
   shell (`humbug:capture`, checked by `captureArea`): of the page's own window only, a moment after
   a tab is drawn.  Besides the address and pictures, the page asks the shell only to name its
-  language and recent mindspaces for the menu bar (`humbug:language`, `humbug:recent`) and to show
-  the system's folder chooser for the mindspace picker (`humbug:chooseFolder`), which gives the
-  page only the folder the user chose.
+  language and recent mindspaces for the menu bar (`humbug:language`, `humbug:recent`), to show
+  the system's folder chooser for the mindspace picker (`humbug:chooseFolder`) and its file chooser
+  for attaching a file to a prompt (`humbug:chooseFile`), each of which gives the page only what
+  the user chose, and, in the preload alone, the path of a file the user dragged in from the system
+  (`webUtils.getPathForFile`).
 - The mindspace picker (`src/picker.ts`) is a modal: over the open mindspace, which Cancel and
   Escape go back to, or, with none open, over Humbug's mark, and then it cannot be dismissed
   until a mindspace is chosen.  It offers the recent mindspaces, a typed path, Browse… (the

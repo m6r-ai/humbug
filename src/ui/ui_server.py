@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import dataclasses
 import hmac
 import json
 import logging
@@ -32,6 +33,7 @@ from user.user_settings import UserSettings
 from user.user_settings_store import UserError
 from version import CURRENT_VERSION
 
+from ui.attachments import Attachments
 from ui.backend_actions import BackendActions
 from ui.mindspace_reports import UsageRecorder, log_page, usage_report
 from ui.conversation_settings import settings_from_window, settings_options
@@ -40,6 +42,7 @@ from ui.conversation_activity import ConversationActivity, conversation_activity
 from ui.file_actions import FileActions
 from ui.conversation_panel import ConversationPanel, conversation_file
 from ui.folder_browser import browse_folders
+from ui.git_summary import GitSummary
 from ui.folder_listing import list_folder, mindspace_file
 from ui.quick_switch import QuickSwitch
 from ui.remote_conversation_view import RemoteConversationView
@@ -178,6 +181,8 @@ class UIServer:
         self._conversation_panel = ConversationPanel(mindspace, file_watcher, host.user_settings, self._queue)
         self._conversation_actions = ConversationActions(mindspace, self._tabs, self._queue)
         self._file_actions = FileActions(mindspace, self._tabs, self._queue)
+        self._attachments = Attachments(mindspace, self._queue)
+        self._git_summary = GitSummary(file_watcher, self._queue)
         self._quick_switch = QuickSwitch(mindspace, self._tabs, self._when_shown, self._queue)
         self._journal_panel = JournalPanel(mindspace, file_watcher, self._tabs, self._queue)
         self._trash_panel = TrashPanel(mindspace, file_watcher, self._tabs, self._queue)
@@ -406,6 +411,7 @@ class UIServer:
         sender = asyncio.create_task(self._send_outgoing(client))
         self._logger.info("Client connected")
         self._queue_layout()
+        self._follow_git()
         try:
             while True:
                 message = await client.receive()
@@ -422,6 +428,7 @@ class UIServer:
             self._show([])
             self._watch_folders([])
             self._show_panel(None)
+            self._git_summary.follow("")
             sender.cancel()
             self._client = None
             self._logger.info("Client disconnected")
@@ -493,6 +500,10 @@ class UIServer:
 
         if message_type in ("get_user_settings", "set_user_settings"):
             self._user_settings_message(message_type, data)
+            return
+
+        if message_type == "set_prompt_markers":
+            self._set_prompt_markers(data.get("visible"))
             return
 
         if message_type in ("get_mindspace_settings", "set_mindspace_settings"):
@@ -581,8 +592,17 @@ class UIServer:
         action = data.get("action")
         text = data.get("text")
         enabled = data.get("enabled")
-        if action == "submit" and isinstance(text, str) and text.strip():
-            self._run(model.submit(text.strip()))
+        if action == "submit" and isinstance(text, str) and (text.strip() or self._attachments.has(model.context_id())):
+            # Each attached file is kept in the conversation's history, which the prompt refers to.
+            history = model.ai_transcript_conversation().get_conversation_history()
+            guids = [history.add_attachment(content, name, "file") for name, content in self._attachments.take(model.context_id())]
+            self._run(model.submit(text.strip(), attachment_guids=guids or None))
+
+        elif action == "attach" and isinstance(data.get("path"), str):
+            self._attach(model, data["path"], data.get("confirmed") is True)
+
+        elif action == "detach" and isinstance(data.get("attachment_id"), str):
+            self._attachments.remove(model.context_id(), data["attachment_id"])
 
         elif action == "approve":
             self._run(model.approve_tool_call())
@@ -620,6 +640,25 @@ class UIServer:
             return
 
         self._queue_layout()
+
+    def _attach(self, model: ConversationContext, path: str, confirmed: bool) -> None:
+        """
+        Attach a file to a conversation's next prompt, recording it in the interaction log as the Qt desktop does.
+
+        Args:
+            model: The conversation.
+            path: The file: absolute, or relative to the mindspace.
+            confirmed: Whether the user has agreed to attach a large file.
+        """
+        try:
+            attached = self._attachments.attach(model.context_id(), path, confirmed)
+
+        except ValueError as e:
+            self._queue({"type": "error", "message": str(e)})
+            return
+
+        if attached is not None:
+            model.record_interaction(f"Human attached file to conversation: '{attached}'")
 
     def _editor_message(self, message_type: str, data: dict[str, Any]) -> None:
         """
@@ -948,6 +987,7 @@ class UIServer:
         if self._mindspace.has_mindspace():
             self._show_panel(panel)
 
+        self._follow_git()
         self._queue_layout()
 
     def _reopen(self, path: str) -> None:
@@ -957,6 +997,10 @@ class UIServer:
 
         except MindspaceError as e:
             self._logger.error("Could not reopen the mindspace at %s: %s", path, str(e))
+
+    def _follow_git(self) -> None:
+        """Follow the open mindspace's repository for the status bar, or none with no mindspace open."""
+        self._git_summary.follow(self._mindspace.mindspace_path() if self._mindspace.has_mindspace() else "")
 
     def _show_panel(self, name: str | None) -> None:
         """
@@ -1135,6 +1179,8 @@ class UIServer:
             try:
                 settings = mindspace_settings_from_window(settings, data.get("settings"), backends, AIToolManager())
                 self._mindspace.update_settings(settings)
+                # Prompt markers are among the settings, and the layout says whether they are shown.
+                self._queue_layout()
 
             except (ValueError, MindspaceError) as e:
                 self._queue({"type": "error", "message": f"The mindspace settings were not saved: {e}"})
@@ -1431,10 +1477,14 @@ class UIServer:
 
         elif message_type == "move_tab":
             column = data.get("column")
+            position = data.get("position")
             if not isinstance(column, int) or isinstance(column, bool):
                 raise ValueError("A move_tab message needs a column")
 
-            self._tabs.move(context_id, column)
+            if position is not None and (not isinstance(position, int) or isinstance(position, bool)):
+                raise ValueError("A move_tab message's position must be a number")
+
+            self._tabs.move(context_id, column, position)
 
         else:
             confirmed = data.get("confirmed")
@@ -1732,6 +1782,27 @@ class UIServer:
         """Queue a message for the client."""
         self._outgoing.put_nowait(json.dumps(message))
 
+    def _prompt_markers_visible(self) -> bool:
+        """Return whether the open mindspace shows a conversation's prompts as markers beside it."""
+        settings = self._mindspace.settings() if self._mindspace.has_mindspace() else None
+        return settings is not None and settings.prompt_markers_visible
+
+    def _set_prompt_markers(self, visible: Any) -> None:
+        """Show or hide every conversation's prompt markers, keeping the choice in the mindspace's settings."""
+        settings = self._mindspace.settings() if self._mindspace.has_mindspace() else None
+        if settings is None or not isinstance(visible, bool):
+            self._queue({"type": "error", "message": "Prompt markers need an open mindspace, and whether to show them"})
+            return
+
+        try:
+            self._mindspace.update_settings(dataclasses.replace(settings, prompt_markers_visible=visible))
+
+        except MindspaceError as e:
+            self._queue({"type": "error", "message": f"The mindspace settings were not saved: {e}"})
+            return
+
+        self._queue_layout()
+
     def _layout(self) -> dict[str, Any]:
         """
         Return the open contexts and how they are arranged.
@@ -1744,8 +1815,9 @@ class UIServer:
 
         Returns:
             The contexts in column and position order, the focused context, the
-            number of columns, the context visible in each column, and Humbug's
-            version, which the window's About Humbug shows.
+            number of columns, the context visible in each column, whether
+            conversations show their prompt markers, and Humbug's version, which
+            the window's About Humbug shows.
         """
         contexts = sorted(self._registry.list_all(), key=lambda info: (info.column, info.position))
         return {
@@ -1774,6 +1846,7 @@ class UIServer:
             "font_size": self._host.user_settings().font_size,
             "font_ligatures": self._host.user_settings().font_ligatures,
             "language": self._host.user_settings().language.name,
+            "prompt_markers": self._prompt_markers_visible(),
             "version": CURRENT_VERSION,
             "focused_id": self._registry.current_context_id(),
             "num_columns": self._registry.num_columns(),

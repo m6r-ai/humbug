@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { MAX_COLUMNS, arrangements, tabMoves } from "./tab-moves.ts";
+import { MAX_COLUMNS, arrangements, tabDropPosition, tabMoves } from "./tab-moves.ts";
 
 describe("tabMoves", () => {
   test("a tab can move to either neighbour and to a new column", () => {
@@ -39,5 +39,14 @@ describe("arrangements", () => {
 
   test("no column is split past the most there can be", () => {
     assert.equal(arrangements(0, MAX_COLUMNS, 0, 2).has("split_left"), false);
+  });
+});
+
+describe("tabDropPosition", () => {
+  test("a tab dropped on another's first half goes before it, and on its second half after it", () => {
+    assert.equal(tabDropPosition(2, 10, 100), 2);
+    assert.equal(tabDropPosition(2, 49, 100), 2);
+    assert.equal(tabDropPosition(2, 50, 100), 3);
+    assert.equal(tabDropPosition(0, 90, 100), 1);
   });
 });

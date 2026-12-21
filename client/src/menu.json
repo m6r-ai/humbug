@@ -88,6 +88,7 @@
       "separator",
       "fullscreen",
       { "id": "toggleSidebar", "label": "Toggle Sidebar", "shortcut": { "code": "KeyB" }, "fr": "Afficher ou masquer la barre latérale", "ar": "إظهار الشريط الجانبي أو إخفاؤه" },
+      { "id": "focusMode", "label": "Focus Mode", "shortcut": { "code": "KeyM", "shift": true }, "fr": "Mode concentration", "ar": "وضع التركيز" },
       "separator",
       { "id": "tabOverview", "label": "Tab Overview", "shortcut": { "code": "KeyE", "shift": true }, "fr": "Vue d'ensemble des onglets", "ar": "نظرة عامة على التبويبات" },
       { "id": "tabCarousel", "label": "Tab Carousel", "shortcut": { "code": "KeyT", "shift": true }, "fr": "Carrousel des onglets", "ar": "دوّامة التبويبات" },
@@ -107,7 +108,10 @@
       { "id": "moveTabToEnd", "label": "Move Tab to End", "fr": "Déplacer l'onglet à la fin", "ar": "نقل التبويب إلى النهاية" },
       "separator",
       { "id": "nextMessage", "label": "Next Message", "shortcut": { "code": "ArrowDown", "alt": true, "bare": true }, "fr": "Message suivant", "ar": "الرسالة التالية" },
-      { "id": "previousMessage", "label": "Previous Message", "shortcut": { "code": "ArrowUp", "alt": true, "bare": true }, "fr": "Message précédent", "ar": "الرسالة السابقة" }
+      { "id": "previousMessage", "label": "Previous Message", "shortcut": { "code": "ArrowUp", "alt": true, "bare": true }, "fr": "Message précédent", "ar": "الرسالة السابقة" },
+      { "id": "promptMarkers", "label": "Prompt Markers", "fr": "Marqueurs de prompts", "ar": "علامات المحث" },
+      "separator",
+      { "id": "keyboardShortcuts", "label": "Keyboard Shortcuts", "shortcut": { "code": "Slash", "shift": true }, "fr": "Raccourcis clavier", "ar": "اختصارات لوحة المفاتيح" }
     ]
   },
   {

@@ -29,15 +29,16 @@ def _check_name(name: Any) -> str:
 
 class FileActions:
     """
-    Makes, renames, duplicates and deletes the mindspace's files and folders, as the Qt desktop's Files panel does.
+    Makes, renames, duplicates, moves and deletes the mindspace's files and folders, as the Qt desktop's Files panel does.
 
     Every change is recorded in the change journal before it is made, and the
     record is cancelled if the change then fails, so the Journal panel can undo
-    it: a new file or folder is recorded as a creation, a file's rename or
+    it: a new file or folder is recorded as a creation, a file's rename, move or
     duplicate as the writes and removal it amounts to, and a deletion through
-    `Mindspace.remove_path`.  A folder's rename is not recorded, as the journal
-    records files, not folders' names.  Only an empty folder can be deleted.
-    Deleting, and changing a file's extension, ask the window to confirm first.
+    `Mindspace.remove_path`.  A folder's rename or move is not recorded, as the
+    journal records files, not folders' names.  Only an empty folder can be
+    deleted.  Deleting, moving, and changing a file's extension ask the window
+    to confirm first.
     """
 
     def __init__(self, mindspace: Mindspace, tabs: UITabs, send: Callable[[dict[str, Any]], None]) -> None:
@@ -58,9 +59,10 @@ class FileActions:
         Carry out an action on a file or folder.
 
         Args:
-            action: "new_file", "new_folder", "rename", "duplicate" or "delete".
+            action: "new_file", "new_folder", "rename", "duplicate", "delete" or "move".
             path: The file or folder, relative to the mindspace with "/" between names; "" for the mindspace itself.
-            data: The rest of the message: a "name" for a new item or a rename, and "confirmed".
+            data: The rest of the message: a "name" for a new item or a rename, the "target"
+                folder of a move, and "confirmed".
 
         Raises:
             ValueError: If the action cannot be done.
@@ -84,6 +86,13 @@ class FileActions:
 
         elif action == "delete":
             self._delete(absolute, path, confirmed)
+
+        elif action == "move":
+            target = data.get("target")
+            if not isinstance(target, str):
+                raise ValueError("A move needs the folder to move to")
+
+            self._move(absolute, path, target, confirmed)
 
         else:
             raise ValueError(f"Unknown file action: {action}")
@@ -168,9 +177,24 @@ class FileActions:
             })
             return
 
+        try:
+            self._relocate(absolute, target)
+
+        except OSError as e:
+            raise ValueError(f"Could not rename {os.path.basename(absolute)}: {e}") from e
+
+        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User renamed '{absolute}' to '{target}'")
+
+    def _relocate(self, absolute: str, target: str) -> None:
+        """
+        Give a file or folder a new path, recorded in the journal, and the tabs showing it the new path.
+
+        Raises:
+            OSError: If the file or folder could not be moved; nothing is recorded then.
+        """
         recorded: list[JournalEntry] = []
         old_scope, new_scope = self._mindspace.journal_target(absolute), self._mindspace.journal_target(target)
-        if is_file and old_scope is not None and new_scope is not None:
+        if os.path.isfile(absolute) and old_scope is not None and new_scope is not None:
             # A rename is a write of the new path and a removal of the old,
             # grouped so that one is never undone without the other.
             journal = old_scope[0]
@@ -183,14 +207,45 @@ class FileActions:
                     recorded.append(entry)
 
         try:
-            os.rename(absolute, target)
+            shutil.move(absolute, target)
 
-        except OSError as e:
+        except OSError:
             self._cancel(recorded)
-            raise ValueError(f"Could not rename {os.path.basename(absolute)}: {e}") from e
+            raise
 
         self._tabs.follow_rename(absolute, target)
-        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User renamed '{absolute}' to '{target}'")
+
+    def _move(self, absolute: str, path: str, target_folder: str, confirmed: bool) -> None:
+        """Move a file or folder into another folder of the mindspace, after the window confirms."""
+        folder = self._resolve(target_folder)
+        if not os.path.isdir(folder):
+            raise ValueError("Files and folders can only be moved into a folder")
+
+        name = os.path.basename(absolute)
+        if os.path.dirname(absolute) == folder:
+            return
+
+        if folder == absolute or folder.startswith(absolute + os.sep):
+            raise ValueError(f"{name} cannot be moved into itself")
+
+        target = os.path.join(folder, name)
+        if os.path.lexists(target):
+            raise ValueError(f"{name} already exists in {os.path.basename(folder) or target_folder}")
+
+        if not confirmed:
+            self._send({
+                "type": "file_confirm", "action": "move", "path": path, "target": target_folder, "name": name,
+                "kind": "folder" if os.path.isdir(absolute) else "file",
+            })
+            return
+
+        try:
+            self._relocate(absolute, target)
+
+        except OSError as e:
+            raise ValueError(f"Could not move {name}: {e}") from e
+
+        self._mindspace.add_interaction(MindspaceLogLevel.INFO, f"User moved '{absolute}' to '{target}'")
 
     def _duplicate(self, absolute: str) -> None:
         """Copy a file beside itself, named as the Qt desktop names a copy."""

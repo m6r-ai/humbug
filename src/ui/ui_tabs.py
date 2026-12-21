@@ -334,11 +334,17 @@ class UITabs:
         """Make an ephemeral tab stay open when another opens in its column."""
         self._registry.make_permanent(context_id)
 
-    def move(self, context_id: str, column: int) -> None:
+    def move(self, context_id: str, column: int, position: int | None = None) -> None:
         """
-        Move a tab to another column, or to a new column after the last.
+        Move a tab to another column, or to a new column after the last, or to another place in its own.
 
         Moving a tab is a deliberate choice, so it is no longer ephemeral.
+
+        Args:
+            context_id: The tab.
+            column: The column to move it to.
+            position: Where among the column's tabs to put it, as they were before
+                the move; None for after the last.
 
         Raises:
             ValueError: If there is no such tab, or no such column can be made.
@@ -346,7 +352,21 @@ class UITabs:
         if not 0 <= column <= self._registry.num_columns():
             raise ValueError(f"There is no column {column + 1}")
 
+        info = self._registry.get(context_id)
+        if info is None:
+            raise ValueError("That tab is no longer open")
+
         self._registry.move(context_id, column)
+        if position is not None:
+            # A tab moved along its own column leaves a gap before the place it was asked for.
+            if info.column == column and info.position < position:
+                position -= 1
+
+            moved = self._registry.get(context_id)
+            if moved is not None:
+                last = len(self._registry.column_members(moved.column)) - 1
+                self._registry.reorder(context_id, max(0, min(position, last)))
+
         self._registry.make_permanent(context_id)
         self._registry.focus(context_id)
 

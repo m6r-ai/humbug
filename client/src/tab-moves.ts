@@ -56,3 +56,15 @@ export function arrangements(column: number, columnCount: number, position: numb
 
   return can;
 }
+
+/**
+ * Return where a dragged tab dropped on another goes, counted among the tabs as they are before the move:
+ * before the tab it is dropped on if dropped on that tab's first half along the line, otherwise after it.
+ *
+ * @param index The position of the tab dropped on.
+ * @param along How far along the tab, from its start in the line's direction, the drop is.
+ * @param width The tab's width.
+ */
+export function tabDropPosition(index: number, along: number, width: number): number {
+  return along < width / 2 ? index : index + 1;
+}

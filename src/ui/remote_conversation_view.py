@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from ai import AIConversationEvent, AIConversationSettings, AIMessage
+from ai import AIConversationEvent, AIConversationHistory, AIConversationSettings, AIMessage
 from conversation_context.conversation_context import ConversationContext, PendingToolApproval, is_displayable
 
 from ui.markdown_tree import markdown_tree
@@ -11,18 +11,21 @@ from ui.markdown_tree import markdown_tree
 STREAMING_SEND_INTERVAL_SECONDS = 0.05
 
 
-def encode_message(message: AIMessage, source_path: str) -> dict[str, Any]:
+def encode_message(message: AIMessage, source_path: str, history: AIConversationHistory) -> dict[str, Any]:
     """
     Return a conversation message as the window receives it.
 
     Args:
         message: The message.
         source_path: The path relative links and images in the message are resolved against.
+        history: The conversation's history, which holds the files attached to its messages.
 
     Returns:
         The message's identity, who it is from, its content as a tree of
-        Markdown nodes, and whether it is shown and complete.
+        Markdown nodes, the names of the files attached to it, and whether it
+        is shown and complete.
     """
+    attached = [history.get_attachment(guid) for guid in message.attachments or []]
     return {
         "id": message.id,
         "source": message.source.value,
@@ -32,6 +35,7 @@ def encode_message(message: AIMessage, source_path: str) -> dict[str, Any]:
         "model": message.model,
         "user_name": message.user_name,
         "error": message.error is not None,
+        "attachments": [str(attachment["filename"]) for attachment in attached if attachment is not None],
     }
 
 
@@ -107,12 +111,13 @@ class RemoteConversationView:
         """Send the whole conversation, replacing what the window shows, as after messages are removed."""
         self._changed.clear()
         source_path = self._transcript.path()
-        messages = self._transcript.get_conversation_history().get_messages()
+        history = self._transcript.get_conversation_history()
+        messages = history.get_messages()
         self._last_state = self._state()
         self._send({
             "type": "conversation",
             "context_id": self._context_id,
-            "messages": [encode_message(message, source_path) for message in messages if is_displayable(message)],
+            "messages": [encode_message(message, source_path, history) for message in messages if is_displayable(message)],
             **self._last_state,
         })
 
@@ -192,11 +197,12 @@ class RemoteConversationView:
         """Send the messages that have changed, in the order they first changed, then any change of state."""
         self._flush_handle = None
         source_path = self._transcript.path()
+        history = self._transcript.get_conversation_history()
         for message in self._changed.values():
             self._send({
                 "type": "conversation_message",
                 "context_id": self._context_id,
-                "message": encode_message(message, source_path),
+                "message": encode_message(message, source_path, history),
             })
 
         self._changed.clear()

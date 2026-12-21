@@ -71,4 +71,17 @@ export const PART: Record<string, [french: string, arabic: string]> = {
 
   // terminal.ts
   "Terminal input": ["Saisie du terminal", "إدخال الطرفية"],
+
+  // conversation.ts: attachments, prompt markers and message actions
+  "{count} B": ["{count} o", "{count} بايت"],
+  "{count} KB": ["{count} Ko", "{count} كيلوبايت"],
+  "{count} MB": ["{count} Mo", "{count} ميغابايت"],
+  "Prompt Markers": ["Marqueurs de prompts", "علامات المحث"],
+  "Prompt": ["Prompt", "محث"],
+  "Jump to latest": ["Aller au plus récent", "الانتقال إلى الأحدث"],
+  "Attached files": ["Fichiers joints", "الملفات المرفقة"],
+  "Attach a file": ["Joindre un fichier", "إرفاق ملف"],
+  "Remove {name}": ["Retirer {name}", "إزالة {name}"],
+  "Copy message": ["Copier le message", "نسخ الرسالة"],
+  "Copy code": ["Copier le code", "نسخ الشيفرة"],
 };

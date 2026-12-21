@@ -12,6 +12,50 @@ export interface FileRow {
 }
 
 /**
+ * The type a dragged file of the mindspace is carried as, holding its mindspace-relative path.
+ */
+export const PATH_DRAG_TYPE = "application/x-humbug-path";
+
+/**
+ * The type a dragged folder of the mindspace is carried as, which nothing that takes only files accepts.
+ */
+export const FOLDER_DRAG_TYPE = "application/x-humbug-folder";
+
+/**
+ * Return the folder a row dropped on another moves to: the row itself if it is a folder, or the folder holding it.
+ */
+export function dropFolder(row: { path: string; isDir: boolean }): string {
+  return row.isDir ? row.path : parentOf(row.path);
+}
+
+/**
+ * Return whether a file or folder can be moved into a folder: not into itself or a folder in it, and not where it already is.
+ */
+export function canMove(path: string, folder: string): boolean {
+  return path !== "" && path !== folder && !folder.startsWith(`${path}/`) && parentOf(path) !== folder;
+}
+
+function parentOf(path: string): string {
+  return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+}
+
+/**
+ * One step of the path above a file's tab: a name, and the mindspace-relative path it stands for.
+ */
+export interface Crumb {
+  name: string;
+  path: string;
+}
+
+/**
+ * Return the steps from the mindspace down to a file: the mindspace by its name, each folder, then the file.
+ */
+export function breadcrumbs(file: string, mindspaceName: string): Crumb[] {
+  const parts = file.split("/").filter((part) => part !== "");
+  return [{ name: mindspaceName, path: "" }, ...parts.map((name, index) => ({ name, path: parts.slice(0, index + 1).join("/") }))];
+}
+
+/**
  * Return the mindspace-relative path of an entry in a folder.
  */
 export function childPath(folder: string, name: string): string {

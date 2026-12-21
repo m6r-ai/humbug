@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { FolderTree, childPath } from "./files.ts";
+import { FolderTree, breadcrumbs, canMove, childPath, dropFolder } from "./files.ts";
 import type { FolderMessage } from "./protocol.ts";
 
 function folder(path: string, entries: [string, boolean][], missing = false): FolderMessage {
@@ -12,6 +12,40 @@ describe("childPath", () => {
   test("an entry's path joins its folder's with a slash", () => {
     assert.equal(childPath("", "a.md"), "a.md");
     assert.equal(childPath("docs/x", "a.md"), "docs/x/a.md");
+  });
+});
+
+describe("breadcrumbs", () => {
+  test("run from the mindspace, by its name, through each folder to the file", () => {
+    assert.deepEqual(breadcrumbs("src/ui/app.ts", "humbug"), [
+      { name: "humbug", path: "" },
+      { name: "src", path: "src" },
+      { name: "ui", path: "src/ui" },
+      { name: "app.ts", path: "src/ui/app.ts" },
+    ]);
+    assert.deepEqual(breadcrumbs("README.md", "m"), [{ name: "m", path: "" }, { name: "README.md", path: "README.md" }]);
+  });
+});
+
+describe("moving by dragging", () => {
+  test("a row dropped on a folder goes into it, and on a file into the file's folder", () => {
+    assert.equal(dropFolder({ path: "docs", isDir: true }), "docs");
+    assert.equal(dropFolder({ path: "docs/a.md", isDir: false }), "docs");
+    assert.equal(dropFolder({ path: "a.md", isDir: false }), "");
+  });
+
+  test("a file or folder moves anywhere but into itself, a folder in it, or where it already is", () => {
+    assert.equal(canMove("a.md", "docs"), true);
+    assert.equal(canMove("docs/a.md", ""), true);
+    assert.equal(canMove("docs", "archive/old"), true);
+    assert.equal(canMove("docs", "docs"), false);
+    assert.equal(canMove("docs", "docs/inner"), false);
+    assert.equal(canMove("docs/a.md", "docs"), false);
+    assert.equal(canMove("", "docs"), false);
+  });
+
+  test("a folder whose name starts like another's can be moved into that other folder", () => {
+    assert.equal(canMove("doc", "docs"), true);
   });
 });
 

@@ -180,6 +180,36 @@ class TestPlacement:
         assert (info.column, info.is_ephemeral) == (1, False)
         assert mindspace.contexts().current_context_id() == moved
 
+    def test_a_dragged_tab_goes_where_it_was_dropped_in_another_column(self, mindspace):
+        """A tab moved to a place among another column's tabs is put there."""
+        def act(tabs):
+            tabs.open_path("a.py", None, False)
+            tabs.open_path("b.py", None, False)
+            moved = tabs.open_path("logo.png", None, False)
+            tabs.move(moved, 1)
+            tabs.move(moved, 0, 1)
+
+        _with_tabs(mindspace, act)
+
+        assert _columns(mindspace) == [["a.py", "logo.png", "b.py"]]
+
+    @pytest.mark.parametrize("position, expected", [
+        (0, ["c.md", "a.py", "b.py"]),
+        (1, ["a.py", "c.md", "b.py"]),
+        (3, ["a.py", "b.py", "c.md"]),
+    ])
+    def test_a_dragged_tab_goes_where_it_was_dropped_in_its_own_column(self, mindspace, position, expected):
+        """A tab dropped among its own column's tabs moves there, the place counted as the tabs were before."""
+        def act(tabs):
+            tabs.open_path("a.py", None, False)
+            tabs.open_path("b.py", None, False)
+            moved = tabs.open_path("docs/c.md", "editor", False)
+            tabs.move(moved, 0, position)
+
+        _with_tabs(mindspace, act)
+
+        assert _columns(mindspace) == [expected]
+
     def test_a_tab_cannot_be_moved_past_a_new_column(self, mindspace):
         """A move to a column beyond the next new one is refused."""
         with pytest.raises(ValueError):

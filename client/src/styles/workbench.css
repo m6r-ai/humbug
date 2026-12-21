@@ -189,6 +189,29 @@
   color: var(--hb-brand);
 }
 
+/* A status item that does something when clicked: shows the changes, or the conversation's settings. */
+.hb-status-button {
+  height: calc(var(--hb-status-height) - 4px);
+  padding: 0 var(--hb-space-2);
+  border: none;
+  border-radius: var(--hb-radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.hb-status-button:hover,
+.hb-status-button:focus-visible {
+  background: var(--hb-bg-hover);
+  color: var(--hb-text);
+  outline: none;
+}
+
+.hb-status-changes {
+  color: var(--hb-text-subtle);
+}
+
 .hb-status-state:empty {
   display: none;
 }
@@ -591,4 +614,19 @@
     animation: none;
     transition: none;
   }
+}
+
+/* Focus mode leaves only the tabs, and the title bar where it is the window's own and holds its buttons. */
+.focus-mode .hb-rail,
+.focus-mode .hb-sidebar,
+.focus-mode .hb-sash-sidebar,
+.focus-mode .hb-status-bar,
+.focus-mode .hb-titlebar:not(.hb-titlebar-mac) {
+  display: none;
+}
+
+.focus-mode .hb-titlebar-mac .hb-titlebar-nav,
+.focus-mode .hb-titlebar-mac .hb-titlebar-centre,
+.focus-mode .hb-titlebar-mac .hb-titlebar-chat {
+  visibility: hidden;
 }

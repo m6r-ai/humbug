@@ -82,6 +82,9 @@ export type MenuEntry = Command | { title: string; items: MenuEntry[] } | string
  */
 export interface Menu {
   title: string;
+  /** The title in French and in Arabic. */
+  fr?: string;
+  ar?: string;
   items: MenuEntry[];
 }
 
@@ -177,4 +180,34 @@ export class CommandRunner {
 export function commandLabel(command: Command): string {
   const chosen = language();
   return (chosen === "FR" ? command.fr : chosen === "AR" ? command.ar : undefined) ?? command.label;
+}
+
+/**
+ * Return a menu's title in the window's language, as the menu bar shows it.
+ */
+export function menuTitle(menu: Menu): string {
+  const chosen = language();
+  return (chosen === "FR" ? menu.fr : chosen === "AR" ? menu.ar : undefined) ?? menu.title;
+}
+
+/**
+ * A menu's commands that have a shortcut, as the keyboard shortcuts sheet lists them.
+ */
+export interface ShortcutGroup {
+  title: string;
+  shortcuts: { id: string; label: string; keys: string }[];
+}
+
+/**
+ * Return the shortcuts of each menu whose label or keys hold a query, ignoring case; every shortcut for an empty query.
+ */
+export function shortcutGroups(mac: boolean, query = ""): ShortcutGroup[] {
+  const wanted = query.trim().toLowerCase();
+  return MENU_BAR.map((menu) => ({
+    title: menuTitle(menu),
+    shortcuts: commandsIn(menu.items)
+      .filter((command) => shortcutOf(command, mac) !== undefined)
+      .map((command) => ({ id: command.id, label: commandLabel(command).replace(/…$/, ""), keys: shortcutLabel(command, mac) }))
+      .filter((shortcut) => wanted === "" || shortcut.label.toLowerCase().includes(wanted) || shortcut.keys.toLowerCase().includes(wanted)),
+  })).filter((group) => group.shortcuts.length > 0);
 }

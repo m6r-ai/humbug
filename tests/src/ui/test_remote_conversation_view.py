@@ -44,7 +44,7 @@ async def _settle() -> None:
 
 def test_a_message_is_sent_as_markdown_with_who_it_is_from():
     """A message is sent with its source and its content parsed as Markdown."""
-    encoded = encode_message(AIMessage.create(AIMessageSource.AI, "**Hi**", model="m-1"), "/m/c.conv")
+    encoded = encode_message(AIMessage.create(AIMessageSource.AI, "**Hi**", model="m-1"), "/m/c.conv", AIConversationHistory())
 
     assert (encoded["source"], encoded["model"], encoded["shown"], encoded["completed"]) == ("ai", "m-1", True, True)
     assert encoded["tree"]["children"][0]["children"][0]["kind"] == "bold"
@@ -52,7 +52,16 @@ def test_a_message_is_sent_as_markdown_with_who_it_is_from():
 
 def test_an_empty_response_is_not_shown():
     """A response with nothing in it yet is sent as not shown."""
-    assert encode_message(AIMessage.create(AIMessageSource.AI, "", completed=False), "/m/c.conv")["shown"] is False
+    assert encode_message(AIMessage.create(AIMessageSource.AI, "", completed=False), "/m/c.conv", AIConversationHistory())["shown"] is False
+
+
+def test_a_prompt_is_sent_with_the_names_of_its_attached_files():
+    """A prompt carries the names of the files attached to it, from the conversation's history."""
+    history = AIConversationHistory()
+    guid = history.add_attachment("x = 1", "app.py", "file")
+    prompt = AIMessage.create(AIMessageSource.USER, "Look at this", attachments=[guid, "missing"])
+
+    assert encode_message(prompt, "/m/c.conv", history)["attachments"] == ["app.py"]
 
 
 def test_showing_sends_the_conversation_without_hidden_messages(tmp_path):

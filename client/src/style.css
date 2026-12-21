@@ -133,6 +133,16 @@ body {
   background: var(--hb-bg-pressed);
 }
 
+/* A row being dragged, and the folder a drop would move it into. */
+.file-row.dragging {
+  opacity: 0.5;
+}
+
+.file-row.drop-target {
+  background: var(--hb-brand-soft);
+  box-shadow: inset 0 0 0 1px var(--hb-brand);
+}
+
 .file-row:focus-visible {
   outline: 1px solid var(--hb-focus-ring);
   outline-offset: -1px;
@@ -416,6 +426,34 @@ input[type="radio"] {
 
 .tab-item:hover {
   background: var(--hb-bg-hover);
+}
+
+/* A tab being dragged, and the edge of the tab a drop would put it beside. */
+.tab-item.dragging {
+  opacity: 0.5;
+}
+
+.tab-item.drop-before::after,
+.tab-item.drop-after::after {
+  position: absolute;
+  inset-block: 4px;
+  width: 2px;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-brand);
+  content: "";
+}
+
+.tab-item.drop-before::after {
+  inset-inline-start: -1px;
+}
+
+.tab-item.drop-after::after {
+  inset-inline-end: -1px;
+}
+
+/* A column a dragged tab would move to. */
+.column.tab-drop-target {
+  box-shadow: inset 0 0 0 2px var(--hb-brand-soft);
 }
 
 .tab-item.active {
@@ -898,6 +936,14 @@ kbd {
   flex-direction: column;
 }
 
+/* The messages, with the prompt markers along their edge and the button that jumps to the latest. */
+.conversation-view {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .conversation-scroller {
   flex: 1;
   overflow: auto;
@@ -1317,6 +1363,132 @@ kbd {
   gap: var(--hb-space-2);
 }
 
+/* A marker for each prompt, along the conversation's edge, as the Qt desktop's prompt markers are. */
+.prompt-markers {
+  position: relative;
+  width: 14px;
+  flex: none;
+  margin-block: var(--hb-space-3);
+  border-inline-start: var(--hb-border-width) solid var(--hb-border);
+}
+
+.prompt-marker {
+  position: absolute;
+  inset-inline-start: 3px;
+  width: 8px;
+  height: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-text-subtle);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background-color var(--hb-duration-fast) var(--hb-ease), height var(--hb-duration-fast) var(--hb-ease);
+}
+
+.prompt-marker:hover,
+.prompt-marker:focus-visible {
+  height: 8px;
+  background: var(--hb-text-muted);
+  outline: none;
+}
+
+.prompt-marker.active {
+  height: 8px;
+  background: var(--hb-brand);
+}
+
+/* Shown when the user has scrolled away from the end, to take them back to it. */
+.conversation-jump {
+  position: absolute;
+  inset-block-end: var(--hb-space-4);
+  inset-inline-start: 50%;
+  border-radius: var(--hb-radius-full);
+  box-shadow: var(--hb-shadow-2);
+  transform: translateX(-50%);
+}
+
+[dir="rtl"] .conversation-jump {
+  transform: translateX(50%);
+}
+
+/* The files attached to the next prompt, above it, and those a prompt was sent with, below its text. */
+.conversation-attachments,
+.message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hb-space-2);
+}
+
+.conversation-attachments {
+  padding: var(--hb-space-3) var(--hb-space-4) 0;
+}
+
+.message-attachments {
+  margin-top: var(--hb-space-3);
+}
+
+.conversation-attachment {
+  display: inline-flex;
+  max-width: 280px;
+  height: var(--hb-control-sm);
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding-inline: var(--hb-space-3) var(--hb-space-1);
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-surface);
+  font-size: var(--hb-text-sm);
+}
+
+.message-attachments .conversation-attachment {
+  padding-inline-end: var(--hb-space-3);
+}
+
+.conversation-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-attachment-size {
+  flex: none;
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
+}
+
+/* The prompt shows that a file dragged over it will be attached. */
+.conversation-composer.drop-target {
+  border-color: var(--hb-brand);
+  border-style: dashed;
+  background: var(--hb-brand-soft);
+}
+
+/* A message's actions show while the pointer is over it, or the keyboard is in it. */
+.message-actions {
+  display: flex;
+  margin-inline-start: auto;
+  opacity: 0;
+  transition: opacity var(--hb-duration-fast) var(--hb-ease);
+}
+
+.message:hover .message-actions,
+.message-actions:focus-within {
+  opacity: 1;
+}
+
+.markdown pre.with-copy .code-copy {
+  position: absolute;
+  inset-block-start: var(--hb-space-1);
+  inset-inline-end: var(--hb-space-1);
+  opacity: 0;
+}
+
+.markdown pre.with-copy:hover .code-copy,
+.markdown pre.with-copy .code-copy:focus-visible {
+  opacity: 1;
+}
+
 .settings-form {
   display: flex;
   flex-direction: column;
@@ -1643,6 +1815,17 @@ kbd {
 
 .settings-nav-group:first-child {
   padding-top: var(--hb-space-1);
+}
+
+/* The search box at the head of the pages' list, which narrows every page at once. */
+.settings-search {
+  flex: none;
+  margin-bottom: var(--hb-space-2);
+}
+
+/* While searching, a page with nothing found is faded in the list, and pages found are shown one above the next. */
+.settings-nav-item.no-match {
+  opacity: 0.45;
 }
 
 .settings-nav-item {
@@ -2538,4 +2721,127 @@ kbd {
   grid-column: 1 / -1;
   color: var(--hb-text-muted);
   font-size: var(--hb-text-xs);
+}
+
+/* The keyboard shortcuts sheet: a search box over each menu's shortcuts, in columns that scroll down. */
+.shortcut-sheet {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--hb-space-4);
+  padding: var(--hb-space-5) var(--hb-space-6) 0;
+}
+
+.shortcut-sheet-groups {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  align-content: start;
+  align-items: start;
+  padding-bottom: var(--hb-space-6);
+  overflow-x: hidden;
+  overflow-y: auto;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--hb-space-5) var(--hb-space-7);
+}
+
+.shortcut-group {
+  min-width: 0;
+}
+
+.shortcut-group h3 {
+  margin: 0 0 var(--hb-space-2);
+  color: var(--hb-text-subtle);
+  font-size: var(--hb-text-xs);
+  font-weight: var(--hb-weight-bold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.shortcut-group dl {
+  display: grid;
+  margin: 0;
+  grid-template-columns: 1fr auto;
+  gap: var(--hb-space-1) var(--hb-space-4);
+}
+
+.shortcut-group dt {
+  overflow: hidden;
+  color: var(--hb-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shortcut-group dd {
+  margin: 0;
+  direction: ltr;
+}
+
+.shortcut-group kbd {
+  padding: 0 var(--hb-space-2);
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-sm);
+  background: var(--hb-bg-surface);
+  color: var(--hb-text-muted);
+  font-family: var(--hb-font-ui);
+  font-size: var(--hb-text-xs);
+}
+
+.shortcut-sheet-empty {
+  color: var(--hb-text-subtle);
+}
+
+/* The path from the mindspace to a tab's file, above its content; a step shows its folder in the Files panel. */
+.breadcrumbs {
+  display: flex;
+  min-height: 26px;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-inline: var(--hb-space-3);
+  overflow: hidden;
+  border-bottom: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-tab-active);
+  font-size: var(--hb-text-sm);
+  white-space: nowrap;
+}
+
+.breadcrumb {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--hb-space-1);
+  padding: 1px var(--hb-space-1);
+  border: none;
+  border-radius: var(--hb-radius-sm);
+  background: none;
+  color: var(--hb-text-muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.breadcrumb span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+}
+
+.breadcrumb:hover,
+.breadcrumb:focus-visible {
+  background: var(--hb-bg-hover);
+  color: var(--hb-text);
+  outline: none;
+}
+
+.breadcrumb.current {
+  flex-shrink: 0;
+  color: var(--hb-text);
+}
+
+.breadcrumb-separator {
+  display: inline-flex;
+  flex: none;
+  color: var(--hb-text-subtle);
 }

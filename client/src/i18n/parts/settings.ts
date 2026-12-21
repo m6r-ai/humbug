@@ -406,4 +406,7 @@ export const PART: Record<string, [french: string, arabic: string]> = {
   "{count} out": ["{count} en sortie", "{count} للإخراج"],
   "{count} cache write": ["{count} écrits en cache", "{count} كتابة في الذاكرة المؤقتة"],
   "{count} cache read": ["{count} lus du cache", "{count} قراءة من الذاكرة المؤقتة"],
+
+  // The settings dialog's search box
+  "Search settings": ["Rechercher un paramètre", "البحث في الإعدادات"],
 };

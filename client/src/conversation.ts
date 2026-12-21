@@ -5,7 +5,9 @@ import type { IconName } from "./ui/icons.ts";
 import { renderNode } from "./preview.ts";
 import type { PreviewActions } from "./preview.ts";
 import type {
+  Attachment,
   ConversationEntry,
+  MarkdownNode,
   ConversationSettings,
   ConversationSettingsMessage,
   ConversationState,
@@ -19,6 +21,9 @@ import { plural, t } from "./i18n.ts";
 import type { FindOptions, FindResult } from "./find.ts";
 import type { FindTarget } from "./find-bar.ts";
 import { offsetOf, stepTo, visibleRange } from "./virtual-list.ts";
+import { fileIcon } from "./ui/file-icon.ts";
+import { fileIconFor } from "./file-icons.ts";
+import { PATH_DRAG_TYPE } from "./files.ts";
 
 /**
  * What a conversation asks of Humbug when the user acts on it.
@@ -28,8 +33,101 @@ export interface ConversationActions {
   socketUrl: string;
   /** Follow a link in a message, which Humbug opens in the system's browser. */
   openLink(url: string): void;
-  /** Send an action to the conversation: a prompt, an answer to a tool call, or a request to stop. */
-  act(action: string, fields?: { text?: string; enabled?: boolean; settings?: ConversationSettings; all?: boolean }): void;
+  /** Send an action to the conversation: a prompt, an answer to a tool call, a file to attach, or a request to stop. */
+  act(
+    action: string,
+    fields?: { text?: string; enabled?: boolean; settings?: ConversationSettings; all?: boolean; path?: string; attachment_id?: string },
+  ): void;
+  /** Ask the user for a file to attach, with the system's file chooser: its path, or null if none was chosen. */
+  chooseFile(): Promise<string | null>;
+  /** Return where a file dragged in from the system is, or null if the window cannot tell. */
+  pathOfFile(file: File): string | null;
+}
+
+/**
+ * Return the text of a message's Markdown, as its prompt marker names it.
+ */
+export function markdownText(node: MarkdownNode): string {
+  if (node.kind === "text" || node.kind === "inline_code") {
+    return node.text ?? "";
+  }
+
+  if (node.kind === "code_block") {
+    return `${node.text ?? ""}\n`;
+  }
+
+  if (node.kind === "line_break") {
+    return "\n";
+  }
+
+  const text = node.children.map(markdownText).join("");
+  return ["paragraph", "heading", "list_item", "table_row"].includes(node.kind) ? `${text}\n` : text;
+}
+
+/**
+ * A prompt's marker beside a conversation: the prompt, and how far down the conversation it is, from 0 to 1.
+ */
+export interface PromptMarker {
+  id: string;
+  position: number;
+  text: string;
+}
+
+/**
+ * Return a marker for each of the user's prompts, placed where the prompt is in the conversation.
+ *
+ * @param entries The conversation's messages.
+ * @param sizes Each message's height.
+ */
+export function promptMarkers(entries: ConversationEntry[], sizes: number[]): PromptMarker[] {
+  const total = sizes.reduce((sum, height) => sum + height, 0);
+  const markers: PromptMarker[] = [];
+  let offset = 0;
+  entries.forEach((entry, index) => {
+    if (entry.shown && entry.source === "user") {
+      const text = markdownText(entry.tree).split(/\s+/).filter(Boolean).join(" ");
+      markers.push({ id: entry.id, position: total > 0 ? offset / total : 0, text: text.length > 180 ? `${text.slice(0, 180)}…` : text });
+    }
+
+    offset += sizes[index] ?? 0;
+  });
+  return markers;
+}
+
+/**
+ * Return the prompt the user is reading: the last one that starts at or above the top of the view.
+ *
+ * @param entries The conversation's messages.
+ * @param sizes Each message's height.
+ * @param scrollTop How far the view is scrolled.
+ */
+export function currentPrompt(entries: ConversationEntry[], sizes: number[], scrollTop: number): string | null {
+  let current: string | null = null;
+  let offset = 0;
+  for (let index = 0; index < entries.length; index++) {
+    if (offset > scrollTop) {
+      break;
+    }
+
+    if (entries[index].shown && entries[index].source === "user") {
+      current = entries[index].id;
+    }
+
+    offset += sizes[index] ?? 0;
+  }
+
+  return current ?? entries.find((entry) => entry.shown && entry.source === "user")?.id ?? null;
+}
+
+/**
+ * Return a size in bytes as the user reads it.
+ */
+export function sizeLabel(bytes: number): string {
+  if (bytes < 1024) {
+    return t("{count} B", { count: bytes });
+  }
+
+  return bytes < 1024 * 1024 ? t("{count} KB", { count: Math.round(bytes / 1024) }) : t("{count} MB", { count: (bytes / 1024 / 1024).toFixed(1) });
 }
 
 /**
@@ -110,6 +208,11 @@ interface MessageMatch {
  *
  * Find searches every message, drawn or not, and draws a match's message
  * before showing it.
+ *
+ * Files are attached to the next prompt with the paperclip, or by dropping
+ * them on the prompt from the Files panel or the system; the server reads and
+ * keeps them, and says what is attached.  When the mindspace asks for them,
+ * a marker for each prompt runs beside the conversation, as in the Qt desktop.
  */
 export class ConversationPane implements FindTarget {
   readonly element: HTMLElement;
@@ -136,6 +239,13 @@ export class ConversationPane implements FindTarget {
   private readonly sendButton: HTMLButtonElement;
   private readonly stopButton: HTMLButtonElement;
   private readonly markdownActions: PreviewActions;
+  private readonly attachmentsRow: HTMLElement;
+  private attachments: Attachment[] = [];
+  private readonly markerRail: HTMLElement;
+  private readonly markerButtons = new Map<string, HTMLElement>();
+  private markerKey = "";
+  private markersShown = false;
+  private readonly jumpButton: HTMLButtonElement;
 
   private readonly actions: ConversationActions;
 
@@ -165,6 +275,11 @@ export class ConversationPane implements FindTarget {
 
       this.schedule();
     });
+    this.markerRail = h("nav", { className: "prompt-markers", attributes: { "aria-label": t("Prompt Markers") } });
+    this.markerRail.hidden = true;
+    this.jumpButton = makeButton({ label: t("Jump to latest"), kind: "secondary", size: "sm", icon: "arrowDown", onClick: () => this.scrollToEnd() });
+    this.jumpButton.classList.add("conversation-jump");
+    this.jumpButton.hidden = true;
     this.resizes = new ResizeObserver((records) => {
       let changed = false;
       for (const record of records) {
@@ -188,6 +303,8 @@ export class ConversationPane implements FindTarget {
     this.input.className = "conversation-input";
     this.input.rows = 3;
     this.input.placeholder = t("Ask anything, or describe what you want done");
+    this.attachmentsRow = h("div", { className: "conversation-attachments", attributes: { "aria-label": t("Attached files") } });
+    this.attachmentsRow.hidden = true;
     this.sendButton = makeButton({ label: t("Send"), kind: "primary", size: "sm", icon: "send", shortcut: IS_MAC ? "⌘Enter" : "Ctrl+Enter", onClick: () => this.submit() });
     this.stopButton = makeButton({ label: t("Stop"), kind: "secondary", size: "sm", icon: "stop", onClick: () => this.actions.act("cancel") });
     const buttons = h("div", { className: "conversation-buttons", children: [this.stopButton, this.sendButton] });
@@ -198,11 +315,13 @@ export class ConversationPane implements FindTarget {
       children: [
         h("span", { className: "conversation-model-chip", children: [icon("sparkle", 14), this.modelLabel] }),
         makeButton({ label: t("Settings"), kind: "ghost", size: "sm", icon: "settings", onClick: () => this.actions.act("get_settings") }),
+        makeButton({ label: t("Attach a file"), kind: "ghost", size: "sm", icon: "paperclip", iconOnly: true, onClick: () => void this.chooseAttachment() }),
       ],
     });
     const hint = h("span", { className: "conversation-hint", text: t("{key} to send", { key: IS_MAC ? "⌘Enter" : "Ctrl+Enter" }) });
     const toolbar = h("div", { className: "conversation-toolbar", children: [modelRow, hint, buttons] });
-    const composer = h("div", { className: "conversation-composer", children: [this.input, toolbar] });
+    const composer = h("div", { className: "conversation-composer", children: [this.attachmentsRow, this.input, toolbar] });
+    this.acceptDrops(composer);
     // The prompt grows with what is written, up to the limit its style sets, and then scrolls.
     this.input.addEventListener("input", () => {
       this.input.style.height = "auto";
@@ -211,8 +330,132 @@ export class ConversationPane implements FindTarget {
     this.input.addEventListener("focus", () => composer.classList.add("focused"));
     this.input.addEventListener("blur", () => composer.classList.remove("focused"));
     const inputRow = h("div", { className: "conversation-input-row", children: [composer] });
-    this.element.append(this.scroller, this.footer, inputRow);
+    const view = h("div", { className: "conversation-view", children: [this.scroller, this.markerRail, this.jumpButton] });
+    this.element.append(view, this.footer, inputRow);
     this.reset(entries, state);
+  }
+
+  /** Return the name of the model the conversation uses. */
+  modelName(): string {
+    return this.modelLabel.textContent ?? "";
+  }
+
+  /**
+   * Show what the server says is attached to the next prompt.
+   */
+  setAttachments(attachments: Attachment[]): void {
+    this.attachments = attachments;
+    this.attachmentsRow.hidden = attachments.length === 0;
+    this.attachmentsRow.replaceChildren(
+      ...attachments.map((attachment) =>
+        h("span", {
+          className: "conversation-attachment",
+          attributes: { title: attachment.name },
+          children: [
+            fileIcon(fileIconFor(attachment.name), 14),
+            h("span", { className: "conversation-attachment-name", text: attachment.name }),
+            h("span", { className: "conversation-attachment-size", text: sizeLabel(attachment.size) }),
+            makeButton({
+              label: t("Remove {name}", { name: attachment.name }),
+              kind: "ghost",
+              size: "sm",
+              icon: "close",
+              iconOnly: true,
+              onClick: () => this.actions.act("detach", { attachment_id: attachment.id }),
+            }),
+          ],
+        }),
+      ),
+    );
+  }
+
+  /**
+   * Show or hide the marker for each prompt beside the conversation.
+   */
+  setPromptMarkers(shown: boolean): void {
+    this.markersShown = shown;
+    this.markerRail.hidden = !shown;
+    this.element.classList.toggle("with-prompt-markers", shown);
+    this.markerKey = "";
+    this.schedule();
+  }
+
+  /** Ask the user for a file, with the system's chooser, and attach it to the next prompt. */
+  private async chooseAttachment(): Promise<void> {
+    const path = await this.actions.chooseFile();
+    if (path !== null) {
+      this.actions.act("attach", { path });
+    }
+
+    this.input.focus();
+  }
+
+  /**
+   * Attach what is dropped on the prompt: files from the Files panel, or from the system.
+   */
+  private acceptDrops(target: HTMLElement): void {
+    const accepts = (event: DragEvent): boolean =>
+      event.dataTransfer !== null && (event.dataTransfer.types.includes(PATH_DRAG_TYPE) || event.dataTransfer.types.includes("Files"));
+    target.addEventListener("dragover", (event) => {
+      if (accepts(event)) {
+        event.preventDefault();
+        event.dataTransfer!.dropEffect = "copy";
+        target.classList.add("drop-target");
+      }
+    });
+    target.addEventListener("dragleave", (event) => {
+      if (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget)) {
+        target.classList.remove("drop-target");
+      }
+    });
+    target.addEventListener("drop", (event) => {
+      target.classList.remove("drop-target");
+      if (!accepts(event)) {
+        return;
+      }
+
+      event.preventDefault();
+      const dragged = event.dataTransfer!.getData(PATH_DRAG_TYPE);
+      const paths = dragged !== ""
+        ? [dragged]
+        : [...event.dataTransfer!.files].map((file) => this.actions.pathOfFile(file)).filter((path): path is string => path !== null && path !== "");
+      for (const path of paths) {
+        this.actions.act("attach", { path });
+      }
+
+      this.input.focus();
+    });
+  }
+
+  /** Draw a marker for each prompt, where it is in the conversation, and mark the one being read. */
+  private drawMarkers(sizes: number[]): void {
+    if (!this.markersShown) {
+      return;
+    }
+
+    const markers = promptMarkers(this.entries, sizes);
+    const key = markers.map((marker) => `${marker.id}:${marker.position.toFixed(4)}:${marker.text.length}`).join("|");
+    if (key !== this.markerKey) {
+      this.markerKey = key;
+      this.markerButtons.clear();
+      this.markerRail.replaceChildren(
+        ...markers.map((marker) => {
+          const button = h("button", {
+            className: "prompt-marker",
+            attributes: { type: "button", title: marker.text, "aria-label": marker.text || t("Prompt") },
+          });
+          button.style.insetBlockStart = `${(marker.position * 100).toFixed(3)}%`;
+          button.addEventListener("click", () => this.scrollToMessage(marker.id));
+          this.markerButtons.set(marker.id, button);
+          return button;
+        }),
+      );
+    }
+
+    const current = currentPrompt(this.entries, sizes, this.scroller.scrollTop);
+    for (const [id, button] of this.markerButtons) {
+      button.classList.toggle("active", id === current);
+    }
   }
 
   /**
@@ -584,6 +827,8 @@ export class ConversationPane implements FindTarget {
       this.target = null;
     }
 
+    this.jumpButton.hidden = this.following || isAtEnd(this.scroller.scrollTop, this.scroller.clientHeight, this.scroller.scrollHeight);
+    this.drawMarkers(this.sizes());
     this.drawFindMarks();
   }
 
@@ -634,7 +879,7 @@ export class ConversationPane implements FindTarget {
    */
   submit(): void {
     const text = this.input.value.trim();
-    if (text === "") {
+    if (text === "" && this.attachments.length === 0) {
       return;
     }
 
@@ -662,6 +907,35 @@ export class ConversationPane implements FindTarget {
     const body = document.createElement("div");
     body.className = "message-body markdown";
     body.append(renderNode(entry.tree, this.markdownActions));
+    addCodeCopyButtons(body);
+    if (entry.attachments.length > 0) {
+      body.append(
+        h("div", {
+          className: "message-attachments",
+          children: entry.attachments.map((name) =>
+            h("span", { className: "conversation-attachment", children: [fileIcon(fileIconFor(name), 14), h("span", { className: "conversation-attachment-name", text: name })] }),
+          ),
+        }),
+      );
+    }
+
+    if (!COLLAPSED_SOURCES.has(entry.source) && entry.completed) {
+      header.append(
+        h("span", {
+          className: "message-actions",
+          children: [
+            makeButton({
+              label: t("Copy message"),
+              kind: "ghost",
+              size: "sm",
+              icon: "copy",
+              iconOnly: true,
+              onClick: () => void navigator.clipboard.writeText(markdownText(entry.tree).trim()),
+            }),
+          ],
+        }),
+      );
+    }
     if (COLLAPSED_SOURCES.has(entry.source)) {
       const details = document.createElement("details");
       // An open tool call stays open when it is drawn again.
@@ -756,6 +1030,23 @@ const AVATAR_ICONS: Record<ConversationEntry["source"], IconName> = {
 function messageAvatar(entry: ConversationEntry): HTMLElement {
   const name = entry.source === "system" && entry.error ? "error" : AVATAR_ICONS[entry.source];
   return h("span", { className: "message-avatar", attributes: { "aria-hidden": "true" }, children: [icon(name, 14)] });
+}
+
+/**
+ * Give each code block in a message a button that copies its code.
+ */
+function addCodeCopyButtons(body: HTMLElement): void {
+  for (const block of body.querySelectorAll("pre")) {
+    const code = block.querySelector("code");
+    if (code === null) {
+      continue;
+    }
+
+    const copy = makeButton({ label: t("Copy code"), kind: "ghost", size: "sm", icon: "copy", iconOnly: true, onClick: () => void navigator.clipboard.writeText(code.textContent ?? "") });
+    copy.classList.add("code-copy");
+    block.classList.add("with-copy");
+    block.append(copy);
+  }
 }
 
 /**

@@ -892,6 +892,34 @@ class TestConversations:
         assert message["source"] == "user"
         assert message["tree"]["children"][0]["children"][0]["text"] == "Hello"
 
+    def test_a_prompt_takes_the_files_attached_to_it(self, open_mindspace):
+        """A file attached before a prompt is sent with it, named on the prompt, and the next prompt has none."""
+        context_id = self._open(open_mindspace)
+        with open(os.path.join(open_mindspace.mindspace_path(), "notes.md"), "w", encoding="utf-8") as f:
+            f.write("# Notes\n")
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await client.receive()
+            await client.send(json.dumps({"type": "show", "context_ids": [context_id]}))
+            await _receive_type(client, "conversation")
+            await client.send(json.dumps({
+                "type": "conversation_action", "context_id": context_id, "action": "attach", "path": "notes.md",
+            }))
+            attached = await _receive_type(client, "attachments")
+            await client.send(json.dumps({
+                "type": "conversation_action", "context_id": context_id, "action": "submit", "text": "",
+            }))
+            emptied = await _receive_type(client, "attachments")
+            message = await _receive_type(client, "conversation_message")
+            await client.close()
+            return attached, emptied, message
+
+        attached, emptied, message = _run(test, open_mindspace)
+        assert [item["name"] for item in attached["attachments"]] == ["notes.md"]
+        assert emptied["attachments"] == []
+        assert (message["message"]["source"], message["message"]["attachments"]) == ("user", ["notes.md"])
+
     def _with_backend(self, monkeypatch) -> tuple[str, str]:
         """Give the AI one configured backend, and return a model it offers."""
         model, provider = next(iter(AIConversationSettings.MODELS))
@@ -1563,6 +1591,21 @@ class TestMindspaces:
         assert layout["palette"] == {"theme": "CUSTOM", "custom": {"TEXT_PRIMARY": {"LIGHT": "#000000"}}}
         assert (layout["font_size"], layout["font_ligatures"]) == (15.0, False)
         assert layout["language"] == "AR"
+
+    def test_prompt_markers_are_shown_and_kept_in_the_mindspace_settings(self, open_mindspace):
+        """Showing prompt markers is saved in the mindspace's settings, and the layout sent next says they are shown."""
+        async def test(_server, port):
+            client = await _connect(port)
+            before = await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "set_prompt_markers", "visible": True}))
+            after = await _receive_type(client, "layout")
+            await client.close()
+            return before, after
+
+        before, after = _run(test, open_mindspace)
+        assert (before["prompt_markers"], after["prompt_markers"]) == (False, True)
+        settings = open_mindspace.settings()
+        assert settings is not None and settings.prompt_markers_visible is True
 
     def test_switching_saves_the_shown_tabs_and_opens_the_other_mindspace(self, open_mindspace, tmp_path):
         """Opening another mindspace closes this one with the tabs shown, and sends the new layout."""

@@ -83,6 +83,12 @@ export class SettingsDialog {
   private readonly nav = h("nav", { className: "settings-nav", attributes: { "aria-label": t("Settings pages") } });
   private readonly pages = new Map<SettingsSection, HTMLElement>();
   private readonly navItems = new Map<SettingsSection, HTMLButtonElement>();
+  private readonly search = h("input", {
+    className: "hb-input settings-search",
+    attributes: { type: "search", placeholder: t("Search settings"), "aria-label": t("Search settings"), spellcheck: "false" },
+  });
+  private query = "";
+  private current: SettingsSection = "display";
   private readonly applyButton = makeButton({ label: t("Apply"), kind: "secondary", disabled: true, onClick: () => this.save(false) });
   private collectUser: (() => Record<string, unknown> | null) | null = null;
   private collectMindspace: (() => Record<string, unknown> | null) | null = null;
@@ -121,7 +127,13 @@ export class SettingsDialog {
     }
 
     const page = h("div", { className: "settings-pages" });
-    this.nav.replaceChildren();
+    this.search.value = "";
+    this.query = "";
+    this.search.oninput = () => {
+      this.query = this.search.value.trim().toLowerCase();
+      this.filter();
+    };
+    this.nav.replaceChildren(this.search);
     for (const [title, infos] of groups) {
       this.nav.append(h("div", { className: "settings-nav-group", text: title }));
       for (const info of infos) {
@@ -340,10 +352,75 @@ export class SettingsDialog {
 
   private fill(section: SettingsSection, ...rows: HTMLElement[]): void {
     this.pages.get(section)?.querySelector(".settings-page-body")?.replaceChildren(...rows);
+    if (this.query !== "") {
+      this.filter();
+    }
+  }
+
+  /**
+   * Show only the settings whose name, description or choices hold what is typed in the search box, on every page at once;
+   * a page whose title holds it shows all its settings.  With the box empty, the chosen page is shown again.
+   */
+  private filter(): void {
+    if (this.query === "") {
+      for (const page of this.pages.values()) {
+        for (const unit of page.querySelectorAll<HTMLElement>(".settings-row, .settings-card, .settings-section")) {
+          unit.hidden = false;
+        }
+      }
+
+      for (const item of this.navItems.values()) {
+        item.classList.remove("no-match");
+      }
+
+      this.select(this.current);
+      return;
+    }
+
+    let first: SettingsSection | null = null;
+    for (const [id, page] of this.pages) {
+      const title = page.querySelector(".settings-page-header")?.textContent?.toLowerCase() ?? "";
+      const whole = title.includes(this.query);
+      let found = whole;
+      for (const unit of page.querySelectorAll<HTMLElement>(".settings-row, .settings-card")) {
+        // A backend's card is found, and shown, as a whole.
+        if (unit.classList.contains("settings-row") && unit.closest(".settings-card") !== null) {
+          continue;
+        }
+
+        const match = whole || (unit.textContent ?? "").toLowerCase().includes(this.query);
+        unit.hidden = !match;
+        found ||= match;
+      }
+
+      for (const heading of page.querySelectorAll<HTMLElement>(".settings-section")) {
+        heading.hidden = !whole;
+      }
+
+      page.hidden = !found;
+      this.navItems.get(id)?.classList.toggle("no-match", !found);
+      first ??= found ? id : null;
+    }
+
+    for (const [id, item] of this.navItems) {
+      if (id === first) {
+        item.setAttribute("aria-current", "page");
+      } else {
+        item.removeAttribute("aria-current");
+      }
+    }
   }
 
   private select(section: SettingsSection): void {
     const target = this.pages.has(section) ? section : "display";
+    this.current = target;
+    if (this.query !== "") {
+      this.search.value = "";
+      this.query = "";
+      this.filter();
+      return;
+    }
+
     for (const [id, page] of this.pages) {
       page.hidden = id !== target;
     }

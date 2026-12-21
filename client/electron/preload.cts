@@ -21,6 +21,14 @@ electron.contextBridge.exposeInMainWorld("__humbugChooseFolder", (): Promise<unk
   electron.ipcRenderer.invoke("humbug:chooseFolder"),
 );
 
+// The system's file chooser, for attaching a file to a prompt: the file chosen, or null.
+electron.contextBridge.exposeInMainWorld("__humbugChooseFile", (): Promise<unknown> =>
+  electron.ipcRenderer.invoke("humbug:chooseFile"),
+);
+
+// Where a file the user dragged in from the system is, for attaching it to a prompt.
+electron.contextBridge.exposeInMainWorld("__humbugPathOfFile", (file: File): string => electron.webUtils.getPathForFile(file));
+
 // A picture of an area of the window, as a data URL, for the tab overview's cards.
 electron.contextBridge.exposeInMainWorld("__humbugCapture", (area: unknown): Promise<unknown> =>
   electron.ipcRenderer.invoke("humbug:capture", area),

@@ -38,6 +38,8 @@ export interface LayoutMessage {
   font_ligatures: boolean;
   /** The language the user chose, which the window is drawn in. */
   language: Language;
+  /** Whether conversations show a marker for each prompt beside them, from the mindspace's settings. */
+  prompt_markers: boolean;
   /** Humbug's version, which About Humbug shows. */
   version: number;
   contexts: ContextSummary[];
@@ -478,7 +480,48 @@ export type FileConfirmMessage =
       name: string;
       old_extension: string;
       new_extension: string;
-    };
+    }
+  | { type: "file_confirm"; action: "move"; kind: "file" | "folder"; path: string; target: string; name: string };
+
+/**
+ * The mindspace's git branch and how many files have uncommitted changes, for the status bar.
+ */
+export interface GitSummaryMessage {
+  type: "git_summary";
+  available: boolean;
+  branch: string;
+  changes: number;
+}
+
+/**
+ * A file attached to a conversation's next prompt.
+ */
+export interface Attachment {
+  id: string;
+  name: string;
+  /** Its text's size in bytes. */
+  size: number;
+}
+
+/**
+ * The files attached to a conversation's next prompt, sent whenever they change.
+ */
+export interface AttachmentsMessage {
+  type: "attachments";
+  context_id: string;
+  attachments: Attachment[];
+}
+
+/**
+ * A request to ask the user before attaching a large file.
+ */
+export interface AttachmentConfirmMessage {
+  type: "attachment_confirm";
+  context_id: string;
+  path: string;
+  name: string;
+  size_kb: number;
+}
 
 /**
  * A request to ask the user before quitting, naming what quitting would lose.
@@ -605,6 +648,8 @@ export interface ConversationEntry {
   model: string | null;
   user_name: string | null;
   error: boolean;
+  /** The names of the files attached to a prompt. */
+  attachments: string[];
 }
 
 /**
@@ -819,6 +864,9 @@ export type ServerMessage =
   | ConfirmCloseMessage
   | ConfirmQuitMessage
   | FileConfirmMessage
+  | AttachmentsMessage
+  | AttachmentConfirmMessage
+  | GitSummaryMessage
   | MindspacesMessage
   | ConversationsMessage
   | ConversationConfirmMessage
@@ -1009,7 +1057,8 @@ function isConversationEntry(value: unknown): value is ConversationEntry {
     typeof value.completed === "boolean" &&
     isNullableString(value.model) &&
     isNullableString(value.user_name) &&
-    typeof value.error === "boolean"
+    typeof value.error === "boolean" &&
+    isStringList(value.attachments)
   );
 }
 
@@ -1279,6 +1328,10 @@ function parseFolder(value: Record<string, unknown>): FolderMessage | null {
   }
 
   return { type: "folder", path, entries: entries.map(({ name, is_dir }) => ({ name, is_dir })), missing };
+}
+
+function isAttachment(value: unknown): value is Attachment {
+  return isRecord(value) && typeof value.id === "string" && typeof value.name === "string" && Number.isInteger(value.size);
 }
 
 function isStringList(value: unknown): value is string[] {
@@ -1672,7 +1725,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
   }
 
   if (value.type === "file_confirm") {
-    const { action, kind, path, name, old_extension, new_extension } = value;
+    const { action, kind, path, name, old_extension, new_extension, target } = value;
     if (typeof path !== "string" || typeof name !== "string") {
       return null;
     }
@@ -1681,8 +1734,35 @@ export function parseServerMessage(text: string): ServerMessage | null {
       return kind === "file" || kind === "folder" ? { type: "file_confirm", action, kind, path, name } : null;
     }
 
+    if (action === "move") {
+      return (kind === "file" || kind === "folder") && typeof target === "string"
+        ? { type: "file_confirm", action, kind, path, target, name }
+        : null;
+    }
+
     return action === "rename" && typeof old_extension === "string" && typeof new_extension === "string"
       ? { type: "file_confirm", action, path, name, old_extension, new_extension }
+      : null;
+  }
+
+  if (value.type === "git_summary") {
+    const { available, branch, changes } = value;
+    return typeof available === "boolean" && typeof branch === "string" && Number.isInteger(changes) && (changes as number) >= 0
+      ? { type: "git_summary", available, branch, changes: changes as number }
+      : null;
+  }
+
+  if (value.type === "attachments") {
+    const { context_id, attachments } = value;
+    return typeof context_id === "string" && Array.isArray(attachments) && attachments.every(isAttachment)
+      ? { type: "attachments", context_id, attachments }
+      : null;
+  }
+
+  if (value.type === "attachment_confirm") {
+    const { context_id, path, name, size_kb } = value;
+    return typeof context_id === "string" && typeof path === "string" && typeof name === "string" && Number.isInteger(size_kb)
+      ? { type: "attachment_confirm", context_id, path, name, size_kb: size_kb as number }
       : null;
   }
 
@@ -1771,7 +1851,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     return null;
   }
 
-  const { mindspace, theme, palette, font_size, font_ligatures, language, version, contexts, focused_id, num_columns, current_by_column } = value;
+  const { mindspace, theme, palette, font_size, font_ligatures, language, prompt_markers, version, contexts, focused_id, num_columns, current_by_column } = value;
   if (
     typeof mindspace !== "string" ||
     (theme !== "light" && theme !== "dark" && theme !== "system") ||
@@ -1781,6 +1861,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     !(font_size === null || typeof font_size === "number") ||
     typeof font_ligatures !== "boolean" ||
     !LANGUAGES.some((known) => known === language) ||
+    typeof prompt_markers !== "boolean" ||
     !Number.isInteger(version) ||
     !Array.isArray(contexts) ||
     !contexts.every(isContextSummary) ||
@@ -1800,6 +1881,7 @@ export function parseServerMessage(text: string): ServerMessage | null {
     font_size,
     font_ligatures,
     language: language as Language,
+    prompt_markers,
     version: version as number,
     contexts,
     focused_id,

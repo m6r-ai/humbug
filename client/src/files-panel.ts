@@ -1,7 +1,7 @@
 import { icon } from "./ui/icons.ts";
 import { fileIcon } from "./ui/file-icon.ts";
 import { fileIconFor } from "./file-icons.ts";
-import { FolderTree } from "./files.ts";
+import { FOLDER_DRAG_TYPE, FolderTree, PATH_DRAG_TYPE, canMove, dropFolder } from "./files.ts";
 import type { FileRow } from "./files.ts";
 import { askText } from "./confirm.ts";
 import { showMenu } from "./menu.ts";
@@ -21,6 +21,8 @@ export interface FilesPanelActions {
   openDiff(path: string): void;
   /** Make a file or folder in a folder, or rename, duplicate or delete a file or folder. */
   act(action: "new_file" | "new_folder" | "rename" | "duplicate" | "delete", path: string, name?: string): void;
+  /** Move a file or folder into another folder, which Humbug confirms with the user first. */
+  move(path: string, folder: string): void;
 }
 
 /**
@@ -34,6 +36,10 @@ export interface FilesPanelActions {
  * The file of the focused tab is marked, and its folders opened so it can be
  * seen.  The arrow keys move through the rows, open and close folders, and
  * Enter opens a file to stay.
+ *
+ * A file or folder dragged onto a folder, or onto a file in it, is moved there
+ * once the user confirms, and a closed folder held under a drag opens.  A file
+ * dragged onto a conversation's prompt is attached to it.
  *
  * The same tree is the Preview panel, as in the Qt desktop, when files open in
  * previews rather than in the tab the Files panel chooses.
@@ -49,6 +55,9 @@ export class FilesPanel {
   private selected: string | null = null;
   private active: string | null = null;
   private rows: FileRow[] = [];
+  /** The path being dragged from this panel, and the timer that opens a folder held under it. */
+  private dragged: string | null = null;
+  private opening: number | null = null;
 
   /** The tab a file opens in, or null for the one the Files panel chooses for it. */
   private readonly opens: "preview" | null;
@@ -100,6 +109,19 @@ export class FilesPanel {
 
     this.draw();
     this.list.querySelector(".file-row.active")?.scrollIntoView({ block: "nearest" });
+  }
+
+  /**
+   * Show a file or folder, given relative to the mindspace, opening the folders it is in and moving the keyboard to it.
+   */
+  reveal(path: string): void {
+    this.selected = path;
+    if (this.tree.reveal(path)) {
+      this.askForFolders();
+    }
+
+    this.draw();
+    this.focusSelected();
   }
 
   /**
@@ -254,7 +276,79 @@ export class FilesPanel {
       this.select(row.path);
       showMenu(event, root ? this.rootItems() : this.rowItems(row));
     });
+    this.dragRow(item, row);
     return item;
+  }
+
+  /** Let a row be dragged, onto a folder to move it or onto a prompt to attach it, and take drops onto its folder. */
+  private dragRow(item: HTMLElement, row: FileRow): void {
+    if (row.path !== "") {
+      item.draggable = true;
+      item.addEventListener("dragstart", (event) => {
+        this.dragged = row.path;
+        // Only a file can be attached to a prompt, so a folder is carried as a different kind of thing.
+        event.dataTransfer?.setData(row.isDir ? FOLDER_DRAG_TYPE : PATH_DRAG_TYPE, row.path);
+        event.dataTransfer?.setData("text/plain", row.path);
+        if (event.dataTransfer !== null) {
+          event.dataTransfer.effectAllowed = "copyMove";
+        }
+
+        item.classList.add("dragging");
+      });
+      item.addEventListener("dragend", () => {
+        this.dragged = null;
+        item.classList.remove("dragging");
+        this.endHover();
+      });
+    }
+
+    const folder = dropFolder(row);
+    item.addEventListener("dragover", (event) => {
+      if (this.dragged === null || !canMove(this.dragged, folder)) {
+        return;
+      }
+
+      event.preventDefault();
+      if (event.dataTransfer !== null) {
+        event.dataTransfer.dropEffect = "move";
+      }
+
+      if (!item.classList.contains("drop-target")) {
+        this.endHover();
+        item.classList.add("drop-target");
+        // A closed folder held under a drag opens, so the drag can go further in.
+        if (row.isDir && !row.expanded) {
+          this.opening = window.setTimeout(() => this.toggle(row.path), 700);
+        }
+      }
+    });
+    item.addEventListener("dragleave", (event) => {
+      if (!(event.relatedTarget instanceof Node) || !item.contains(event.relatedTarget)) {
+        item.classList.remove("drop-target");
+        this.endHover();
+      }
+    });
+    item.addEventListener("drop", (event) => {
+      const dragged = this.dragged;
+      item.classList.remove("drop-target");
+      this.endHover();
+      if (dragged !== null && canMove(dragged, folder)) {
+        event.preventDefault();
+        this.actions.move(dragged, folder);
+      }
+    });
+  }
+
+  /** Stop waiting to open the folder a drag was held over. */
+  private endHover(): void {
+    if (this.opening !== null) {
+      window.clearTimeout(this.opening);
+      this.opening = null;
+    }
+
+    for (const target of this.list.querySelectorAll(".drop-target")) {
+      target.classList.remove("drop-target");
+    }
   }
 
   private rowItems(row: FileRow): MenuItem[] {

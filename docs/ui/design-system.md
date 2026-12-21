@@ -144,6 +144,28 @@ How the panes use the tokens and components, so a new pane looks like the others
   the window connects, the bar is empty.
 - **The file tree.** The mindspace is the first row, in small capitals.  The row the keyboard is on
   is shaded; the focused tab's file takes the brand tint and a gradient bar on its left.
+- **Dragging.** What is being dragged fades to half; where it would go is marked in the brand's
+  colour: a folder row tinted and ringed, a line at the edge of the tab a tab would go beside, a
+  column ringed faintly, and a dashed brand border on a prompt a file would be attached to.  A
+  closed folder held under a drag opens.
+- **Attachments.** A file attached to a prompt is a small bordered chip of its icon, name and size,
+  with a button to take it off, in a row above the prompt; a sent prompt lists its files the same
+  way, under its text.  The paperclip sits beside the model's Settings.
+- **Prompt markers.** A narrow rail along the conversation's inline end, parted by a line, with a
+  short pill for each prompt where it falls in the conversation; the prompt being read is larger
+  and in the brand's colour, and each pill names its prompt as a tooltip.
+- **Message actions.** A message's Copy and a code block's Copy are icon-only ghost buttons, shown
+  while the pointer is over the message or block, or the keyboard is on them.  Jump to latest is a
+  raised, rounded button over the foot of the conversation, shown only away from its end.
+- **Breadcrumbs.** Above a file's tab, a thin row on the tab's colour: the mindspace, each folder
+  and the file, parted by chevrons; the file carries its icon and the strongest text colour.
+- **Status bar.** The mindspace, then the git branch and its count of changes, on the left; the
+  focused tab's state, its conversation's model and what it holds on the right.  An item that does
+  something is a quiet button that shades under the pointer.
+- **Searching a long list.** The keyboard shortcuts sheet and the settings dialog have a search box
+  at their head that narrows what is shown as it is typed; in Settings every page is searched at
+  once, and pages with nothing found are faded in the list.
+- **Focus mode.** Leaves only the columns of tabs, and on a Mac the title bar's own empty frame.
 
 `npm run screenshots` saves every main screen in both themes (`client/e2e/screenshot.ts`), and is
 how a change to the design is checked by eye.

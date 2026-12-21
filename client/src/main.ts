@@ -41,7 +41,9 @@ import { fileIconFor } from "./file-icons.ts";
 import { fileIcon } from "./ui/file-icon.ts";
 import { SIDEBAR_DEFAULT, clampSidebar, dragBoundary, sharesFor } from "./workbench/sizes.ts";
 import type { MenuItem } from "./menu.ts";
-import { arrangements, tabMoves } from "./tab-moves.ts";
+import { breadcrumbs } from "./files.ts";
+import { showShortcutSheet } from "./shortcut-sheet.ts";
+import { arrangements, tabDropPosition, tabMoves } from "./tab-moves.ts";
 import { arrangeColumns, contextsToShow } from "./layout.ts";
 import type { Column } from "./layout.ts";
 import { MindspacePicker, folderName } from "./picker.ts";
@@ -79,6 +81,10 @@ declare global {
     __humbugRecentMindspaces?: (paths: string[]) => void;
     /** Ask the system to choose a folder, giving its path, or null if the user cancelled; absent outside the window's shell. */
     __humbugChooseFolder?: () => Promise<unknown>;
+    /** Ask the system to choose a file, giving its path, or null if the user cancelled; absent outside the window's shell. */
+    __humbugChooseFile?: () => Promise<unknown>;
+    /** Where a file dragged in from the system is; absent outside the window's shell. */
+    __humbugPathOfFile?: (file: File) => unknown;
   }
 }
 
@@ -189,6 +195,7 @@ function fileTreeActions(tree: keyof typeof listedFolders): FilesPanelActions {
     open: (path, contextType, ephemeral) => send({ type: "open_path", path, context_type: contextType, ephemeral }),
     openDiff: (path) => send({ type: "open_diff", path, ephemeral: false }),
     act: (action, path, name) => send({ type: "file_action", action, path, name }),
+    move: (path, target) => send({ type: "file_action", action: "move", path, target }),
   };
 }
 
@@ -345,6 +352,7 @@ const sidebarSash = makeSash({
     localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
   },
 });
+sidebarSash.classList.add("hb-sash-sidebar");
 sidebar.style.width = `${sidebarWidth}px`;
 
 /**
@@ -494,7 +502,13 @@ const TEXT_SIZES: [string, number][] = [
 ];
 const workspace = document.createElement("div");
 workspace.className = "workspace";
-const statusBar = new StatusBar();
+const statusBar = new StatusBar({
+  showChanges: () => {
+    setSidebarHidden(false);
+    showPanel(PANELS.findIndex((panel) => panel.element === vcsPanel.element));
+  },
+  showConversationSettings: () => commandAction("conversationSettings")?.(),
+});
 const tabHistory = new TabHistory();
 const titleBar = new TitleBar(
   {
@@ -714,6 +728,7 @@ function drawFocusedStatus(): void {
   filesPanel.setActive(tab !== undefined && FILE_TABS.has(tab.context_type) && tab.file !== "" ? tab.file : null);
   previewPanel.setActive(tab !== undefined && tab.context_type === "preview" && tab.file !== "" ? tab.file : null);
   conversationsPanel.setActive(tab !== undefined && tab.conversation !== "" ? tab.conversation : null);
+  statusBar.setModel(tab !== undefined ? (conversations.get(tab.context_id)?.modelName() ?? null) : null);
   if (tab === undefined) {
     statusBar.setFocused(null, "", "");
     return;
@@ -794,6 +809,18 @@ function commandAction(id: string): (() => void) | null {
 
     case "showAllColumns":
       return showing && columnShares.length > 1 ? showAllColumns : null;
+
+    case "promptMarkers":
+      return open && layout !== null ? () => send({ type: "set_prompt_markers", visible: !layout?.prompt_markers }) : null;
+
+    case "toggleSidebar":
+      return showing ? () => setSidebarHidden(!sidebarHidden) : null;
+
+    case "focusMode":
+      return showing || document.body.classList.contains("focus-mode") ? toggleFocusMode : null;
+
+    case "keyboardShortcuts":
+      return showShortcutSheet;
 
     case "nextMessage":
     case "previousMessage": {
@@ -1117,8 +1144,165 @@ function tabMenu(tab: ContextSummary, column: Column, columnCount: number): Menu
     items.push({ label: t("Keep Open"), action: () => send({ type: "keep_tab", context_id: tab.context_id }) });
   }
 
-  items.push({ label: t("Close"), action: () => closeTab(tab.context_id) });
+  const position = column.tabs.findIndex((each) => each.context_id === tab.context_id);
+  const others = column.tabs.filter((each) => each.context_id !== tab.context_id);
+  const after = column.tabs.slice(position + 1);
+  items.push(
+    { label: t("Copy Path"), action: tab.path !== "" ? () => void navigator.clipboard.writeText(tab.path) : null },
+    { label: t("Reveal in Files"), action: tab.file !== "" ? () => revealInFiles(tab) : null },
+    { label: t("Close"), action: () => closeTab(tab.context_id) },
+    { label: t("Close Others"), action: others.length > 0 ? () => others.forEach((each) => closeTab(each.context_id)) : null },
+    { label: t("Close Tabs to the Right"), action: after.length > 0 ? () => after.forEach((each) => closeTab(each.context_id)) : null },
+  );
   return items;
+}
+
+/**
+ * Draw the path from the mindspace to a tab's file, each folder of which shows itself in the Files panel.
+ */
+function breadcrumbBar(file: string): HTMLElement {
+  const crumbs = breadcrumbs(file, folderName(layout?.mindspace ?? ""));
+  const bar = h("nav", { className: "breadcrumbs", attributes: { "aria-label": t("Path") } });
+  crumbs.forEach((crumb, index) => {
+    if (index > 0) {
+      bar.append(h("span", { className: "breadcrumb-separator", attributes: { "aria-hidden": "true" }, children: [icon("chevronRight", 12)] }));
+    }
+
+    const last = index === crumbs.length - 1;
+    const step = h("button", {
+      className: last ? "breadcrumb current" : "breadcrumb",
+      attributes: { type: "button", title: crumb.path || crumb.name },
+      children: [last ? fileIcon(fileIconFor(crumb.name), 14) : null, h("span", { text: crumb.name })],
+    });
+    if (last) {
+      step.setAttribute("aria-current", "page");
+    }
+
+    step.addEventListener("click", () => {
+      setSidebarHidden(false);
+      showPanel(PANELS.findIndex((panel) => panel.element === filesPanel.element));
+      filesPanel.reveal(crumb.path);
+    });
+    bar.append(step);
+  });
+  return bar;
+}
+
+/**
+ * Hide everything but the tabs, or show it all again: the activity rail, the sidebar, the status bar, and the title bar where it is not the window's own.
+ */
+function toggleFocusMode(): void {
+  const entering = document.body.classList.toggle("focus-mode");
+  if (entering) {
+    const command = COMMANDS.find((each) => each.id === "focusMode");
+    notifications.show("info", t("Focus mode. Press {key} to leave it.", { key: command !== undefined ? shortcutLabel(command, IS_MAC) : "" }));
+  }
+
+  render();
+}
+
+/**
+ * Show a tab's file in the Files panel, focusing the tab, which opens the folders the file is in.
+ */
+function revealInFiles(tab: ContextSummary): void {
+  picked.set(tab.column, tab.context_id);
+  send({ type: "focus_tab", context_id: tab.context_id });
+  setSidebarHidden(false);
+  showPanel(PANELS.findIndex((panel) => panel.element === filesPanel.element));
+  filesPanel.setActive(tab.file);
+  render();
+}
+
+/** The type a dragged tab is carried as, holding its context's ID. */
+const TAB_DRAG_TYPE = "application/x-humbug-tab";
+
+/**
+ * Let a tab be dragged, along its row to another place or to another column.
+ */
+function dragTab(item: HTMLElement, tab: ContextSummary, column: Column, index: number): void {
+  item.draggable = true;
+  item.addEventListener("dragstart", (event) => {
+    event.dataTransfer?.setData(TAB_DRAG_TYPE, tab.context_id);
+    if (event.dataTransfer !== null) {
+      event.dataTransfer.effectAllowed = "move";
+    }
+
+    item.classList.add("dragging");
+  });
+  item.addEventListener("dragend", () => item.classList.remove("dragging"));
+  const along = (event: DragEvent): number => {
+    const box = item.getBoundingClientRect();
+    return isRightToLeft() ? box.right - event.clientX : event.clientX - box.left;
+  };
+  item.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types.includes(TAB_DRAG_TYPE)) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    const before = tabDropPosition(index, along(event), item.getBoundingClientRect().width) === index;
+    item.classList.toggle("drop-before", before);
+    item.classList.toggle("drop-after", !before);
+  });
+  item.addEventListener("dragleave", () => item.classList.remove("drop-before", "drop-after"));
+  item.addEventListener("drop", (event) => {
+    item.classList.remove("drop-before", "drop-after");
+    const dragged = event.dataTransfer?.getData(TAB_DRAG_TYPE);
+    if (dragged) {
+      event.preventDefault();
+      event.stopPropagation();
+      const position = tabDropPosition(index, along(event), item.getBoundingClientRect().width);
+      send({ type: "move_tab", context_id: dragged, column: column.index, position });
+    }
+  });
+}
+
+/**
+ * Let a tab be dropped anywhere else on a column, which puts it after the column's last tab.
+ */
+function dropTabsOn(node: HTMLElement, column: Column): void {
+  node.addEventListener("dragover", (event) => {
+    if (event.dataTransfer?.types.includes(TAB_DRAG_TYPE)) {
+      event.preventDefault();
+      node.classList.add("tab-drop-target");
+    }
+  });
+  node.addEventListener("dragleave", (event) => {
+    if (!(event.relatedTarget instanceof Node) || !node.contains(event.relatedTarget)) {
+      node.classList.remove("tab-drop-target");
+    }
+  });
+  node.addEventListener("drop", (event) => {
+    node.classList.remove("tab-drop-target");
+    const dragged = event.dataTransfer?.getData(TAB_DRAG_TYPE);
+    if (dragged) {
+      event.preventDefault();
+      send({ type: "move_tab", context_id: dragged, column: column.index });
+    }
+  });
+}
+
+/**
+ * Show every tab of a column in a menu, to choose one from, when they do not all fit in its row.
+ */
+function listTabs(button: HTMLElement, column: Column): void {
+  const box = button.getBoundingClientRect();
+  const hints = tabHints(layout?.contexts ?? []);
+  showMenu(
+    new MouseEvent("click", { clientX: isRightToLeft() ? box.right : box.left, clientY: box.bottom + 4 }),
+    column.tabs.map((tab) => {
+      const hint = hints.get(tab.context_id);
+      return {
+        label: `${tab.context_id === column.visibleId ? "• " : ""}${tab.title}${hint !== undefined ? ` — ${hint}` : ""}${tab.is_modified ? " ●" : ""}`,
+        action: () => {
+          picked.set(column.index, tab.context_id);
+          send({ type: "focus_tab", context_id: tab.context_id });
+          render();
+        },
+      };
+    }),
+  );
 }
 
 function send(message: object): void {
@@ -1285,12 +1469,24 @@ function onConversation(message: ConversationMessage): void {
     socketUrl,
     openLink: (url) => send({ type: "open_link", context_id: contextId, url }),
     act: (action, fields) => send({ type: "conversation_action", context_id: contextId, action, ...fields }),
+    chooseFile: async () => {
+      const chosen = await window.__humbugChooseFile?.();
+      return typeof chosen === "string" && chosen !== "" ? chosen : null;
+    },
+    pathOfFile: (file) => {
+      const path = window.__humbugPathOfFile?.(file);
+      return typeof path === "string" && path !== "" ? path : null;
+    },
   });
+  pane.setPromptMarkers(layout?.prompt_markers ?? false);
   conversations.set(contextId, pane);
   const view: ContentView = { element: pane.element, scroller: pane.scroller, scrollTop: 0, pending: null };
 
   // A conversation opens at its end, where the next prompt goes.
   keepView(contextId, view, () => pane.scrollToEnd());
+  if (contextId === layout?.focused_id) {
+    drawFocusedStatus();
+  }
 }
 
 function renderTabContent(tab: ContextSummary): HTMLElement {
@@ -1328,16 +1524,17 @@ function scrollTabs(bar: HTMLElement, towards: -1 | 1): void {
 /**
  * Put a row of tabs between arrows that scroll it, shown only when its tabs do not all fit.
  */
-function tabRow(bar: HTMLElement): HTMLElement {
+function tabRow(bar: HTMLElement, column: Column): HTMLElement {
   const back = makeButton({ label: t("Scroll the tabs back"), kind: "ghost", size: "sm", icon: "chevronLeft", iconOnly: true, onClick: () => scrollTabs(bar, -1) });
   const forward = makeButton({ label: t("Scroll the tabs forward"), kind: "ghost", size: "sm", icon: "chevronRight", iconOnly: true, onClick: () => scrollTabs(bar, 1) });
-  for (const arrow of [back, forward]) {
+  const all: HTMLButtonElement = makeButton({ label: t("Show all tabs"), kind: "ghost", size: "sm", icon: "chevronDown", iconOnly: true, onClick: () => listTabs(all, column) });
+  for (const arrow of [back, forward, all]) {
     arrow.classList.add("tab-scroll");
     // The arrows are for the pointer; the keyboard moves through the tabs themselves.
     arrow.tabIndex = -1;
   }
 
-  const row = h("div", { className: "tab-header", children: [back, bar, forward] });
+  const row = h("div", { className: "tab-header", children: [back, bar, forward, all] });
   const update = (): void => {
     const state = tabScroll(Math.abs(bar.scrollLeft), bar.clientWidth, bar.scrollWidth);
     row.classList.toggle("overflowing", state.overflowing);
@@ -1365,7 +1562,7 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   }, { passive: false });
   const hints = tabHints(layout?.contexts ?? []);
   let shown: HTMLElement | null = null;
-  for (const tab of column.tabs) {
+  for (const [index, tab] of column.tabs.entries()) {
     const active = tab.context_id === column.visibleId;
     const item = element("div", ["tab-item", active ? "active" : "", tab.is_modified ? "modified" : ""].filter((name) => name !== "").join(" "));
     if (active) {
@@ -1415,6 +1612,7 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
     });
     close.classList.add("tab-close");
     item.append(label, close);
+    dragTab(item, tab, column, index);
     bar.append(item);
   }
 
@@ -1430,12 +1628,17 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   };
   node.addEventListener("pointerdown", report);
   node.addEventListener("focusin", report);
-  node.append(tabRow(bar));
+  dropTabsOn(node, column);
+  node.append(tabRow(bar, column));
   if (column.visibleId !== null && findBar.contextId() === column.visibleId) {
     node.append(findBar.element);
   }
 
   const visible = column.tabs.find((tab) => tab.context_id === column.visibleId);
+  if (visible !== undefined && FILE_TABS.has(visible.context_type) && visible.file !== "") {
+    node.append(breadcrumbBar(visible.file));
+  }
+
   const content = visible ? renderTabContent(visible) : emptyColumn();
   if (visible) {
     shownContent.set(visible.context_id, content);
@@ -1681,6 +1884,12 @@ function onLayout(message: LayoutMessage): void {
     picked.set(context.column, context.context_id);
   }
 
+  if (previous?.prompt_markers !== message.prompt_markers) {
+    for (const pane of conversations.values()) {
+      pane.setPromptMarkers(message.prompt_markers);
+    }
+  }
+
   render();
 }
 
@@ -1741,6 +1950,8 @@ function connect(url: string): void {
           journalPanel.reset();
           trashPanel.reset();
           searchPanel.reset();
+          // Humbug sends the branch once it finds the new mindspace's repository, if it has one.
+          statusBar.setGit(false, "", 0);
           picker.close();
           showWorkspace(message.mindspace);
           // The open mindspace is left out of the recent ones, so the menu bar's list changes with it.
@@ -1894,6 +2105,17 @@ function connect(url: string): void {
             (choice) => {
               if (choice !== null) {
                 send({ type: "file_action", action: "delete", path, confirmed: true });
+              }
+            },
+          );
+        } else if (message.action === "move") {
+          const { kind, path, target, name } = message;
+          ask(
+            `${kind === "folder" ? t("Are you sure you want to move the folder '{name}'?", { name }) : t("Are you sure you want to move the file '{name}'?", { name })}\n\n${t("From:")} ${path}\n\n${t("To:")} ${target || folderName(layout?.mindspace ?? "")}`,
+            [[t("Move"), "move", true], [t("Cancel"), null, false]],
+            (choice) => {
+              if (choice !== null) {
+                send({ type: "file_action", action: "move", path, target, confirmed: true });
               }
             },
           );
@@ -2072,8 +2294,34 @@ function connect(url: string): void {
         conversations.get(message.context_id)?.update(message.message);
         return;
 
+      case "attachments":
+        conversations.get(message.context_id)?.setAttachments(message.attachments);
+        return;
+
+      case "attachment_confirm": {
+        const { context_id: contextId, path, name, size_kb: size } = message;
+        ask(
+          t("'{name}' is {size}KB, which exceeds the recommended 100KB limit. Large files may use a lot of context window. Attach anyway?", { name, size }),
+          [[t("Attach"), "attach", true], [t("Cancel"), null, false]],
+          (choice) => {
+            if (choice !== null) {
+              send({ type: "conversation_action", context_id: contextId, action: "attach", path, confirmed: true });
+            }
+          },
+        );
+        return;
+      }
+
       case "conversation_state":
         conversations.get(message.context_id)?.setState(message);
+        if (message.context_id === layout?.focused_id) {
+          drawFocusedStatus();
+        }
+
+        return;
+
+      case "git_summary":
+        statusBar.setGit(message.available, message.branch, message.changes);
         return;
 
       case "conversation_scroll": {

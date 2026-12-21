@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { approvalTitle, isAtEnd, messageLabel } from "./conversation.ts";
+import { approvalTitle, currentPrompt, isAtEnd, markdownText, messageLabel, promptMarkers, sizeLabel } from "./conversation.ts";
 import type { ConversationEntry, ToolApproval } from "./protocol.ts";
 
 function entry(fields: Partial<ConversationEntry>): ConversationEntry {
@@ -14,6 +14,7 @@ function entry(fields: Partial<ConversationEntry>): ConversationEntry {
     model: null,
     user_name: null,
     error: false,
+    attachments: [],
     ...fields,
   };
 }
@@ -79,5 +80,59 @@ describe("isAtEnd", () => {
 
   test("the end is not showing when scrolled well above it", () => {
     assert.equal(isAtEnd(100, 400, 1000), false);
+  });
+});
+
+function paragraph(text: string) {
+  return { kind: "document", children: [{ kind: "paragraph", children: [{ kind: "text", text, children: [] }] }] };
+}
+
+describe("prompt markers", () => {
+  const entries = [
+    entry({ id: "p1", source: "user", tree: paragraph("First   question") }),
+    entry({ id: "r1", source: "ai" }),
+    entry({ id: "hidden", source: "user", shown: false }),
+    entry({ id: "p2", source: "user", tree: paragraph("Second") }),
+  ];
+  const sizes = [100, 300, 0, 100];
+
+  test("each shown prompt has a marker where it starts in the conversation, named by its text", () => {
+    assert.deepEqual(promptMarkers(entries, sizes), [
+      { id: "p1", position: 0, text: "First question" },
+      { id: "p2", position: 0.8, text: "Second" },
+    ]);
+  });
+
+  test("a long prompt's marker names only its start", () => {
+    const [marker] = promptMarkers([entry({ id: "p", source: "user", tree: paragraph("x".repeat(400)) })], [10]);
+    assert.equal(marker.text, `${"x".repeat(180)}…`);
+  });
+
+  test("the prompt being read is the last to start at or above the top of the view", () => {
+    assert.equal(currentPrompt(entries, sizes, 0), "p1");
+    assert.equal(currentPrompt(entries, sizes, 399), "p1");
+    assert.equal(currentPrompt(entries, sizes, 400), "p2");
+    assert.equal(currentPrompt([entry({ source: "ai" })], [10], 0), null);
+  });
+});
+
+describe("markdownText", () => {
+  test("a message's text keeps its words, its code and a line between blocks", () => {
+    const tree = {
+      kind: "document",
+      children: [
+        { kind: "paragraph", children: [{ kind: "text", text: "Run ", children: [] }, { kind: "inline_code", text: "ls", children: [] }] },
+        { kind: "code_block", text: "echo hi", children: [] },
+      ],
+    };
+    assert.equal(markdownText(tree), "Run ls\necho hi\n");
+  });
+});
+
+describe("sizeLabel", () => {
+  test("a size is given in the unit that reads best", () => {
+    assert.equal(sizeLabel(512), "512 B");
+    assert.equal(sizeLabel(2048), "2 KB");
+    assert.equal(sizeLabel(3 * 1024 * 1024), "3.0 MB");
   });
 });

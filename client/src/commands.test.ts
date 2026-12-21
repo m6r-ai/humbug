@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { COMMANDS, CommandRunner, MENU_BAR, SAME_PRESS_MS, commandFor, shortcutLabel, shortcutOf } from "./commands.ts";
+import { COMMANDS, CommandRunner, MENU_BAR, SAME_PRESS_MS, commandFor, shortcutGroups, shortcutLabel, shortcutOf } from "./commands.ts";
 import type { MenuEntry } from "./commands.ts";
 
 function press(code: string, held: { ctrl?: boolean; meta?: boolean; shift?: boolean; alt?: boolean }) {
@@ -111,5 +111,21 @@ describe("shortcutLabel", () => {
 
   test("is empty for a command with no shortcut", () => {
     assert.equal(shortcutLabel({ id: "x", label: "X" }, true), "");
+  });
+});
+
+describe("shortcutGroups", () => {
+  test("lists each menu's commands that have a shortcut, under the menu's title", () => {
+    const groups = shortcutGroups(false);
+    const file = groups.find((group) => group.title === "File")!;
+    assert.ok(file.shortcuts.some((shortcut) => shortcut.id === "save" && shortcut.keys === "Ctrl+S" && shortcut.label === "Save"));
+    assert.ok(groups.every((group) => group.shortcuts.every((shortcut) => shortcut.keys !== "")));
+  });
+
+  test("keeps only the shortcuts whose name or keys hold the query", () => {
+    const groups = shortcutGroups(true, "save as");
+    assert.deepEqual(groups.map((group) => group.shortcuts.map((shortcut) => shortcut.id)), [["saveAs"]]);
+    assert.ok(shortcutGroups(true, "⇧⌘F").some((group) => group.shortcuts.some((shortcut) => shortcut.id === "searchMindspace")));
+    assert.deepEqual(shortcutGroups(true, "no such command"), []);
   });
 });

@@ -22,7 +22,7 @@ function context(id: string, column: number, position: number): ContextSummary {
 }
 
 function layout(contexts: ContextSummary[], overrides: Partial<LayoutMessage> = {}): LayoutMessage {
-  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, language: "EN", version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
+  return { type: "layout", mindspace: "/ms", theme: "system", palette: { theme: "SYSTEM", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, version: 60, contexts, focused_id: null, num_columns: 1, current_by_column: {}, ...overrides };
 }
 
 describe("parseServerMessage", () => {
@@ -195,6 +195,7 @@ describe("parseServerMessage for conversations", () => {
     model: "model-x",
     user_name: null,
     error: false,
+    attachments: ["notes.md"],
   };
   const approval = {
     message_id: "m1",
@@ -209,6 +210,21 @@ describe("parseServerMessage for conversations", () => {
   test("a conversation is decoded with its messages and state", () => {
     const message = { type: "conversation", context_id: "c", messages: [entry], busy: true, approval, wait: 12.5, can_retry: false, model: "M" };
     assert.deepEqual(parseServerMessage(JSON.stringify(message)), message);
+  });
+
+  test("the status bar's git summary is decoded, and a negative count is not understood", () => {
+    const summary = { type: "git_summary", available: true, branch: "main", changes: 3 };
+    assert.deepEqual(parseServerMessage(JSON.stringify(summary)), summary);
+    assert.equal(parseServerMessage(JSON.stringify({ ...summary, changes: -1 })), null);
+  });
+
+  test("a prompt's attachments, the next prompt's attachments and a request to confirm a large one are decoded", () => {
+    const listed = { type: "attachments", context_id: "c", attachments: [{ id: "a1", name: "notes.md", size: 12 }] };
+    const confirm = { type: "attachment_confirm", context_id: "c", path: "big.log", name: "big.log", size_kb: 140 };
+    assert.deepEqual(parseServerMessage(JSON.stringify(listed)), listed);
+    assert.deepEqual(parseServerMessage(JSON.stringify(confirm)), confirm);
+    assert.equal(parseServerMessage(JSON.stringify({ ...listed, attachments: [{ id: "a1", name: "notes.md" }] })), null);
+    assert.equal(parseServerMessage(JSON.stringify({ type: "conversation_message", context_id: "c", message: { ...entry, attachments: undefined } })), null);
   });
 
   test("a changed message, a change of state and a scroll are decoded", () => {
@@ -395,13 +411,13 @@ describe("parseServerMessage for choosing a mindspace", () => {
 
   for (const [name, message] of [
     ["a layout with an unknown theme", { type: "layout", mindspace: "", theme: "sepia", version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
-    ["a layout without Humbug's version", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without Humbug's version", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
     [
       "a tab without its file",
-      { type: "layout", mindspace: "/m", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", version: 60, contexts: [{ ...context("a", 0, 0), file: undefined }], focused_id: null, num_columns: 1, current_by_column: {} },
+      { type: "layout", mindspace: "/m", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, version: 60, contexts: [{ ...context("a", 0, 0), file: undefined }], focused_id: null, num_columns: 1, current_by_column: {} },
     ],
     ["a layout in a language Humbug is not written in", { type: "layout", mindspace: "", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "DE", version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
-    ["a layout without a mindspace", { type: "layout", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
+    ["a layout without a mindspace", { type: "layout", theme: "dark", palette: { theme: "DARK", custom: {} }, font_size: null, font_ligatures: true, language: "EN", prompt_markers: false, version: 60, contexts: [], focused_id: null, num_columns: 1, current_by_column: {} }],
     ["a layout without its palette", { ...layout([]), palette: undefined }],
     ["a layout whose custom colours are not #rrggbb", { ...layout([]), palette: { theme: "CUSTOM", custom: { TEXT_PRIMARY: { DARK: "red" } } } }],
     ["a layout with a font size that is not a number", { ...layout([]), font_size: "large" }],
@@ -621,6 +637,12 @@ describe("parseServerMessage for the Files panel's confirmations", () => {
     assert.equal(parseServerMessage(JSON.stringify({ ...deleting, kind: "link" })), null);
     const conversation = { type: "conversation_confirm", path: "a.conv", also: [], kept: [] };
     assert.equal(parseServerMessage(JSON.stringify(conversation)), null);
+  });
+
+  test("a move is decoded with the folder it moves to, and not without it", () => {
+    const moving = { type: "file_confirm", action: "move", kind: "folder", path: "notes", target: "archive", name: "notes" };
+    assert.deepEqual(parseServerMessage(JSON.stringify(moving)), moving);
+    assert.equal(parseServerMessage(JSON.stringify({ ...moving, target: undefined })), null);
   });
 
   test("a rename without its extensions is not understood", () => {

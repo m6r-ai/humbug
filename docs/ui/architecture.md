@@ -130,9 +130,15 @@ response and keeps what had arrived.
   rebuild for them.
 - The Mindspace Log and Token Usage open in a modal rather than a tab.  The window records token
   usage itself (`UsageRecorder`), as the Qt conversation tab does.
-- The settings dialog offers the mindspace's automatic backup and prompt markers, and update
-  checks, so a mindspace or settings shared with the Qt desktop keep them; the window itself makes
-  no backups, draws no prompt markers and checks for no updates.
+- The settings dialog offers the mindspace's automatic backup and update checks, so a mindspace or
+  settings shared with the Qt desktop keep them; the window itself makes no backups and checks for
+  no updates.
+- A file is attached to a prompt as its text, read when it is attached, as in the Qt desktop: an
+  image is attached as whatever text it holds, not as a picture, since the conversation's history
+  keeps attachments as text.
+- The status bar names the git branch and counts the files with uncommitted changes, but not a
+  conversation's tokens: Token Usage, in the Mindspace menu, has those.
+- Undo is not offered in the Files panel; the Journal panel reverses a move, a rename or a deletion.
 - The window is drawn in English, French or Arabic, as the user's language says, and mirrored for
   Arabic.  Text the server writes, such as its error messages and the journal's descriptions of
   changes, stays in English, as do Monaco's own find and go-to-line widgets and the items Electron

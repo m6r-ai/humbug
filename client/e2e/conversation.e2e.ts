@@ -66,6 +66,18 @@ describe("a long conversation", () => {
     assert.ok(coloured > 0, "the code blocks are in Humbug's colours");
   });
 
+  test("offers to jump back to the latest message once scrolled away from it, and copies code", async () => {
+    const { page } = session;
+    const jump = page.locator(".conversation-jump");
+    assert.equal(await jump.isHidden(), true);
+    await page.evaluate(() => ((document.querySelector(".conversation-scroller") as HTMLElement).scrollTop = 0));
+    await jump.waitFor();
+    await jump.click();
+    await jump.waitFor({ state: "hidden" });
+    await page.getByText(`Answer ${MESSAGES - 1}.`, { exact: false }).waitFor();
+    assert.ok((await page.locator(".conversation pre.with-copy .code-copy").count()) > 0);
+  });
+
   test("scrolls through the whole conversation smoothly, drawing what comes into view", async () => {
     const { page } = session;
     const timing = await page.evaluate(async () => {
