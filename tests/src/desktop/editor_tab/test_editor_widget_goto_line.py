@@ -5,6 +5,7 @@ import pytest
 from desktop.editor_tab.editor_tab import EditorTab
 from desktop.editor_tab.editor_widget import EditorWidget
 from desktop.tab.tab_base import TabBase
+from tests.src.desktop.conftest import make_editor_context
 
 
 class TestEditorWidgetGotoLine:
@@ -12,7 +13,7 @@ class TestEditorWidgetGotoLine:
 
     def test_moves_cursor_to_line_and_column(self, qapp) -> None:
         """A column within the line places the cursor at that column."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("short\nlonger line here")
 
         widget.goto_line(2, 5)
@@ -23,7 +24,7 @@ class TestEditorWidgetGotoLine:
 
     def test_column_past_line_end_clamps_to_line_end(self, qapp) -> None:
         """A column beyond the line length places the cursor at the end of the line."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("short\nlonger line here")
 
         widget.goto_line(1, 101)
@@ -34,7 +35,7 @@ class TestEditorWidgetGotoLine:
 
     def test_column_of_one_places_cursor_at_line_start(self, qapp) -> None:
         """A column of one places the cursor at the start of the line."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("short\nlonger line here")
 
         widget.goto_line(2, 1)
@@ -45,7 +46,7 @@ class TestEditorWidgetGotoLine:
 
     def test_line_below_one_raises(self, qapp) -> None:
         """A line number below one is rejected."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("short")
 
         with pytest.raises(ValueError):
@@ -53,7 +54,7 @@ class TestEditorWidgetGotoLine:
 
     def test_line_past_document_raises(self, qapp) -> None:
         """A line number beyond the document is rejected."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("short")
 
         with pytest.raises(ValueError):
@@ -61,7 +62,7 @@ class TestEditorWidgetGotoLine:
 
     def test_column_below_one_raises(self, qapp) -> None:
         """A column number below one is rejected."""
-        widget = EditorWidget()
+        widget = EditorWidget(make_editor_context())
         widget.setPlainText("short")
 
         with pytest.raises(ValueError):
@@ -72,7 +73,7 @@ class TestGotoLineClamped:
     """Tests for the tab-level jump used by callers that cannot know the length."""
 
     def _tab(self, text: str) -> EditorTab:
-        tab = EditorTab("goto-clamped", "")
+        tab = EditorTab("goto-clamped", make_editor_context())
         tab._editor_widget.setPlainText(text)  # pylint: disable=protected-access
         return tab
 

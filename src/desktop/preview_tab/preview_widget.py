@@ -12,6 +12,9 @@ from PySide6.QtCore import Signal, Qt, QPoint, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication, QResizeEvent
 
 from editor_context.editor_context import EditorContext
+from preview_context.preview_content import PreviewContent, PreviewContentType
+from preview_context.preview_context import PreviewContext
+from preview_context.preview_error import PreviewIOError
 
 from desktop.color_role import ColorRole
 from desktop.language.language_manager import LanguageManager
@@ -19,9 +22,7 @@ from desktop.file_watcher import FileWatcher
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.mindspace.mindspace_vcs_poller import MindspaceVCSPoller
 from desktop.style_manager import StyleManager
-from desktop.preview_tab.preview_content import PreviewContent, PreviewContentType
 from desktop.preview_tab.preview_content_widget import PreviewContentWidget
-from desktop.preview_tab.preview_error import PreviewIOError
 from desktop.preview_tab.preview_file_content import PreviewFileContent
 from desktop.preview_tab.preview_markdown_content import PreviewMarkdownContent
 from desktop.preview_tab.preview_markdown_preview_content import PreviewMarkdownPreviewContent
@@ -46,6 +47,7 @@ class PreviewWidget(QWidget):
     def __init__(
         self,
         path: str,
+        preview_context: PreviewContext,
         mindspace_manager: MindspaceManager,
         parent: QWidget | None = None
     ) -> None:
@@ -54,14 +56,16 @@ class PreviewWidget(QWidget):
 
         Args:
             path: Full path to preview file
+            preview_context: The context model that reads and owns the content
             mindspace_manager: The mindspace manager, used for path resolution
-                in directory listings.
+                when following links.
             parent: Optional parent widget
         """
         super().__init__(parent)
         self._logger = logging.getLogger("PreviewWidget")
         self.setObjectName("PreviewWidget")
         self._path = path
+        self._preview_context = preview_context
 
         self._preview = PreviewContent(mindspace_manager.mindspace())
 
@@ -207,7 +211,7 @@ class PreviewWidget(QWidget):
             # or an mtime was touched without the content changing) skip the re-render
             # entirely so we don't create a feedback loop.
             try:
-                new_content_list, new_dependencies = self._preview.get_preview_content(self._path)
+                new_content_list, new_dependencies = self._preview_context.load()
 
             except Exception:
                 # If we can't read the content, fall through to the normal reload path
@@ -366,7 +370,7 @@ class PreviewWidget(QWidget):
         """Load content from the mindspace preview."""
         try:
             # Get content and dependencies
-            content_list, dependencies = self._preview.get_preview_content(self._path)
+            content_list, dependencies = self._preview_context.load()
 
             # Clear existing content blocks
             self.clear_content()
@@ -397,29 +401,6 @@ class PreviewWidget(QWidget):
             content_widget.deleteLater()
 
         self._content_blocks = []
-
-    def resolve_link(self, current_path: str, target_path: str) -> str | None:
-        """
-        Resolve a link to an absolute path.
-
-        Args:
-            current_path: Path of the current preview page
-            target_path: Target path from the link
-
-        Returns:
-            Absolute path to the target or None if it's an external link
-        """
-        return self._preview.resolve_link(current_path, target_path)
-
-    def get_content_blocks(self) -> list[tuple[PreviewContentType, str]]:
-        """
-        Return the cached raw content blocks for this preview.
-
-        Returns:
-            List of (PreviewContentType, str) tuples representing the last
-            successfully loaded content.
-        """
-        return list(self._last_content_list)
 
     def set_path(self, new_path: str) -> None:
         """
@@ -736,7 +717,7 @@ class PreviewWidget(QWidget):
             context_type="editor",
             path=self._path,
             title=os.path.basename(self._path),
-            initial_model=target,
+            parameters={"line": target[0], "column": target[1]} if target is not None else {},
         )
 
     def _open_in_diff(self) -> None:

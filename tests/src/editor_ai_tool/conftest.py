@@ -87,7 +87,7 @@ def make_editor(
         Path(path).write_text(content, encoding='utf-8')
 
     document = EditorContextDocument(path=path, content=content, read_only=read_only)
-    context = EditorContext(context_id="test-tab-id", document=document)
+    context = EditorContext(context_id="test-tab-id", document=document, mindspace=mindspace)
 
     registry = MagicMock()
     registry.get_model.return_value = context
@@ -121,6 +121,8 @@ def mock_mindspace(tmp_path):
     mindspace.get_relative_path.side_effect = lambda path: _relative_to(path, tmp_path)
     mindspace.contexts.return_value = MagicMock()
     mindspace.conversation_identifier.return_value = "conversation-id"
+    # The test files are not inside a mindspace, so the change journal does not record them.
+    mindspace.journal_target.return_value = None
     return mindspace
 
 

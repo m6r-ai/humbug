@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmap, QResizeEvent
 
 from context.context_info import ContextInfo
 from context.context_registry import ContextEvent, ContextRegistry
+from user.user_settings import UserSettings
 
 from desktop.drop_payload import DropPayload
 from desktop.language.language_manager import LanguageManager
@@ -26,7 +27,6 @@ from desktop.tab_manager.tab_manager_error import TabManagerError
 from desktop.tab_manager.tab_overview import TabOverviewEntry, TabOverviewWidget
 from desktop.tab_manager.tab_style import build_tab_manager_stylesheet, build_tab_bar_stylesheet
 from desktop.tab_manager.welcome_widget import WelcomeWidget
-from desktop.user.user_settings import UserSettings
 
 ContextFactory = Callable[[ContextInfo, ContextRegistry, QWidget], "TabBase | None"]
 
@@ -578,8 +578,10 @@ class TabManager(QWidget):
             mru_list.remove(tab_id)
 
         del self._tabs[tab_id]
+        registry = self._mindspace_manager.mindspace().contexts()
+        tab.detach_context_models(registry)
         if close_context:
-            self._mindspace_manager.mindspace().contexts().close(tab_id)
+            registry.close(tab_id)
 
         index = column.indexOf(tab)
         tab_bar = column.tabBar()
@@ -658,7 +660,7 @@ class TabManager(QWidget):
             # Tab already exists (session restore path) — just ensure context
             # models are registered for this tab.
             existing_tab = self._tabs[context_id]
-            self._apply_context_models(existing_tab)
+            self._attach_context_models(existing_tab)
             return
 
         registry = self._mindspace_manager.mindspace().contexts()
@@ -686,7 +688,7 @@ class TabManager(QWidget):
             column = self._tab_columns[info.column]
 
         self._add_tab(new_tab, title, requester_id, column=column)
-        self._apply_context_models(new_tab)
+        self._attach_context_models(new_tab)
 
         if self._restoring:
             self._apply_frontend_state(new_tab, registry)
@@ -703,12 +705,12 @@ class TabManager(QWidget):
         if state:
             tab.restore_view_state(state)
 
-    def _apply_context_models(self, tab: TabBase) -> None:
-        """Register context models for a tab by delegating to the tab itself."""
+    def _attach_context_models(self, tab: TabBase) -> None:
+        """Attach a tab as the view of its context model by delegating to the tab itself."""
         if not self._mindspace_manager.has_mindspace():
             return
 
-        tab.register_context_models(self._mindspace_manager.mindspace().contexts())
+        tab.attach_context_models(self._mindspace_manager.mindspace().contexts())
 
     def _on_context_closed(self, context_id: str) -> None:
         """React to a context being closed in the registry — close the Qt tab."""
@@ -1003,7 +1005,8 @@ class TabManager(QWidget):
         cannot be serialised is carried across by the migration state.  The
         context, by contrast, is not destroyed: it is left open and re-pointed at
         the target column, so its content state and view state survive the move.
-        The rebuilt tab then registers a fresh model for the same context.
+        The rebuilt tab then registers a fresh model for the same context, or,
+        where the registry built the model, attaches itself as its view.
 
         Args:
             tab: Tab to move
@@ -1031,7 +1034,7 @@ class TabManager(QWidget):
         new_tab.set_ephemeral(False)
 
         self._add_tab_to_column(new_tab, tab_title, target_column, restore_focus=False)
-        self._apply_context_models(new_tab)
+        self._attach_context_models(new_tab)
 
         if remove_if_empty and source_column.count() == 0 and len(self._tab_columns) > 1:
             source_column_index = self._tab_columns.index(source_column)

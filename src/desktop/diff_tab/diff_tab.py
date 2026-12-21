@@ -8,11 +8,11 @@ from PySide6.QtCore import QRegularExpression
 
 from context.context_registry import ContextRegistry
 from diff_context.diff_context import DiffContext
+from diff_context.diff_row import DiffViewMode
 from editor_context.editor_context import EditorContext
 from git import GitNotFoundError, find_repo_root
 
 from desktop.diff_tab.diff_widget import DiffWidget
-from desktop.diff_tab.diff_row import DiffViewMode
 from desktop.language.language_manager import LanguageManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.mindspace.mindspace_vcs_poller import MindspaceVCSPoller
@@ -88,15 +88,17 @@ class DiffTab(TabBase):
         # partially constructed tab can never receive the signal.
         self._language_manager.language_changed.connect(self._on_language_changed)
 
-    def register_context_models(self, registry: ContextRegistry) -> None:
-        """Register the DiffContext with the registry."""
-        diff_context = DiffContext(
-            context_id=self._tab_id,
-            path=self._path,
-            on_scroll_to_line=self.scroll_to_line,
-            journal_sequence=self._journal_sequence,
-        )
-        registry.register_model(self._tab_id, diff_context)
+    def attach_context_models(self, registry: ContextRegistry) -> None:
+        """Attach this tab as the view of the DiffContext the registry built."""
+        diff_context = registry.get_model(self._tab_id, DiffContext)
+        if diff_context is not None:
+            diff_context.attach_view(self)
+
+    def detach_context_models(self, registry: ContextRegistry) -> None:
+        """Stop being the view of this tab's DiffContext."""
+        diff_context = registry.get_model(self._tab_id, DiffContext)
+        if diff_context is not None:
+            diff_context.detach_view(self)
 
     def scroll_to_line(self, line: int) -> bool:
         """
@@ -153,7 +155,7 @@ class DiffTab(TabBase):
                 context_type="editor",
                 path=self._path,
                 title=os.path.basename(self._path),
-                initial_model=(line, column),
+                parameters={"line": line, "column": column},
             )
 
     def _open_in_preview(self) -> None:

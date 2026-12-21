@@ -249,6 +249,13 @@ class TestColumnOperations:
         raise AssertionError("Expected ValueError")
 
 
+def _stub_registry() -> ContextRegistry:
+    """Return a registry whose "stub" contexts get a _StubModel holding their "value" parameter."""
+    registry = ContextRegistry()
+    registry.register_model_factory("stub", lambda info, parameters: _StubModel(parameters.get("value", "")))
+    return registry
+
+
 class _StubModel:
     """Minimal context model used to exercise save/restore."""
 
@@ -293,8 +300,8 @@ class TestSaveState:
 
     def test_save_state_captures_content_from_model(self) -> None:
         """Content state is taken from the model's save_content_state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        registry = _stub_registry()
+        cid = registry.open(context_type="stub", parameters={"value": "hello"})
 
         state = registry.save_state()
 
@@ -358,28 +365,19 @@ class TestRestoreState:
         assert info.is_ephemeral is True
         assert info.column == 1
 
-    def test_restore_state_retains_content_state(self) -> None:
-        """Content state from the saved model is retained after restore."""
+    def test_a_context_without_a_model_restores_with_empty_parameters(self) -> None:
+        """A context saved without a model is restored, and its factory is given no parameters."""
         registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
+        cid = registry.open(context_type="stub", path="/tmp/a/file.py")
         state = registry.save_state()
 
-        restored = ContextRegistry()
-        restored.restore_state(state)
-
-        assert restored.get_content_state(cid) == {"value": "hello"}
-
-    def test_restore_state_content_state_empty_without_model(self) -> None:
-        """A context with no model restores with empty content state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="diff", path="/tmp/a/file.py")
-        state = registry.save_state()
-
-        restored = ContextRegistry()
+        restored = _stub_registry()
         restored.restore_state(state)
 
         assert restored.get(cid) is not None
-        assert restored.get_content_state(cid) == {}
+        model = restored.get_model(cid, _StubModel)
+        assert model is not None
+        assert model.save_content_state() == {"value": ""}
 
     def test_restore_state_restores_frontend_state(self) -> None:
         """Opaque frontend state survives a save/restore round trip."""
@@ -450,29 +448,6 @@ class TestFrontendState:
         registry.close(cid)
 
         assert registry.get_frontend_state(cid) == {}
-
-
-class TestContentState:
-    """Tests for content state retained during restore."""
-
-    def test_get_content_state_defaults_to_empty(self) -> None:
-        """A context opened normally has no retained content state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="editor", path="/tmp/a/file.py")
-
-        assert registry.get_content_state(cid) == {}
-
-    def test_content_state_removed_on_close(self) -> None:
-        """Closing a restored context discards its retained content state."""
-        registry = ContextRegistry()
-        cid = registry.open(context_type="stub", initial_model=_StubModel("hello"))
-        state = registry.save_state()
-
-        restored = ContextRegistry()
-        restored.restore_state(state)
-        restored.close(cid)
-
-        assert restored.get_content_state(cid) == {}
 
 
 class TestOrdering:
@@ -742,3 +717,129 @@ class TestReorderWithinColumn:
 
         order = [entry["layout"]["context_id"] for entry in saved["contexts"]]
         assert order == [third, first, second]
+
+
+class TestModelFactories:
+    """A registered factory builds the model of every context of its type."""
+
+    def test_the_model_exists_before_opened_is_emitted(self) -> None:
+        """Subscribers to OPENED find the model the factory built."""
+        registry = ContextRegistry()
+        registry.register_model_factory("stub", lambda info, parameters: _StubModel(info.path))
+        seen: list[object] = []
+        registry.register_callback(
+            ContextEvent.OPENED,
+            lambda info, _ephemeral, _requester: seen.append(registry.get_model(info.context_id, _StubModel)),
+        )
+
+        registry.open(context_type="stub", path="/tmp/a.txt")
+
+        assert len(seen) == 1
+        assert isinstance(seen[0], _StubModel)
+
+    def test_the_factory_receives_the_open_parameters(self) -> None:
+        """What the opener passes as parameters reaches the factory."""
+        registry = ContextRegistry()
+        received: list[dict] = []
+        registry.register_model_factory("stub", lambda info, parameters: received.append(parameters))
+
+        registry.open(context_type="stub", parameters={"line": 3})
+
+        assert received == [{"line": 3}]
+
+    def test_the_factory_receives_empty_parameters_when_none_are_given(self) -> None:
+        """An open with no parameters gives the factory an empty dictionary."""
+        registry = ContextRegistry()
+        received: list[dict] = []
+        registry.register_model_factory("stub", lambda info, parameters: received.append(parameters))
+
+        registry.open(context_type="stub")
+
+        assert received == [{}]
+
+    def test_other_types_are_left_without_a_model(self) -> None:
+        """A type with no factory gets no model."""
+        registry = ContextRegistry()
+        registry.register_model_factory("stub", lambda info, parameters: _StubModel("x"))
+
+        cid = registry.open(context_type="other")
+
+        assert registry.get_model(cid, _StubModel) is None
+
+    def test_a_failing_factory_leaves_the_context_open_without_a_model(self) -> None:
+        """A factory that raises does not stop the context opening."""
+        registry = ContextRegistry()
+
+        def fail(_info, _parameters):
+            raise RuntimeError("broken")
+
+        registry.register_model_factory("stub", fail)
+
+        cid = registry.open(context_type="stub")
+
+        assert registry.get(cid) is not None
+        assert registry.get_model(cid, object) is None
+
+    def test_restore_rebuilds_models_from_their_content_state(self) -> None:
+        """Restoring a session passes each context's saved content state to its factory."""
+        registry = _stub_registry()
+        cid = registry.open(context_type="stub", parameters={"value": "hello"})
+        state = registry.save_state()
+
+        restored = ContextRegistry()
+        restored.register_model_factory("stub", lambda info, parameters: _StubModel(parameters["value"]))
+        restored.restore_state(state)
+
+        model = restored.get_model(cid, _StubModel)
+        assert model is not None
+        assert model.save_content_state() == {"value": "hello"}
+
+
+class TestModelRelease:
+    """A model's live resources are released when its context goes away."""
+
+    def _releasing_registry(self, released: list[str]) -> ContextRegistry:
+        """Return a registry whose stub models record their value in released when released."""
+        registry = ContextRegistry()
+        registry.register_model_factory(
+            "stub",
+            lambda info, parameters: _StubModel(parameters.get("value", "")),
+            lambda model: released.append(model.value()),
+        )
+        return registry
+
+    def test_closing_a_context_releases_its_model(self) -> None:
+        """Closing a context releases its model, and only its model."""
+        released: list[str] = []
+        registry = self._releasing_registry(released)
+        first = registry.open(context_type="stub", parameters={"value": "first"})
+        registry.open(context_type="stub", parameters={"value": "second"})
+
+        registry.close(first)
+
+        assert released == ["first"]
+
+    def test_clearing_the_registry_releases_every_model(self) -> None:
+        """Clearing the registry, as closing a mindspace does, releases every model."""
+        released: list[str] = []
+        registry = self._releasing_registry(released)
+        registry.open(context_type="stub", parameters={"value": "first"})
+        registry.open(context_type="stub", parameters={"value": "second"})
+
+        registry.clear()
+
+        assert sorted(released) == ["first", "second"]
+
+    def test_a_failing_release_does_not_stop_the_close(self) -> None:
+        """A release that raises is logged, and the context still closes."""
+        registry = ContextRegistry()
+
+        def fail(_model: object) -> None:
+            raise RuntimeError("release failed")
+
+        registry.register_model_factory("stub", lambda info, parameters: _StubModel(), fail)
+        cid = registry.open(context_type="stub")
+
+        registry.close(cid)
+
+        assert registry.get(cid) is None

@@ -1,7 +1,6 @@
 """Command for creating a new conversation tab from the system shell."""
 
-from datetime import datetime, timezone
-import os
+from typing import Any
 
 from ai import AIConversation, AIConversationSettings, AIReasoningCapability, AIManager
 from ai.ai_model import AIReasoningEffort
@@ -146,12 +145,9 @@ class ShellCommandConversation(ShellCommand):
         requester_id = self._requester_id
         try:
             self._mindspace.ensure_mindspace_dir(self._mindspace.conversations_rel_path())
-            timestamp = datetime.now(timezone.utc)
-            title = timestamp.strftime("%Y-%m-%d-%H-%M-%S-%f")[:23]
-            filename = os.path.join(self._mindspace.conversations_rel_path(), f"{title}.conv")
-            full_path = self._mindspace.get_absolute_path(filename)
+            title, full_path = self._mindspace.new_conversation_path()
 
-            initial_model = None
+            parameters: dict[str, Any] = {}
             if effective_model and effective_provider:
                 settings = self._mindspace.settings()
                 conversation_settings = AIConversationSettings(
@@ -165,13 +161,13 @@ class ShellCommandConversation(ShellCommand):
                 )
                 ai_conversation = AIConversation()
                 ai_conversation.update_conversation_settings(conversation_settings)
-                initial_model = AITranscriptConversation(full_path, ai_conversation)
+                parameters["transcript"] = AITranscriptConversation(full_path, ai_conversation)
 
             context_id = self._mindspace.contexts().open(
                 context_type="conversation",
                 path=full_path,
                 title=title,
-                initial_model=initial_model,
+                parameters=parameters,
                 requester_id=requester_id,
             )
 

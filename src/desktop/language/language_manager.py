@@ -3,10 +3,11 @@
 
 from PySide6.QtCore import QObject, Signal
 
+from user.language_code import LanguageCode
+
 from desktop.language.en.en_strings import get_english_strings
 from desktop.language.fr.fr_strings import get_french_strings
 from desktop.language.ar.ar_strings import get_arabic_strings
-from desktop.language.language_code import LanguageCode
 from desktop.language.language_strings import LanguageStrings
 
 

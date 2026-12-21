@@ -19,7 +19,6 @@ import signal
 import struct
 import termios
 import tty
-from typing import cast
 
 from terminal.terminal_base import TerminalBase
 
@@ -302,18 +301,3 @@ class UnixTerminal(TerminalBase):
         """
         if self._main_fd is not None and self._running:
             await self._write_data_async(self._main_fd, data)
-
-    def transfer_to(self, other: 'TerminalBase') -> None:
-        """Transfer Unix terminal ownership."""
-        other_terminal = cast(UnixTerminal, other)
-
-        other_terminal._process_id = self._process_id
-        other_terminal._process_name = self._process_name
-        other_terminal._main_fd = self._main_fd
-        other_terminal._running = True
-
-        # Clear our state without closing fd
-        self._process_id = None
-        self._process_name = ""
-        self._main_fd = None
-        self._running = False

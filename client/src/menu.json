@@ -1,0 +1,126 @@
+[
+  {
+    "title": "Humbug",
+    "fr": "Humbug",
+    "ar": "هامبج",
+    "items": [
+      { "id": "about", "label": "About Humbug", "fr": "À propos de Humbug", "ar": "حول هامبج" },
+      { "id": "takeTour", "label": "Take a Tour", "fr": "Faire une visite guidée", "ar": "أخذ جولة" },
+      "separator",
+      { "id": "settings", "label": "Settings…", "shortcut": { "code": "Comma" }, "fr": "Paramètres…", "ar": "الإعدادات…" },
+      "separator",
+      "app",
+      { "id": "quit", "label": "Quit Humbug", "shortcut": { "code": "KeyQ" }, "fr": "Quitter Humbug", "ar": "خروج من هامبج" }
+    ]
+  },
+  {
+    "title": "Mindspace",
+    "fr": "Espace mental",
+    "ar": "المساحة الذهنية",
+    "items": [
+      { "id": "newMindspace", "label": "New Mindspace…", "shortcut": { "code": "KeyN", "alt": true }, "fr": "Nouvel espace mental…", "ar": "مساحة ذهنية جديدة…" },
+      { "id": "openMindspace", "label": "Open Mindspace…", "shortcut": { "code": "KeyO", "alt": true }, "fr": "Ouvrir un espace mental…", "ar": "فتح مساحة ذهنية…" },
+      { "id": "recentMindspaces", "label": "Recent Mindspaces…", "fr": "Espaces mentaux récents…", "ar": "المساحات الذهنية الأخيرة…" },
+      { "id": "openInNewWindow", "label": "Open in New Window…", "fr": "Ouvrir dans une nouvelle fenêtre…", "ar": "فتح في نافذة جديدة…" },
+      { "id": "closeMindspace", "label": "Close Mindspace", "shortcut": { "code": "KeyW", "alt": true }, "fr": "Fermer l'espace mental", "ar": "إغلاق المساحة الذهنية" },
+      "separator",
+      { "id": "searchMindspace", "label": "Search Mindspace", "shortcut": { "code": "KeyF", "shift": true }, "fr": "Rechercher dans l'espace mental", "ar": "البحث في المساحة الذهنية" },
+      { "id": "quickSwitcher", "label": "Quick Switcher", "shortcut": { "code": "KeyP" }, "fr": "Sélecteur rapide", "ar": "التبديل السريع" },
+      { "id": "mindspaceSettings", "label": "Mindspace Settings…", "shortcut": { "code": "Comma", "alt": true }, "fr": "Paramètres de l'espace mental…", "ar": "إعدادات المساحة الذهنية…" },
+      "separator",
+      { "id": "mindspaceLog", "label": "Mindspace Log", "shortcut": { "code": "KeyL", "shift": true }, "fr": "Registre de l'espace mental", "ar": "سجل المساحة الذهنية" },
+      { "id": "tokenUsage", "label": "Token Usage", "shortcut": { "code": "KeyU", "shift": true }, "fr": "Utilisation des tokens", "ar": "استخدام الرموز" }
+    ]
+  },
+  {
+    "title": "File",
+    "fr": "Fichier",
+    "ar": "ملف",
+    "items": [
+      { "id": "newConversation", "label": "New Conversation", "shortcut": { "code": "KeyN", "shift": true }, "fr": "Nouvelle conversation", "ar": "محادثة جديدة" },
+      { "id": "newFile", "label": "New File", "shortcut": { "code": "KeyN" }, "fr": "Nouveau fichier", "ar": "ملف جديد" },
+      { "id": "newTerminal", "label": "New Terminal", "shortcut": { "code": "KeyT", "alt": true }, "fr": "Nouveau terminal", "ar": "طرفية جديدة" },
+      "separator",
+      { "id": "openPreview", "label": "Open Preview", "shortcut": { "code": "KeyW", "shift": true }, "fr": "Ouvrir l'aperçu", "ar": "فتح المعاينة" },
+      { "id": "openDiff", "label": "Open Diff…", "shortcut": { "code": "KeyD", "shift": true }, "fr": "Ouvrir un diff…", "ar": "فتح فروق…" },
+      { "id": "openConversation", "label": "Open Conversation…", "shortcut": { "code": "KeyO", "shift": true }, "fr": "Ouvrir une conversation…", "ar": "فتح محادثة…" },
+      { "id": "openFile", "label": "Open File…", "shortcut": { "code": "KeyO" }, "fr": "Ouvrir un fichier…", "ar": "فتح ملف…" },
+      "separator",
+      { "id": "save", "label": "Save", "shortcut": { "code": "KeyS" }, "fr": "Enregistrer", "ar": "حفظ" },
+      { "id": "saveAs", "label": "Save As…", "shortcut": { "code": "KeyS", "shift": true }, "fr": "Enregistrer sous…", "ar": "حفظ باسم…" },
+      "separator",
+      { "id": "closeTab", "label": "Close Tab", "shortcut": { "code": "KeyW" }, "fr": "Fermer l'onglet", "ar": "إغلاق التبويب" }
+    ]
+  },
+  {
+    "title": "Edit",
+    "fr": "Édition",
+    "ar": "تحرير",
+    "items": [
+      { "id": "submitMessage", "label": "Submit Message", "shortcut": { "code": "Enter" }, "fr": "Envoyer le message", "ar": "إرسال الرسالة" },
+      "edit",
+      "separator",
+      { "id": "find", "label": "Find…", "shortcut": { "code": "KeyF" }, "fr": "Rechercher…", "ar": "بحث…" },
+      { "id": "findReplace", "label": "Find and Replace…", "shortcut": { "code": "KeyH" }, "macShortcut": { "code": "KeyF", "alt": true }, "fr": "Rechercher et remplacer…", "ar": "بحث واستبدال…" },
+      { "id": "gotoLine", "label": "Go to Line…", "shortcut": { "code": "KeyG" }, "macShortcut": { "code": "KeyG", "control": true }, "fr": "Aller à la ligne…", "ar": "الانتقال إلى سطر…" },
+      "separator",
+      { "id": "conversationSettings", "label": "Conversation Settings…", "shortcut": { "code": "Comma", "shift": true }, "fr": "Paramètres de la conversation…", "ar": "إعدادات المحادثة…" }
+    ]
+  },
+  {
+    "title": "View",
+    "fr": "Affichage",
+    "ar": "عرض",
+    "items": [
+      { "title": "Theme", "fr": "Thème", "ar": "السمة",
+        "items": [
+          { "id": "theme:SYSTEM", "label": "Follow System", "fr": "Suivre le système", "ar": "اتباع النظام" },
+          { "id": "theme:LIGHT", "label": "Light", "fr": "Clair", "ar": "فاتح" },
+          { "id": "theme:DARK", "label": "Dark", "fr": "Sombre", "ar": "داكن" },
+          { "id": "theme:OCEAN_LIGHT", "label": "Ocean Light", "fr": "Océan clair", "ar": "محيط فاتح" },
+          { "id": "theme:COLOR_BLIND", "label": "Colour-Blind", "fr": "Daltonien", "ar": "لعمى الألوان" },
+          { "id": "theme:CUSTOM", "label": "Custom", "fr": "Personnalisé", "ar": "مخصص" },
+          "separator",
+          { "id": "customiseColours", "label": "Customise Colours…", "fr": "Personnaliser les couleurs…", "ar": "تخصيص الألوان…" }
+        ]
+      },
+      "separator",
+      "zoom",
+      "separator",
+      "fullscreen",
+      { "id": "toggleSidebar", "label": "Toggle Sidebar", "shortcut": { "code": "KeyB" }, "fr": "Afficher ou masquer la barre latérale", "ar": "إظهار الشريط الجانبي أو إخفاؤه" },
+      { "id": "focusMode", "label": "Focus Mode", "shortcut": { "code": "KeyM", "shift": true }, "fr": "Mode concentration", "ar": "وضع التركيز" },
+      "separator",
+      { "id": "tabOverview", "label": "Tab Overview", "shortcut": { "code": "KeyE", "shift": true }, "fr": "Vue d'ensemble des onglets", "ar": "نظرة عامة على التبويبات" },
+      { "id": "tabCarousel", "label": "Tab Carousel", "shortcut": { "code": "KeyT", "shift": true }, "fr": "Carrousel des onglets", "ar": "دوّامة التبويبات" },
+      { "id": "showAllColumns", "label": "Show All Columns", "shortcut": { "code": "Backslash" }, "fr": "Afficher toutes les colonnes", "ar": "عرض كل الأعمدة" },
+      { "id": "splitColumnLeft", "label": "Split Column Left", "shortcut": { "code": "BracketLeft", "shift": true }, "fr": "Diviser la colonne à gauche", "ar": "تقسيم العمود لليسار" },
+      { "id": "splitColumnRight", "label": "Split Column Right", "shortcut": { "code": "BracketRight", "shift": true }, "fr": "Diviser la colonne à droite", "ar": "تقسيم العمود لليمين" },
+      { "id": "mergeColumnLeft", "label": "Merge Column Left", "shortcut": { "code": "BracketLeft" }, "fr": "Fusionner avec la colonne de gauche", "ar": "دمج مع العمود الأيسر" },
+      { "id": "mergeColumnRight", "label": "Merge Column Right", "shortcut": { "code": "BracketRight" }, "fr": "Fusionner avec la colonne de droite", "ar": "دمج مع العمود الأيمن" },
+      { "id": "swapColumnLeft", "label": "Swap Column Left", "shortcut": { "code": "BracketLeft", "alt": true }, "fr": "Échanger avec la colonne de gauche", "ar": "مبادلة مع العمود الأيسر" },
+      { "id": "swapColumnRight", "label": "Swap Column Right", "shortcut": { "code": "BracketRight", "alt": true }, "fr": "Échanger avec la colonne de droite", "ar": "مبادلة مع العمود الأيمن" },
+      "separator",
+      { "id": "moveTabLeft", "label": "Move Tab to Left Column", "shortcut": { "code": "ArrowLeft", "alt": true }, "fr": "Déplacer l'onglet vers la colonne de gauche", "ar": "نقل التبويب إلى العمود الأيسر" },
+      { "id": "moveTabRight", "label": "Move Tab to Right Column", "shortcut": { "code": "ArrowRight", "alt": true }, "fr": "Déplacer l'onglet vers la colonne de droite", "ar": "نقل التبويب إلى العمود الأيمن" },
+      { "id": "moveTabEarlier", "label": "Move Tab Left", "shortcut": { "code": "PageUp", "shift": true }, "fr": "Déplacer l'onglet à gauche", "ar": "نقل التبويب لليسار" },
+      { "id": "moveTabLater", "label": "Move Tab Right", "shortcut": { "code": "PageDown", "shift": true }, "fr": "Déplacer l'onglet à droite", "ar": "نقل التبويب لليمين" },
+      { "id": "moveTabToStart", "label": "Move Tab to Start", "fr": "Déplacer l'onglet au début", "ar": "نقل التبويب إلى البداية" },
+      { "id": "moveTabToEnd", "label": "Move Tab to End", "fr": "Déplacer l'onglet à la fin", "ar": "نقل التبويب إلى النهاية" },
+      "separator",
+      { "id": "nextMessage", "label": "Next Message", "shortcut": { "code": "ArrowDown", "alt": true, "bare": true }, "fr": "Message suivant", "ar": "الرسالة التالية" },
+      { "id": "previousMessage", "label": "Previous Message", "shortcut": { "code": "ArrowUp", "alt": true, "bare": true }, "fr": "Message précédent", "ar": "الرسالة السابقة" },
+      { "id": "promptMarkers", "label": "Prompt Markers", "fr": "Marqueurs de prompts", "ar": "علامات المحث" },
+      "separator",
+      { "id": "keyboardShortcuts", "label": "Keyboard Shortcuts", "shortcut": { "code": "Slash", "shift": true }, "fr": "Raccourcis clavier", "ar": "اختصارات لوحة المفاتيح" }
+    ]
+  },
+  {
+    "title": "Window",
+    "fr": "Fenêtre",
+    "ar": "نافذة",
+    "items": [
+      "window"
+    ]
+  }
+]

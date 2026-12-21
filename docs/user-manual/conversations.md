@@ -165,6 +165,10 @@ The settings for a conversation are:
 The settings dialog also shows read-only information about the selected model: its context window
 size and maximum output token limit.
 
+A conversation's settings are kept with its tab: if the tab is still open when you close Humbug,
+the conversation comes back with the settings it had. A conversation you open again later, from the
+Conversations panel or a file, starts from the mindspace's default settings instead.
+
 ### Switching models mid-conversation
 
 You can change the model at any point in a conversation. The new model will be used from your

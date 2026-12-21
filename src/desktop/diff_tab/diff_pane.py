@@ -11,12 +11,12 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QTextEdit
 
 from syntax import ProgrammingLanguage, ParserState, ParserRegistry, TokenType
+from diff_context.diff_row import DiffRow, DiffRowType
 
 from desktop.color_role import ColorRole
 from desktop.style_manager import StyleManager
 from desktop.widgets import LineNumberArea
 from desktop.language.language_manager import LanguageManager
-from desktop.diff_tab.diff_row import DiffRow, DiffRowType
 
 
 class _BlockData(QTextBlockUserData):

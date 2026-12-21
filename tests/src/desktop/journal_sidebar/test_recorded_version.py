@@ -2,6 +2,7 @@
 
 import os
 
+from editor_context.editor_context import EditorContext
 from mindspace.journal_entry import JournalActor
 
 from desktop.journal_sidebar.recorded_version import open_recorded_version
@@ -48,7 +49,9 @@ class TestTheVersionShown:
         context_id = open_recorded_version(sequence, ephemeral=True)
 
         contexts = _contexts(mindspace_sandbox)
-        assert contexts.get_model(context_id, str) == text
+        editor_context = contexts.get_model(context_id, EditorContext)
+        assert editor_context is not None
+        assert editor_context.document().to_plain_text() == text
 
     def test_the_tab_is_a_read_only_view(self, mindspace_sandbox):
         sequence, _text = _record_overwritten_write(mindspace_sandbox)

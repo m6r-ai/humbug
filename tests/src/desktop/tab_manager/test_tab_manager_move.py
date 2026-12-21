@@ -6,6 +6,8 @@ import uuid
 import pytest
 
 # pylint: disable=wrong-import-position
+from context_model_setup import register_model_factories
+from conversation_context.conversation_context import ConversationContext
 from desktop.conversation_tab.conversation_tab import ConversationTab
 from desktop.mindspace.mindspace_manager import MindspaceManager
 from desktop.tab_manager.tab_manager import TabManager
@@ -35,8 +37,12 @@ def tab_manager(qapp, manager, tmp_path):
 
     tm = TabManager(lambda _payload: None, None)
 
-    def _create_conversation_tab(info, _registry, parent):
-        return ConversationTab(info.context_id, info.path, parent)
+    register_model_factories(manager.mindspace(), lambda: None)
+
+    def _create_conversation_tab(info, registry, parent):
+        conversation_context = registry.get_model(info.context_id, ConversationContext)
+        path = conversation_context.ai_transcript_conversation().path()
+        return ConversationTab(info.context_id, path, conversation_context, parent)
 
     tm.register_context_factory("conversation", _create_conversation_tab)
     tm._subscribe_to_registry()  # pylint: disable=protected-access
@@ -306,16 +312,6 @@ class TestMovingATabKeepsItsContext:
         assert info is not None
         assert info.column == 1
 
-    def test_the_content_state_survives_the_move(self, tab_manager, manager, tmp_path):
-        """Content state belongs to the context, so relocating it must not clear it."""
-        _first, second, _third = self._two_columns(tab_manager, manager, tmp_path)
-        registry = manager.mindspace().contexts()
-        registry._content_state[second] = {"cursor": 12}  # pylint: disable=protected-access
-
-        tab_manager.move_tab_to_adjacent_column(second, move_left=False)
-
-        assert registry.get_content_state(second) == {"cursor": 12}
-
     def test_the_view_state_survives_the_move(self, tab_manager, manager, tmp_path):
         """View state belongs to the context, so relocating it must not clear it."""
         _first, second, _third = self._two_columns(tab_manager, manager, tmp_path)
@@ -343,7 +339,7 @@ class TestMovingATabKeepsItsContext:
 @pytest.fixture
 def arabic(tab_manager):
     """Switch to a right-to-left language for the duration of a test."""
-    from desktop.language.language_code import LanguageCode  # pylint: disable=import-outside-toplevel
+    from user.language_code import LanguageCode  # pylint: disable=import-outside-toplevel
 
     manager = tab_manager._language_manager  # pylint: disable=protected-access
     original = manager.current_language()

@@ -281,7 +281,8 @@ class PreviewAITool(AITool):
             if not success:
                 raise AIToolExecutionError(
                     f"Could not scroll to position: block={block_index}, "
-                    f"section={section_index}, pos={text_position}"
+                    f"section={section_index}, pos={text_position}.  The position may not "
+                    "exist, or no view is showing this preview"
                 )
 
             self._mindspace.add_interaction(

@@ -1,22 +1,16 @@
 """Diff context model."""
 
-from collections.abc import Callable
-from dataclasses import dataclass
 import os
-from typing import Any
+from typing import Any, Protocol
+
+from context.context_info import ContextInfo
 
 
-@dataclass(frozen=True)
-class JournalDiffTarget:
-    """
-    Marks a diff whose old side comes from the change journal.
+class DiffContextView(Protocol):
+    """The operations on a diff that only a frontend showing it can perform."""
 
-    Passed as a context's initial model when opening the tab, and retained in the
-    context so a restored tab still compares against the recorded version rather
-    than against HEAD.
-    """
-
-    sequence: int
+    def scroll_to_line(self, line: int) -> bool:
+        """Scroll the given working-tree line into view, returning True if it was found."""
 
 
 class DiffContext:
@@ -29,8 +23,8 @@ class DiffContext:
     persisted.
 
     The visualisation side-effect (scrolling the viewport to a working-tree line)
-    is emitted as a callback so the front end can react without the context
-    needing to know about widgets.
+    is performed by whichever view a frontend has attached, so the context never
+    needs to know about widgets.  See ADR-0026.
     """
 
     context_type = "diff"
@@ -39,8 +33,8 @@ class DiffContext:
         self,
         context_id: str,
         path: str,
-        on_scroll_to_line: Callable | None = None,
         journal_sequence: int | None = None,
+        initial_line: int | None = None,
     ) -> None:
         """
         Initialise the diff context.
@@ -48,16 +42,16 @@ class DiffContext:
         Args:
             context_id: Stable identifier issued by the ContextRegistry.
             path: Absolute path to the file being diffed.
-            on_scroll_to_line: Optional callable(line) invoked when a working-tree
-                line should be scrolled into view (e.g. when opened from the
-                editor).
             journal_sequence: When set, the old side of the diff is the version
                 the change journal recorded for that entry.
+            initial_line: Working-tree line a view should show first (e.g. when
+                opened from the editor), or None.
         """
         self._context_id = context_id
         self._path = path
-        self._on_scroll_to_line = on_scroll_to_line
         self._journal_sequence = journal_sequence
+        self._initial_line = initial_line
+        self._view: DiffContextView | None = None
 
     def context_id(self) -> str:
         """Return the stable context identifier."""
@@ -92,21 +86,68 @@ class DiffContext:
             "filename": os.path.basename(self._path),
         }
 
+    def journal_sequence(self) -> int | None:
+        """Return the journal entry whose recorded version is the old side, or None for HEAD."""
+        return self._journal_sequence
+
+    def initial_line(self) -> int | None:
+        """Return the working-tree line a view should show first, or None."""
+        return self._initial_line
+
+    def attach_view(self, view: DiffContextView) -> None:
+        """
+        Make a frontend's view the one this diff's view operations act on.
+
+        Args:
+            view: The view now showing this diff.
+        """
+        self._view = view
+
+    def detach_view(self, view: DiffContextView) -> None:
+        """
+        Stop acting on a view that is going away.
+
+        A view that is no longer the attached one is ignored, so a replacement
+        attached first is never detached by the view it replaced.
+
+        Args:
+            view: The view that is going away.
+        """
+        if self._view is view:
+            self._view = None
+
     def scroll_to_line(self, line: int) -> bool:
         """
-        Request that the frontend scroll the given working-tree line into view.
-
-        Fires the on_scroll_to_line callback if one was supplied.  A CLI frontend
-        would supply None and this becomes a no-op.
+        Request that the attached view scroll the given working-tree line into view.
 
         Args:
             line: 1-based working-tree line to bring into view.
 
         Returns:
-            True if the scroll was requested successfully, False if no callback
-            was supplied.
+            True if the line was scrolled into view, False if it was not found
+            or no view is attached.
         """
-        if self._on_scroll_to_line is None:
+        if self._view is None:
             return False
 
-        return bool(self._on_scroll_to_line(line))
+        return self._view.scroll_to_line(line)
+
+
+def create_diff_context(info: ContextInfo, parameters: dict[str, Any]) -> DiffContext:
+    """
+    Build the model for a diff context as it opens or is restored.
+
+    Args:
+        info: The context being opened.
+        parameters: The open parameters or restored content state: an optional
+            journal_sequence and, when opening, an optional line to show first.
+
+    Returns:
+        The diff context.
+    """
+    return DiffContext(
+        context_id=info.context_id,
+        path=info.path,
+        journal_sequence=parameters.get("journal_sequence"),
+        initial_line=parameters.get("line"),
+    )

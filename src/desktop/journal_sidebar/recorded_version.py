@@ -3,6 +3,7 @@
 import os
 
 from context.context_registry import ContextRegistry
+from editor_context.editor_context import EditorContext
 from mindspace.journal_blob_store import JournalBlobStore
 from mindspace.journal_entry import JournalEntry
 
@@ -125,7 +126,7 @@ def _show_text(path: str, title: str, text: str, ephemeral: bool) -> str | None:
         title=title,
         is_ephemeral=ephemeral,
         read_only=True,
-        initial_model=text,
+        parameters={"content": text},
     )
 
 
@@ -172,7 +173,8 @@ def _editor_tab_showing(contexts: ContextRegistry, path: str, text: str) -> str 
         if info.context_type != "editor" or not info.read_only or info.path != normalized:
             continue
 
-        if contexts.get_model(info.context_id, str) == text:
+        editor_context = contexts.get_model(info.context_id, EditorContext)
+        if editor_context is not None and editor_context.document().to_plain_text() == text:
             return info.context_id
 
     return None

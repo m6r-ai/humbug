@@ -1,0 +1,503 @@
+/* An icon keeps its size however narrow what holds it becomes: the text beside it gives way instead. */
+.hb-icon,
+.hb-file-icon {
+  flex: none;
+}
+
+.hb-button {
+  display: inline-flex;
+  height: var(--hb-control-md);
+  align-items: center;
+  justify-content: center;
+  gap: var(--hb-space-2);
+  padding: 0 var(--hb-space-4);
+  border: var(--hb-border-width) solid transparent;
+  border-radius: var(--hb-radius-md);
+  font: inherit;
+  font-weight: var(--hb-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--hb-duration-fast) var(--hb-ease),
+    border-color var(--hb-duration-fast) var(--hb-ease),
+    color var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-button:focus-visible {
+  outline-offset: 2px;
+}
+
+.hb-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.hb-button-sm {
+  height: var(--hb-control-sm);
+  padding: 0 var(--hb-space-3);
+  font-size: var(--hb-text-sm);
+}
+
+.hb-button-icon {
+  width: var(--hb-control-md);
+  flex: none;
+  padding: 0;
+}
+
+.hb-button-icon.hb-button-sm {
+  width: var(--hb-control-sm);
+}
+
+.hb-button-primary {
+  background: var(--hb-accent);
+  color: var(--hb-text-on-accent);
+}
+
+.hb-button-primary:hover:not(:disabled) {
+  background: var(--hb-accent-hover);
+}
+
+.hb-button-primary:active:not(:disabled) {
+  background: var(--hb-accent-pressed);
+}
+
+.hb-button-secondary {
+  border-color: var(--hb-border-strong);
+  background: var(--hb-bg-raised);
+  color: var(--hb-text);
+}
+
+.hb-button-secondary:hover:not(:disabled) {
+  background: var(--hb-bg-hover);
+}
+
+.hb-button-secondary:active:not(:disabled) {
+  background: var(--hb-bg-pressed);
+}
+
+.hb-button-ghost {
+  background: transparent;
+  color: var(--hb-text-muted);
+}
+
+.hb-button-ghost:hover:not(:disabled) {
+  background: var(--hb-bg-hover);
+  color: var(--hb-text);
+}
+
+.hb-button-ghost:active:not(:disabled) {
+  background: var(--hb-bg-pressed);
+}
+
+.hb-button-danger {
+  background: var(--hb-danger);
+  color: var(--hb-text-on-accent);
+}
+
+.hb-button-danger:hover:not(:disabled) {
+  background: var(--hb-danger-hover);
+}
+
+.hb-input {
+  width: 100%;
+  height: var(--hb-control-md);
+  padding: 0 var(--hb-space-3);
+  border: var(--hb-border-width) solid var(--hb-border-input);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-input);
+  color: var(--hb-text);
+  font: inherit;
+}
+
+.hb-input:focus-visible,
+.hb-input:focus {
+  border-color: var(--hb-focus-ring);
+  outline: 1px solid var(--hb-focus-ring);
+  outline-offset: 0;
+}
+
+.hb-dialog {
+  width: min(440px, calc(100vw - 48px));
+  padding: 0;
+  border: var(--hb-border-width) solid var(--hb-border-strong);
+  border-radius: var(--hb-radius-lg);
+  background: var(--hb-bg-raised);
+  box-shadow: var(--hb-shadow-3);
+  color: var(--hb-text);
+}
+
+.hb-dialog[open] {
+  animation: hb-dialog-in var(--hb-duration-normal) var(--hb-ease);
+}
+
+.hb-dialog::backdrop {
+  background: var(--hb-scrim);
+}
+
+.hb-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hb-space-4);
+  padding: var(--hb-space-6);
+}
+
+.hb-dialog-title {
+  display: flex;
+  align-items: center;
+  gap: var(--hb-space-3);
+  margin: 0;
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-lg);
+  font-weight: var(--hb-weight-bold);
+}
+
+.hb-dialog-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The main choice is on the right, nearest the pointer's usual path; the DOM order keeps it first for the keyboard. */
+.hb-dialog-actions {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  gap: var(--hb-space-3);
+  margin-top: var(--hb-space-2);
+}
+
+@keyframes hb-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+.hb-menu {
+  position: fixed;
+  z-index: var(--hb-z-menu);
+  display: flex;
+  min-width: 180px;
+  max-width: 360px;
+  flex-direction: column;
+  padding: var(--hb-space-1);
+  border: var(--hb-border-width) solid var(--hb-border-strong);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-overlay);
+  box-shadow: var(--hb-shadow-2);
+}
+
+.hb-menu-separator {
+  height: var(--hb-border-width);
+  margin: var(--hb-space-1) var(--hb-space-2);
+  background: var(--hb-border);
+}
+
+.hb-menu-item {
+  display: flex;
+  height: var(--hb-control-md);
+  align-items: center;
+  padding: 0 var(--hb-space-4);
+  border: none;
+  border-radius: var(--hb-radius-sm);
+  background: transparent;
+  color: var(--hb-text);
+  font: inherit;
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hb-menu-item:focus,
+.hb-menu-item:focus-visible {
+  background: var(--hb-accent);
+  color: var(--hb-text-on-accent);
+  outline: none;
+}
+
+.hb-menu-item:disabled {
+  color: var(--hb-text-subtle);
+  cursor: default;
+}
+
+.hb-toasts {
+  position: fixed;
+  inset-inline-end: var(--hb-space-5);
+  bottom: calc(var(--hb-status-height) + var(--hb-space-4));
+  z-index: var(--hb-z-toast);
+  display: flex;
+  width: min(380px, calc(100vw - 32px));
+  flex-direction: column;
+  gap: var(--hb-space-3);
+  pointer-events: none;
+}
+
+.hb-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-3) var(--hb-space-3) var(--hb-space-3) var(--hb-space-4);
+  border: var(--hb-border-width) solid var(--hb-border-strong);
+  border-inline-start-width: 3px;
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-bg-overlay);
+  box-shadow: var(--hb-shadow-2);
+  pointer-events: auto;
+  animation: hb-toast-in var(--hb-duration-normal) var(--hb-ease);
+}
+
+[dir="rtl"] .hb-toast {
+  animation-name: hb-toast-in-rtl;
+}
+
+.hb-toast > .hb-icon {
+  margin-top: 4px;
+}
+
+.hb-toast-message {
+  min-width: 0;
+  flex: 1;
+  padding-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.hb-toast-info {
+  border-inline-start-color: var(--hb-brand);
+}
+
+.hb-toast-info > .hb-icon {
+  color: var(--hb-brand);
+}
+
+.hb-toast-success {
+  border-inline-start-color: var(--hb-success);
+}
+
+.hb-toast-success > .hb-icon {
+  color: var(--hb-success);
+}
+
+.hb-toast-warning {
+  border-inline-start-color: var(--hb-warning);
+}
+
+.hb-toast-warning > .hb-icon {
+  color: var(--hb-warning);
+}
+
+.hb-toast-error {
+  border-inline-start-color: var(--hb-danger);
+}
+
+.hb-toast-error > .hb-icon {
+  color: var(--hb-danger-text);
+}
+
+@keyframes hb-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes hb-toast-in-rtl {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+.hb-select {
+  height: var(--hb-control-md);
+  min-width: 180px;
+  padding: 0 var(--hb-space-7) 0 var(--hb-space-3);
+  border: var(--hb-border-width) solid var(--hb-border-input);
+  border-radius: var(--hb-radius-md);
+  appearance: none;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--hb-text-muted) 50%) calc(100% - 15px) 52% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--hb-text-muted) 50%, transparent 50%) calc(100% - 10px) 52% / 5px 5px no-repeat,
+    var(--hb-bg-input);
+  color: var(--hb-text);
+  font: inherit;
+}
+
+.hb-select:focus-visible,
+.hb-input-number:focus-visible,
+.hb-textarea:focus-visible {
+  border-color: var(--hb-focus-ring);
+  outline: 1px solid var(--hb-focus-ring);
+}
+
+.hb-input-number {
+  width: 110px;
+}
+
+.hb-textarea {
+  height: auto;
+  min-height: calc(var(--hb-row-height) * 4);
+  padding: var(--hb-space-2) var(--hb-space-3);
+  font-family: var(--hb-font-code);
+  font-size: var(--hb-text-sm);
+  line-height: var(--hb-leading-normal);
+  resize: vertical;
+}
+
+.hb-input:invalid {
+  border-color: var(--hb-danger-border);
+}
+
+/* A switch is a checkbox drawn as a track and a knob; it keeps the checkbox's keyboard and its role. */
+.hb-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  border: var(--hb-border-width) solid var(--hb-border-strong);
+  border-radius: var(--hb-radius-full);
+  appearance: none;
+  background: var(--hb-bg-sunken);
+  cursor: pointer;
+  transition: background var(--hb-duration-fast) var(--hb-ease), border-color var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-switch::after {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--hb-radius-full);
+  background: var(--hb-text-muted);
+  content: "";
+  transition: transform var(--hb-duration-fast) var(--hb-ease), background var(--hb-duration-fast) var(--hb-ease);
+}
+
+.hb-switch:checked {
+  border-color: var(--hb-switch-on);
+  background: var(--hb-switch-on);
+}
+
+.hb-switch:checked::after {
+  background: var(--hb-text-on-accent);
+  transform: translateX(14px);
+}
+
+.hb-switch:focus-visible {
+  outline: 2px solid var(--hb-focus-ring);
+  outline-offset: 2px;
+}
+
+.hb-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--hb-space-2);
+  border: var(--hb-border-width) solid var(--hb-border);
+  border-radius: var(--hb-radius-full);
+  color: var(--hb-text-muted);
+  font-size: var(--hb-text-xs);
+  font-weight: var(--hb-weight-medium);
+}
+
+.hb-badge-success {
+  border-color: color-mix(in srgb, var(--hb-success) 45%, transparent);
+  background: color-mix(in srgb, var(--hb-success) 12%, transparent);
+  color: var(--hb-success);
+}
+
+.hb-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hb-logo {
+  display: block;
+  flex: none;
+  user-select: none;
+}
+
+.hb-modal {
+  display: flex;
+  max-height: min(720px, calc(100vh - 64px));
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border: var(--hb-border-width) solid var(--hb-border-strong);
+  border-radius: var(--hb-radius-lg);
+  background: var(--hb-bg-raised);
+  box-shadow: var(--hb-shadow-3);
+  color: var(--hb-text);
+}
+
+.hb-modal:not([open]) {
+  display: none;
+}
+
+.hb-modal[open] {
+  animation: hb-dialog-in var(--hb-duration-normal) var(--hb-ease);
+}
+
+.hb-modal::backdrop {
+  background: var(--hb-scrim);
+}
+
+.hb-modal-medium {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.hb-modal-large {
+  width: min(680px, calc(100vw - 48px));
+}
+
+.hb-modal-wide {
+  width: min(960px, calc(100vw - 48px));
+  height: min(680px, calc(100vh - 64px));
+}
+
+.hb-modal-header {
+  display: flex;
+  align-items: center;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-4) var(--hb-space-4) var(--hb-space-4) var(--hb-space-6);
+  border-bottom: var(--hb-border-width) solid var(--hb-border);
+}
+
+.hb-modal-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--hb-space-3);
+  margin: 0;
+  color: var(--hb-text-strong);
+  font-size: var(--hb-text-lg);
+  font-weight: var(--hb-weight-bold);
+}
+
+.hb-modal-title > .hb-icon {
+  color: var(--hb-brand);
+}
+
+.hb-modal-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.hb-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--hb-space-3);
+  padding: var(--hb-space-4) var(--hb-space-6);
+  border-top: var(--hb-border-width) solid var(--hb-border);
+  background: var(--hb-bg-surface);
+  border-radius: 0 0 var(--hb-radius-lg) var(--hb-radius-lg);
+}
