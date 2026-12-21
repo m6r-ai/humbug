@@ -38,3 +38,24 @@ export function glide(scroller: HTMLElement, top: number, settle?: () => void): 
   scroller.scrollTo({ top, behavior: "smooth" });
   return stop;
 }
+
+/**
+ * Play an element's entrance, the `hb-enter` animation, as it is shown in place of something else.
+ *
+ * The class is taken off once the animation ends, so the next entrance plays
+ * again.  Under reduced motion the animation's duration is 0, and nothing moves.
+ */
+export function playEntrance(node: HTMLElement): void {
+  node.classList.remove("hb-enter");
+  // Reading the layout makes the browser see the class as gone, so adding it again restarts the animation.
+  void node.offsetWidth;
+  node.classList.add("hb-enter");
+  // An entrance cut short, by the element leaving the page, ends too, or it would play again each time the element came back.
+  const done = (): void => {
+    node.classList.remove("hb-enter");
+    node.removeEventListener("animationend", done);
+    node.removeEventListener("animationcancel", done);
+  };
+  node.addEventListener("animationend", done);
+  node.addEventListener("animationcancel", done);
+}

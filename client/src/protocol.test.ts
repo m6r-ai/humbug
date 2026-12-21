@@ -196,6 +196,7 @@ describe("parseServerMessage for conversations", () => {
     user_name: null,
     error: false,
     attachments: ["notes.md"],
+    text: "Hello **there**",
   };
   const approval = {
     message_id: "m1",
@@ -225,6 +226,18 @@ describe("parseServerMessage for conversations", () => {
     assert.deepEqual(parseServerMessage(JSON.stringify(confirm)), confirm);
     assert.equal(parseServerMessage(JSON.stringify({ ...listed, attachments: [{ id: "a1", name: "notes.md" }] })), null);
     assert.equal(parseServerMessage(JSON.stringify({ type: "conversation_message", context_id: "c", message: { ...entry, attachments: undefined } })), null);
+  });
+
+  test("a request to confirm taking messages away, and a prompt put back to be edited, are decoded", () => {
+    const confirm = { type: "message_confirm", context_id: "c", message_id: "m1", action: "delete", count: 4 };
+    const edit = { type: "conversation_edit", context_id: "c", message_id: "m1", text: "Again" };
+    assert.deepEqual(parseServerMessage(JSON.stringify(confirm)), confirm);
+    assert.deepEqual(parseServerMessage(JSON.stringify({ ...confirm, action: "regenerate" })), { ...confirm, action: "regenerate" });
+    assert.deepEqual(parseServerMessage(JSON.stringify(edit)), edit);
+    assert.equal(parseServerMessage(JSON.stringify({ ...confirm, action: "explode" })), null);
+    assert.equal(parseServerMessage(JSON.stringify({ ...confirm, count: -1 })), null);
+    assert.equal(parseServerMessage(JSON.stringify({ ...edit, text: 3 })), null);
+    assert.equal(parseServerMessage(JSON.stringify({ type: "conversation_message", context_id: "c", message: { ...entry, text: undefined } })), null);
   });
 
   test("a changed message, a change of state and a scroll are decoded", () => {

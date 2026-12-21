@@ -3,6 +3,7 @@ import logging
 import os
 from typing import Any
 
+from ai_transcript_conversation import AITranscriptConversation
 from context.context_info import ContextInfo
 from context.context_registry import ContextEvent, ContextRegistry
 from conversation_context.conversation_context import ConversationContext
@@ -238,6 +239,20 @@ class UITabs:
             MindspaceLogLevel.INFO, f"User created new conversation{where}\ntab ID: {context_id}"
         )
         return context_id
+
+    def open_fork(self, path: str, title: str, transcript: AITranscriptConversation) -> str:
+        """
+        Open a conversation forked from another, in a new tab, adopting its transcript as the Qt desktop does.
+
+        Args:
+            path: Where the fork's transcript is.
+            title: The tab's title.
+            transcript: The fork, with its history and settings.
+
+        Returns:
+            The new conversation's context.
+        """
+        return self._open("conversation", path=path, title=title, parameters={"transcript": transcript})
 
     def new_editor(self) -> str:
         """

@@ -699,7 +699,18 @@ reads the file when it is attached (a PDF's or Word document's text through `src
 `src/docx`), asks the window first for one over 100KB (`attachment_confirm`), and sends what is
 attached (`attachments`); sending the prompt stores each in the conversation's history, which the
 prompt refers to, as the Qt conversation tab does, and a prompt may be only attachments.  Each
-message names its attached files.  The mindspace's prompt-markers setting is in the layout
+message names its attached files, and a prompt, reply or reasoning carries the Markdown it was
+written in (`text`), which the window copies, saves and shares.  The actions on a message are
+`message_actions.py`'s, sent as conversation actions naming the message: `fork` (a prompt's fork
+holds what came before it, as the Qt desktop's does, and a reply's includes the reply; it opens in a
+tab with the conversation's settings, named "… - fork" as Qt names it), `edit` (the prompt and its
+files go back to the window, `conversation_edit`, and nothing is taken until the window sends the
+prompt with `edit_from`, which cuts the conversation there first; `cancel_edit` drops the reloaded
+files), `delete` (a prompt and everything after it) and `regenerate` (a reply's prompt sent again,
+with its files, in place of the reply and what followed, which the Qt desktop offers only for a
+failed turn).  Deleting, and asking again for a reply that is not the last, are confirmed by the
+window first (`message_confirm`, counting the shown messages that would go).  The conversation is
+sent whole again after it is cut.  The mindspace's prompt-markers setting is in the layout
 (`prompt_markers`), and `set_prompt_markers` changes only it, as the Qt View menu's item does.  The
 status bar is sent the mindspace's git branch and how many files have uncommitted changes
 (`git_summary.py`, `git_summary`), from a git status poller of its own and the repository's HEAD.
@@ -748,7 +759,8 @@ server first (`quit`): if an editor has unsaved changes or a conversation is res
 window confirms with the user (`confirm_quit`), and can save every editor before quitting; a
 save that fails stops the quit.  Once the server has quit, `__main__` closes the window.  It refuses to start if the window has not
 been built.  With no mindspace to open, or one that cannot be opened, it starts with none, and
-the window shows the mindspace picker, which cannot then be dismissed until one is chosen.
+the window shows the mindspace picker (and, for a mindspace named on the command line, why it is not
+open: most often that another Humbug window has it, which is said in those words), which cannot then be dismissed until one is chosen.
 
 ### `src/user/`
 Front-end-agnostic user state: the store that loads and saves the global settings and
@@ -811,7 +823,7 @@ The Files panel's first row is the mindspace, it marks the focused tab's file an
 folders it is in, and it is a tree the arrow keys move through; a row is dragged onto a folder to
 move it, or onto a conversation's prompt to attach it, and files dragged in from the system are
 copied in.  A scroll the user asks for, such as a prompt marker's, Jump to Latest or a find
-match, glides there (`src/glide.ts`).  A file's tab has the path to it above it
+match, glides there (`src/motion.ts`), and a tab switched to or a sidebar panel chosen fades in.  A file's tab has the path to it above it
 (`breadcrumbs` in `src/files.ts`), whose folders show themselves in the Files panel.  A tab is
 dragged along its row or onto another column, and a row of tabs that does not fit lists them all
 from a button at its end.  The View menu's Keyboard Shortcuts (`src/shortcut-sheet.ts`, from the
@@ -864,7 +876,10 @@ content security policy allows inline styles; scripts and workers still come onl
   the system's folder chooser for the mindspace picker (`humbug:chooseFolder`) and its file chooser
   for attaching a file to a prompt (`humbug:chooseFile`), each of which gives the page only what
   the user chose, and, in the preload alone, the path of a file the user dragged in from the system
-  (`webUtils.getPathForFile`).
+  (`webUtils.getPathForFile`).  It also asks the shell to save a message's Markdown where the user
+  chooses in the system's save dialog (`humbug:saveText`, checked by `savedText`, whose name is
+  only offered and never a path), and, on a Mac, to show the system's share menu for a message's
+  text (`humbug:share`, checked by `sharedText`).
 - The mindspace picker (`src/picker.ts`) is a modal: over the open mindspace, which Cancel and
   Escape go back to, or, with none open, over Humbug's mark, and then it cannot be dismissed
   until a mindspace is chosen.  It offers the recent mindspaces, a typed path, Browse… (the

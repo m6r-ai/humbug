@@ -99,6 +99,40 @@ describe("dragging files, attachments, prompt markers and the workbench's helper
     await page.locator("#hb-panel-host .file-row.selected", { hasText: "src" }).waitFor();
   });
 
+  test("fades in a tab when it is switched to, and a sidebar panel when it is chosen, but not what stays shown", async () => {
+    const { page } = session;
+    // The class is taken off when the entrance ends, so it is recorded as it is put on.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { entrances: string[] }).entrances = seen;
+      // A tab's content is given the class before it is put in the page, so what is added is looked at too.
+      new MutationObserver((records) => {
+        for (const record of records) {
+          const nodes = record.type === "attributes" ? [record.target] : [...record.addedNodes];
+          for (const node of nodes) {
+            const all = node instanceof HTMLElement ? [node, ...node.querySelectorAll<HTMLElement>(".hb-enter")] : [];
+            for (const each of all.filter((item) => item.classList.contains("hb-enter"))) {
+              seen.push(each.id === "hb-panel-host" ? "panel" : "tab");
+            }
+          }
+        }
+      }).observe(document.body, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true });
+    });
+    const entrances = () => page.evaluate(() => [...(window as unknown as { entrances: string[] }).entrances]);
+    const tabs = page.locator(".column").last().locator(".tab-item:not(.active) .tab");
+    await tabs.first().click();
+    await page.waitForFunction(() => (window as unknown as { entrances: string[] }).entrances.includes("tab"));
+    await page.locator(".hb-rail-tab").nth(1).click();
+    await page.waitForFunction(() => (window as unknown as { entrances: string[] }).entrances.includes("panel"));
+    const before = (await entrances()).length;
+    // Choosing the panel already shown, or a redraw of the same tabs, plays nothing.
+    await page.locator(".hb-rail-tab").nth(1).click();
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    await page.waitForTimeout(300);
+    assert.equal((await entrances()).length, before);
+    await page.locator(".hb-rail-tab").first().click();
+  });
+
   test("moves a tab dragged along its row, and offers to close the others", async () => {
     const { page } = session;
     const titles = () => page.locator(".column").last().locator(".tab-title").allTextContents();

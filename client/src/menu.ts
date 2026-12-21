@@ -24,12 +24,26 @@ function closeMenu(restoreFocus: boolean): void {
   }
 }
 
-document.addEventListener("mousedown", (event) => {
-  if (openMenu !== null && !openMenu.element.contains(event.target as Node)) {
-    closeMenu(false);
+let listening = false;
+
+/**
+ * Close an open menu when the user presses elsewhere or leaves the window, listening from the first menu shown.
+ *
+ * Listening only then lets a module that shows menus be loaded where there is no page, as its tests are.
+ */
+function listenForDismissal(): void {
+  if (listening) {
+    return;
   }
-});
-window.addEventListener("blur", () => closeMenu(false));
+
+  listening = true;
+  document.addEventListener("mousedown", (event) => {
+    if (openMenu !== null && !openMenu.element.contains(event.target as Node)) {
+      closeMenu(false);
+    }
+  });
+  window.addEventListener("blur", () => closeMenu(false));
+}
 
 /**
  * Move the keyboard within an open menu: arrows, Home and End, and the first letter of an item.
@@ -71,6 +85,7 @@ function onMenuKey(event: KeyboardEvent, entries: HTMLButtonElement[]): void {
  */
 export function showMenu(event: MouseEvent, items: (MenuItem | "separator")[]): void {
   event.preventDefault();
+  listenForDismissal();
   closeMenu(false);
   const returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const children: HTMLElement[] = [];

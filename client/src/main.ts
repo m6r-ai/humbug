@@ -1,4 +1,4 @@
-import { glide } from "./glide.ts";
+import { glide, playEntrance } from "./motion.ts";
 import { lastAtOrBefore } from "./address.ts";
 import { ask, askText, confirmClose } from "./confirm.ts";
 import type { Choice } from "./confirm.ts";
@@ -86,6 +86,10 @@ declare global {
     __humbugChooseFile?: () => Promise<unknown>;
     /** Where a file dragged in from the system is; absent outside the window's shell. */
     __humbugPathOfFile?: (file: File) => unknown;
+    /** Save text in a file the user chooses, giving whether it was saved; absent outside the window's shell. */
+    __humbugSaveText?: (name: string, text: string) => Promise<unknown>;
+    /** Offer text to the system's share menu; absent outside the window's shell. */
+    __humbugShare?: (text: string) => Promise<unknown>;
   }
 }
 
@@ -182,6 +186,9 @@ function reloadInLanguage(): void {
   socket.close();
 }
 let shownIds = "";
+/** The tabs the columns showed when they were last drawn, or null before they first are, when nothing fades in. */
+let previouslyShown: Set<string> | null = null;
+let columnsDrawn = false;
 
 /** The folders each file tree shows, which Humbug is asked for together, since it keeps one set listed. */
 const listedFolders = { files: [] as string[], preview: [] as string[] };
@@ -388,9 +395,14 @@ function drawRail(): void {
  * Show one of the sidebar's panels, and tell Humbug which one to keep current.
  */
 function showPanel(index: number): void {
+  const changed = panelIndex !== index;
   panelIndex = index;
   const panel = PANELS[index];
   panelHost.replaceChildren(panel.element);
+  if (changed) {
+    playEntrance(panelHost);
+  }
+
   panelHost.setAttribute("aria-label", panel.label);
   panelTitle.textContent = panel.label;
   panelActions.replaceChildren(
@@ -1487,6 +1499,10 @@ function onConversation(message: ConversationMessage): void {
       return typeof chosen === "string" && chosen !== "" ? chosen : null;
     },
     pathOfFile,
+    saveText: async (name, text) => (await window.__humbugSaveText?.(name, text)) === true,
+    // Only macOS has a share menu the shell can show.
+    share: IS_MAC && window.__humbugShare !== undefined ? (text) => void window.__humbugShare?.(text) : null,
+    confirm: (text) => notifications.show("success", text),
   });
   pane.setPromptMarkers(layout?.prompt_markers ?? false);
   conversations.set(contextId, pane);
@@ -1652,6 +1668,11 @@ function renderColumn(column: Column, columnCount: number): HTMLElement {
   const content = visible ? renderTabContent(visible) : emptyColumn();
   if (visible) {
     shownContent.set(visible.context_id, content);
+    // A tab newly shown in a column fades in; one redrawn where it already was stays still.
+    if (previouslyShown !== null && !previouslyShown.has(visible.context_id)) {
+      playEntrance(content);
+      shown?.classList.add("just-shown");
+    }
   }
 
   node.append(content);
@@ -1741,6 +1762,8 @@ function render(): void {
   }
 
   const columns = arrangeColumns(layout, picked);
+  previouslyShown = columnsDrawn ? new Set(shownIds.split("\n")) : null;
+  columnsDrawn = true;
   const main = element("main", "columns");
   columnShares = sharesFor(columnShares, columns.length);
   // The rows drawn before are gone, so their sizes need watching no longer.
@@ -2321,6 +2344,24 @@ function connect(url: string): void {
         );
         return;
       }
+
+      case "message_confirm": {
+        const { context_id: contextId, message_id: messageId, action, count } = message;
+        const question = action === "delete"
+          ? plural(count, "Delete this prompt and the {count} message after it? This cannot be undone.", "Delete this prompt and the {count} messages after it? This cannot be undone.")
+          : plural(count, "Asking again replaces this reply and the {count} message after it. Ask again?", "Asking again replaces this reply and the {count} messages after it. Ask again?");
+        const go = action === "delete" ? t("Delete") : t("Ask Again");
+        ask(question, [[go, "go", true], [t("Cancel"), null, false]], (choice) => {
+          if (choice !== null) {
+            send({ type: "conversation_action", context_id: contextId, action, message_id: messageId, confirmed: true });
+          }
+        });
+        return;
+      }
+
+      case "conversation_edit":
+        conversations.get(message.context_id)?.beginEdit(message.message_id, message.text);
+        return;
 
       case "conversation_state":
         conversations.get(message.context_id)?.setState(message);

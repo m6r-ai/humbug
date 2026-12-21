@@ -1481,6 +1481,39 @@ kbd {
   opacity: 1;
 }
 
+.message-actions .hb-button {
+  color: var(--hb-text-subtle);
+}
+
+.message-actions .hb-button:hover:not(:disabled) {
+  color: var(--hb-text-strong);
+}
+
+/* A prompt being edited stands out, and what sending the edit would replace fades back. */
+.message-slot.being-edited .message-body {
+  box-shadow: 0 0 0 2px var(--hb-brand);
+}
+
+.message-slot.pending-removal {
+  opacity: 0.4;
+  transition: opacity var(--hb-duration-normal) var(--hb-ease);
+}
+
+.conversation-editing {
+  display: flex;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: var(--hb-space-1) var(--hb-space-2);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-brand-soft);
+  color: var(--hb-text);
+  font-size: var(--hb-text-sm);
+}
+
+.conversation-editing > span {
+  flex: 1;
+}
+
 .markdown pre.with-copy .code-copy {
   position: absolute;
   inset-block-start: var(--hb-space-1);

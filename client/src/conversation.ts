@@ -1,4 +1,4 @@
-import { glide } from "./glide.ts";
+import { glide } from "./motion.ts";
 import { IS_MAC, h } from "./dom.ts";
 import { makeButton } from "./ui/button.ts";
 import { icon } from "./ui/icons.ts";
@@ -12,6 +12,7 @@ import type {
   ConversationSettings,
   ConversationSettingsMessage,
   ConversationState,
+  MessageSource,
   ToolApproval,
 } from "./protocol.ts";
 import { SettingsForm } from "./settings-form.ts";
@@ -25,6 +26,8 @@ import { offsetOf, stepTo, visibleRange } from "./virtual-list.ts";
 import { fileIcon } from "./ui/file-icon.ts";
 import { fileIconFor } from "./file-icons.ts";
 import { PATH_DRAG_TYPE } from "./files.ts";
+import { showMenu } from "./menu.ts";
+import type { MenuItem } from "./menu.ts";
 
 /**
  * What a conversation asks of Humbug when the user acts on it.
@@ -37,12 +40,72 @@ export interface ConversationActions {
   /** Send an action to the conversation: a prompt, an answer to a tool call, a file to attach, or a request to stop. */
   act(
     action: string,
-    fields?: { text?: string; enabled?: boolean; settings?: ConversationSettings; all?: boolean; path?: string; attachment_id?: string },
+    fields?: {
+      text?: string;
+      enabled?: boolean;
+      settings?: ConversationSettings;
+      all?: boolean;
+      path?: string;
+      attachment_id?: string;
+      message_id?: string;
+      edit_from?: string;
+      confirmed?: boolean;
+    },
   ): void;
+  /** Save a message's Markdown in a file the user chooses: whether it was saved. */
+  saveText(name: string, text: string): Promise<boolean>;
+  /** Offer a message's text to the system's share menu, or null where the system has none. */
+  share: ((text: string) => void) | null;
+  /** Tell the user something went as they asked, in a notification. */
+  confirm(message: string): void;
   /** Ask the user for a file to attach, with the system's file chooser: its path, or null if none was chosen. */
   chooseFile(): Promise<string | null>;
   /** Return where a file dragged in from the system is, or null if the window cannot tell. */
   pathOfFile(file: File): string | null;
+}
+
+/** Something the user can do with a message. */
+export type MessageAction = "copy" | "copyText" | "edit" | "regenerate" | "fork" | "save" | "share" | "delete";
+
+/**
+ * Return what can be done with a message, in the order its menu lists them, and which of them its toolbar shows.
+ *
+ * A prompt is copied, edited, forked from and deleted from, as in the Qt
+ * desktop; a reply is copied, asked for again and forked after; reasoning is
+ * copied.  Each is saved as Markdown, and shared where the system can.
+ */
+export function messageActions(source: MessageSource, canShare: boolean): { all: MessageAction[]; shown: MessageAction[] } {
+  const keeping: MessageAction[] = ["copy", "copyText", "save", ...(canShare ? (["share"] as MessageAction[]) : [])];
+  if (source === "user") {
+    return { all: ["copy", "copyText", "edit", "fork", "save", ...keeping.slice(3), "delete"], shown: ["copy", "edit", "fork"] };
+  }
+
+  if (source === "ai") {
+    return { all: ["copy", "copyText", "regenerate", "fork", "save", ...keeping.slice(3)], shown: ["copy", "regenerate"] };
+  }
+
+  return source === "reasoning" ? { all: keeping, shown: ["copy"] } : { all: [], shown: [] };
+}
+
+/**
+ * Return the name a message is offered to be saved as: its first words, or "message.md" if it has none.
+ */
+export function savedFileName(text: string): string {
+  const words = text
+    .replace(/[`*_#>\[\]()!~|]/g, " ")
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}-]/gu, "").toLowerCase())
+    .filter((word) => word !== "");
+  let name = "";
+  for (const word of words) {
+    if (name.length + word.length + 1 > 48) {
+      break;
+    }
+
+    name = name === "" ? word : `${name}-${word}`;
+  }
+
+  return `${name || "message"}.md`;
 }
 
 /**
@@ -176,6 +239,21 @@ export function isAtEnd(scrollTop: number, clientHeight: number, scrollHeight: n
 
 const COLLAPSED_SOURCES: ReadonlySet<string> = new Set(["tool_call", "tool_result"]);
 
+/** Return how each message action is named on its button, and in the message's menu, and drawn, in the window's language. */
+function actionLooks(): Record<MessageAction, { label: string; menuLabel: string; glyph: IconName }> {
+  return {
+    copy: { label: t("Copy message"), menuLabel: t("Copy"), glyph: "copy" },
+    copyText: { label: t("Copy as plain text"), menuLabel: t("Copy as Plain Text"), glyph: "copy" },
+    edit: { label: t("Edit this prompt"), menuLabel: t("Edit"), glyph: "pencil" },
+    regenerate: { label: t("Ask again for this reply"), menuLabel: t("Ask Again"), glyph: "refresh" },
+    fork: { label: t("Fork the conversation here"), menuLabel: t("Fork Conversation Here"), glyph: "branch" },
+    save: { label: t("Save as Markdown"), menuLabel: t("Save as Markdown…"), glyph: "download" },
+    share: { label: t("Share"), menuLabel: t("Share…"), glyph: "share" },
+    delete: { label: t("Delete this prompt and everything after it"), menuLabel: t("Delete From Here"), glyph: "trash" },
+  };
+}
+
+
 /** The height a message is taken to have until it has been drawn and measured. */
 const ESTIMATED_HEIGHT = 140;
 const ESTIMATED_COLLAPSED_HEIGHT = 46;
@@ -248,6 +326,10 @@ export class ConversationPane implements FindTarget {
   private markerKey = "";
   private markersShown = false;
   private readonly jumpButton: HTMLButtonElement;
+  private busy = false;
+  /** The prompt being edited, which sending replaces with everything after it, or null. */
+  private editing: string | null = null;
+  private readonly editingBar: HTMLElement;
 
   private readonly actions: ConversationActions;
 
@@ -322,12 +404,28 @@ export class ConversationPane implements FindTarget {
     });
     const hint = h("span", { className: "conversation-hint", text: t("{key} to send", { key: IS_MAC ? "⌘Enter" : "Ctrl+Enter" }) });
     const toolbar = h("div", { className: "conversation-toolbar", children: [modelRow, hint, buttons] });
-    const composer = h("div", { className: "conversation-composer", children: [this.attachmentsRow, this.input, toolbar] });
+    this.editingBar = h("div", {
+      className: "conversation-editing",
+      children: [
+        icon("pencil", 14),
+        h("span", { text: t("Editing a prompt. Sending it replaces it and everything after it.") }),
+        makeButton({ label: t("Cancel"), kind: "ghost", size: "sm", onClick: () => this.cancelEdit() }),
+      ],
+    });
+    this.editingBar.hidden = true;
+    const composer = h("div", { className: "conversation-composer", children: [this.editingBar, this.attachmentsRow, this.input, toolbar] });
     this.acceptDrops(composer);
     // The prompt grows with what is written, up to the limit its style sets, and then scrolls.
     this.input.addEventListener("input", () => {
       this.input.style.height = "auto";
       this.input.style.height = `${this.input.scrollHeight}px`;
+    });
+    this.input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this.editing !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.cancelEdit();
+      }
     });
     this.input.addEventListener("focus", () => composer.classList.add("focused"));
     this.input.addEventListener("blur", () => composer.classList.remove("focused"));
@@ -474,8 +572,57 @@ export class ConversationPane implements FindTarget {
     this.entries = [...entries];
     this.positions.clear();
     this.entries.forEach((entry, index) => this.positions.set(entry.id, index));
+    if (this.editing !== null && !this.positions.has(this.editing)) {
+      this.endEdit();
+    }
+
     this.layout();
     this.setState(state);
+  }
+
+  /**
+   * Put a prompt back in the input to be changed, with the files attached to it, which the server sends.
+   *
+   * Nothing is taken from the conversation until the edit is sent: the prompt
+   * and what follows it are only marked as what sending would replace.
+   */
+  beginEdit(messageId: string, text: string): void {
+    this.editing = messageId;
+    this.editingBar.hidden = false;
+    this.input.value = text;
+    this.input.dispatchEvent(new Event("input"));
+    this.markEditing();
+    this.input.focus();
+    this.input.setSelectionRange(text.length, text.length);
+  }
+
+  /** Stop editing a prompt, leaving the conversation as it is and the input empty. */
+  cancelEdit(): void {
+    if (this.editing === null) {
+      return;
+    }
+
+    this.actions.act("cancel_edit");
+    this.endEdit();
+    this.input.value = "";
+    this.input.style.height = "";
+    this.input.focus();
+  }
+
+  private endEdit(): void {
+    this.editing = null;
+    this.editingBar.hidden = true;
+    this.markEditing();
+  }
+
+  /** Mark the prompt being edited, and the messages after it that sending the edit would replace. */
+  private markEditing(): void {
+    const from = this.editing === null ? undefined : this.positions.get(this.editing);
+    for (const [id, node] of this.drawn) {
+      const index = this.positions.get(id) ?? -1;
+      node.classList.toggle("being-edited", from !== undefined && index === from);
+      node.classList.toggle("pending-removal", from !== undefined && index > from);
+    }
   }
 
   /**
@@ -506,6 +653,7 @@ export class ConversationPane implements FindTarget {
    */
   setState(state: ConversationState): void {
     const following = this.following;
+    this.busy = state.busy;
     this.stopButton.hidden = !state.busy;
     this.modelLabel.textContent = state.model;
     const sendLabel = this.sendButton.querySelector(".hb-button-label");
@@ -908,6 +1056,12 @@ export class ConversationPane implements FindTarget {
         node.dataset.id = entry.id;
         node.append(this.drawMessage(entry));
         this.drawn.set(entry.id, node);
+        if (this.editing !== null) {
+          const from = this.positions.get(this.editing) ?? Infinity;
+          node.classList.toggle("being-edited", index === from);
+          node.classList.toggle("pending-removal", index > from);
+        }
+
         this.resizes.observe(node);
       }
 
@@ -928,7 +1082,13 @@ export class ConversationPane implements FindTarget {
       return;
     }
 
-    this.actions.act("submit", { text });
+    if (this.editing !== null) {
+      this.actions.act("submit", { text, edit_from: this.editing });
+      this.endEdit();
+    } else {
+      this.actions.act("submit", { text });
+    }
+
     this.input.value = "";
     this.input.style.height = "";
     this.scrollToEnd();
@@ -964,22 +1124,33 @@ export class ConversationPane implements FindTarget {
       );
     }
 
-    if (!COLLAPSED_SOURCES.has(entry.source) && entry.completed) {
+    const { all, shown } = messageActions(entry.source, this.actions.share !== null);
+    if (all.length > 0 && entry.completed) {
+      const more = makeButton({ label: t("More actions"), kind: "ghost", size: "sm", icon: "more", iconOnly: true, onClick: () => undefined });
+      more.addEventListener("click", (event) => {
+        const box = more.getBoundingClientRect();
+        showMenu(new MouseEvent("click", { clientX: box.left, clientY: box.bottom + 4 }), this.messageMenu(entry, all, null));
+        event.stopPropagation();
+      });
       header.append(
         h("span", {
           className: "message-actions",
           children: [
-            makeButton({
-              label: t("Copy message"),
-              kind: "ghost",
-              size: "sm",
-              icon: "copy",
-              iconOnly: true,
-              onClick: () => void navigator.clipboard.writeText(markdownText(entry.tree).trim()),
+            ...shown.map((action) => {
+              const { label, glyph } = actionLooks()[action];
+              const button = makeButton({ label, kind: "ghost", size: "sm", icon: glyph, iconOnly: true, onClick: () => this.runAction(entry, action) });
+              button.disabled = action === "regenerate" && this.busy;
+              return button;
             }),
+            more,
           ],
         }),
       );
+      node.addEventListener("contextmenu", (event) => {
+        const selection = window.getSelection();
+        const selected = selection !== null && !selection.isCollapsed && node.contains(selection.anchorNode) ? selection.toString() : null;
+        showMenu(event, this.messageMenu(entry, all, selected));
+      });
     }
     if (COLLAPSED_SOURCES.has(entry.source)) {
       const details = document.createElement("details");
@@ -1001,6 +1172,62 @@ export class ConversationPane implements FindTarget {
     }
 
     return node;
+  }
+
+  /** Return a message's menu: what can be done with it, and copying what is selected in it, if anything is. */
+  private messageMenu(entry: ConversationEntry, actions: MessageAction[], selected: string | null): (MenuItem | "separator")[] {
+    const items: (MenuItem | "separator")[] = [];
+    if (selected !== null && selected.trim() !== "") {
+      items.push({ label: t("Copy Selection"), action: () => void this.copyText(selected) }, "separator");
+    }
+
+    actions.forEach((action, index) => {
+      // Deleting stands apart from the rest, and so does what keeps or shares a message.
+      if (index > 0 && (action === "delete" || action === "save")) {
+        items.push("separator");
+      }
+
+      items.push({
+        label: actionLooks()[action].menuLabel,
+        action: action === "regenerate" && this.busy ? null : () => this.runAction(entry, action),
+      });
+    });
+    return items;
+  }
+
+  /** Put text on the clipboard, saying so. */
+  private async copyText(text: string): Promise<void> {
+    await navigator.clipboard.writeText(text);
+    this.actions.confirm(t("Copied."));
+  }
+
+  /** Do something with a message. */
+  private runAction(entry: ConversationEntry, action: MessageAction): void {
+    const text = entry.text !== "" ? entry.text : markdownText(entry.tree).trim();
+    switch (action) {
+      case "copy":
+        void this.copyText(text);
+        return;
+
+      case "copyText":
+        void this.copyText(markdownText(entry.tree).trim());
+        return;
+
+      case "save":
+        void this.actions.saveText(savedFileName(text), text).then((saved) => {
+          if (saved) {
+            this.actions.confirm(t("Message saved."));
+          }
+        });
+        return;
+
+      case "share":
+        this.actions.share?.(text);
+        return;
+
+      default:
+        this.actions.act(action, { message_id: entry.id });
+    }
   }
 
   private drawApproval(approval: ToolApproval): HTMLElement {

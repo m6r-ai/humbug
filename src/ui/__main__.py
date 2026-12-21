@@ -15,7 +15,7 @@ from mindspace.mindspace_error import MindspaceError
 
 from ui.ui_backend import UIBackend
 from ui.ui_file_watcher import UIFileWatcher
-from ui.ui_server import UIServer
+from ui.ui_server import UIServer, cannot_open_message
 from ui.ui_window import run_window, window_app_path
 
 
@@ -45,16 +45,22 @@ async def run(mindspace_path: str | None) -> int:
 
     backend = UIBackend(HOME_CONFIG_PATH)
     path = mindspace_path or backend.last_mindspace()
+    problem: str | None = None
     if path is not None:
         try:
             backend.open_mindspace(path)
 
         except MindspaceError as e:
-            print(f"Cannot open the mindspace at {path}: {e}", file=sys.stderr)
+            problem = cannot_open_message(path, e)
+            print(problem, file=sys.stderr)
 
     token = secrets.token_urlsafe(32)
     file_watcher = UIFileWatcher()
     server = UIServer(backend, token, file_watcher)
+    # The mindspace asked for by name is reported in the window too; the last one opened, quietly not reopened, is not.
+    if problem is not None and mindspace_path is not None:
+        server.report_startup_problem(problem)
+
     backend.watch_settings(file_watcher.watch_file, server.settings_changed)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

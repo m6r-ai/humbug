@@ -515,6 +515,28 @@ export interface AttachmentsMessage {
 /**
  * A request to ask the user before attaching a large file.
  */
+/**
+ * A request to confirm an action on a message that takes messages away: deleting from a prompt, or asking again for a reply.
+ */
+export interface MessageConfirmMessage {
+  type: "message_confirm";
+  context_id: string;
+  message_id: string;
+  action: "delete" | "regenerate";
+  /** How many messages it would take away. */
+  count: number;
+}
+
+/**
+ * A prompt the user is editing, put back in its conversation's input.
+ */
+export interface ConversationEditMessage {
+  type: "conversation_edit";
+  context_id: string;
+  message_id: string;
+  text: string;
+}
+
 export interface AttachmentConfirmMessage {
   type: "attachment_confirm";
   context_id: string;
@@ -650,6 +672,8 @@ export interface ConversationEntry {
   error: boolean;
   /** The names of the files attached to a prompt. */
   attachments: string[];
+  /** The Markdown a prompt, reply or reasoning was written in, for copying, saving and sharing it; "" for any other message. */
+  text: string;
 }
 
 /**
@@ -866,6 +890,8 @@ export type ServerMessage =
   | FileConfirmMessage
   | AttachmentsMessage
   | AttachmentConfirmMessage
+  | MessageConfirmMessage
+  | ConversationEditMessage
   | GitSummaryMessage
   | MindspacesMessage
   | ConversationsMessage
@@ -1058,7 +1084,8 @@ function isConversationEntry(value: unknown): value is ConversationEntry {
     isNullableString(value.model) &&
     isNullableString(value.user_name) &&
     typeof value.error === "boolean" &&
-    isStringList(value.attachments)
+    isStringList(value.attachments) &&
+    typeof value.text === "string"
   );
 }
 
@@ -1756,6 +1783,21 @@ export function parseServerMessage(text: string): ServerMessage | null {
     const { context_id, attachments } = value;
     return typeof context_id === "string" && Array.isArray(attachments) && attachments.every(isAttachment)
       ? { type: "attachments", context_id, attachments }
+      : null;
+  }
+
+  if (value.type === "message_confirm") {
+    const { context_id, message_id, action, count } = value;
+    return typeof context_id === "string" && typeof message_id === "string" && (action === "delete" || action === "regenerate") &&
+      Number.isInteger(count) && (count as number) >= 0
+      ? { type: "message_confirm", context_id, message_id, action, count: count as number }
+      : null;
+  }
+
+  if (value.type === "conversation_edit") {
+    const { context_id, message_id, text } = value;
+    return typeof context_id === "string" && typeof message_id === "string" && typeof text === "string"
+      ? { type: "conversation_edit", context_id, message_id, text }
       : null;
   }
 

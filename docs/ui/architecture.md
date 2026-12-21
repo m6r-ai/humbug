@@ -136,6 +136,10 @@ response and keeps what had arrived.
 - A file is attached to a prompt as its text, read when it is attached, as in the Qt desktop: an
   image is attached as whatever text it holds, not as a picture, since the conversation's history
   keeps attachments as text.
+- Deleting from a prompt, editing one, and asking again for a reply cut the conversation's
+  transcript, which is under `.humbug` and so not in the change journal: the Journal panel cannot
+  undo them.  The window asks first, and a fork made beforehand keeps a copy.  Share is offered only
+  on a Mac, whose share menu the shell can show; elsewhere Copy and Save as Markdown do its work.
 - The status bar names the git branch and counts the files with uncommitted changes, but not a
   conversation's tokens: Token Usage, in the Mindspace menu, has those.
 - Undo is not offered in the Files panel; the Journal panel reverses a move, a rename, a copy

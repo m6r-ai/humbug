@@ -157,8 +157,14 @@ How the panes use the tokens and components, so a new pane looks like the others
   short pill for each prompt where it falls in the conversation; the prompt being read is larger
   and in the brand's colour, and each pill names its prompt as a tooltip.  Clicking one glides to
   its prompt, unless the system asks for reduced motion.
-- **Message actions.** A message's Copy and a code block's Copy are icon-only ghost buttons, shown
-  while the pointer is over the message or block, or the keyboard is on them.  Jump to latest is a
+- **Message actions.** A message's toolbar and a code block's Copy are icon-only ghost buttons, shown
+  while the pointer is over the message or block, or the keyboard is on them.  A prompt's toolbar
+  holds Copy, Edit and Fork, a reply's Copy and Ask Again, reasoning's Copy, and each ends with a
+  More button; More and right-clicking the message open the same menu of everything that can be done
+  with it (`messageActions`), with Copy Selection first when text in it is selected, and Delete From
+  Here set apart last.  Copy gives the Markdown a message was written in, and Copy as Plain Text its
+  text.  Editing a prompt marks it with the brand's ring, fades what sending would replace, and puts
+  a bar above the input saying so, with Cancel; Escape cancels too.  Jump to latest is a
   raised, rounded button over the foot of the conversation, shown only away from its end.
 - **Breadcrumbs.** Above a file's tab, a thin row on the tab's colour: the mindspace, each folder
   and the file, parted by chevrons; the file carries its icon and the strongest text colour.
@@ -184,9 +190,12 @@ how a change to the design is checked by eye.
 - Motion is removed when the system asks for reduced motion.
 - A scroll the user asks for (jumping to the latest message, stepping between messages, a prompt
   marker, a find match, a link to a heading, a search result, revealing a file) glides there
-  (`src/glide.ts`), and is instant under reduced motion.  The user scrolling or pressing in the view
+  (`src/motion.ts`), and is instant under reduced motion.  The user scrolling or pressing in the view
   stops a glide where it is.  Restoring a view's place, and following a terminal's or a streaming
   reply's output, stay instant.
+- A tab newly shown in a column, and a sidebar panel chosen from the rail, fade in as they rise a
+  little (`playEntrance` and `.hb-enter`, over `--hb-duration-normal`), and the mark of the shown tab
+  or panel grows in.  A redraw that leaves the same tab shown plays nothing.
 - Both themes keep body text above a 4.5:1 contrast ratio against their canvas.
 
 ## Adding to the design system

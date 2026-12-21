@@ -331,3 +331,37 @@ export function captureArea(value: unknown): CaptureArea | null {
   const area = { x: Math.round(x as number), y: Math.round(y as number), width: Math.round(width as number), height: Math.round(height as number) };
   return area.width > 0 && area.height > 0 ? area : null;
 }
+
+/** The most text the page may ask the shell to save or share: more than any message holds. */
+const MAX_TEXT = 16 * 1024 * 1024;
+
+/** Text the page asks the shell to save in a file the user chooses, with the name the file is offered with. */
+export interface SavedText {
+  name: string;
+  text: string;
+}
+
+/**
+ * Return the text and suggested file name the page sent to be saved, or null if what it sent is not that.
+ *
+ * The name is only offered in the system's save dialog, which decides where the
+ * file goes, so a name holding a folder or a hidden file's dot is refused.
+ */
+export function savedText(value: unknown): SavedText | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+
+  const { name, text } = value as Record<string, unknown>;
+  if (typeof name !== "string" || typeof text !== "string" || text.length > MAX_TEXT) {
+    return null;
+  }
+
+  const plain = name.length > 0 && name.length <= 255 && !/[/\\:\0]/.test(name) && !name.startsWith(".");
+  return plain ? { name, text } : null;
+}
+
+/** Return the text the page sent to be shared, or null if it is not text a share can take. */
+export function sharedText(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT ? value : null;
+}

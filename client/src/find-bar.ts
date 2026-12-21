@@ -1,5 +1,5 @@
 import { button } from "./dom.ts";
-import { glide } from "./glide.ts";
+import { glide } from "./motion.ts";
 import { plural, t } from "./i18n.ts";
 import { makeButton } from "./ui/button.ts";
 import { findMatches, matchFrom } from "./find.ts";

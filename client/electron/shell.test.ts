@@ -5,7 +5,9 @@ import { describe, test } from "node:test";
 
 import type { MenuItemConstructorOptions } from "electron";
 
-import { RECENT_PREFIX, accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, pageFile, recentPaths, windowFrame } from "./shell.ts";
+import {
+  RECENT_PREFIX, accelerator, captureArea, isPlainUrl, menuTemplate, nameIn, pageFile, recentPaths, savedText, sharedText, windowFrame,
+} from "./shell.ts";
 import type { MenuDefinition, MenuGroup } from "./shell.ts";
 
 const MENUS = JSON.parse(readFileSync(new URL("../src/menu.json", import.meta.url), "utf-8")) as MenuGroup[];
@@ -205,5 +207,33 @@ describe("the menu bar's languages", () => {
     assert.equal(template[0].label, "هامبج");
     assert.equal(nameIn("Save", { fr: "Enregistrer" }, "FR"), "Enregistrer");
     assert.equal(nameIn("Save", { fr: "Enregistrer" }, "AR"), "Save");
+  });
+});
+
+describe("savedText", () => {
+  test("takes a file name and text to save", () => {
+    assert.deepEqual(savedText({ name: "reply.md", text: "# Hi" }), { name: "reply.md", text: "# Hi" });
+  });
+
+  test("refuses a name holding a folder, a hidden file's name, or something that is not text", () => {
+    for (const value of [
+      { name: "../reply.md", text: "x" },
+      { name: "a\\b.md", text: "x" },
+      { name: ".profile", text: "x" },
+      { name: "", text: "x" },
+      { name: "reply.md", text: 3 },
+      "reply.md",
+      null,
+    ]) {
+      assert.equal(savedText(value), null, JSON.stringify(value));
+    }
+  });
+});
+
+describe("sharedText", () => {
+  test("takes text to share and refuses anything else", () => {
+    assert.equal(sharedText("hello"), "hello");
+    assert.equal(sharedText(""), null);
+    assert.equal(sharedText({ text: "hello" }), null);
   });
 });

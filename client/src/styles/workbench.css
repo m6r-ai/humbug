@@ -630,3 +630,41 @@
 .focus-mode .hb-titlebar-mac .hb-titlebar-chat {
   visibility: hidden;
 }
+
+/* A tab newly shown in a column, and a sidebar panel chosen from the rail, fade in as they rise a little. */
+.hb-enter {
+  animation: hb-enter var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The mark of a newly shown tab, and of the chosen panel on the rail, grows from its middle. */
+.tab-item.just-shown::before {
+  animation: hb-mark-grow var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-mark-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.hb-rail-tab.active::before {
+  animation: hb-rail-mark-grow var(--hb-duration-normal) var(--hb-ease);
+}
+
+@keyframes hb-rail-mark-grow {
+  from {
+    transform: scaleY(0);
+  }
+}

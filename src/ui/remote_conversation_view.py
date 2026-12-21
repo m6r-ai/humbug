@@ -2,13 +2,16 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
-from ai import AIConversationEvent, AIConversationHistory, AIConversationSettings, AIMessage
+from ai import AIConversationEvent, AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource
 from conversation_context.conversation_context import ConversationContext, PendingToolApproval, is_displayable
 
 from ui.markdown_tree import markdown_tree
 
 
 STREAMING_SEND_INTERVAL_SECONDS = 0.05
+
+
+_TEXT_SOURCES = (AIMessageSource.USER, AIMessageSource.AI, AIMessageSource.REASONING)
 
 
 def encode_message(message: AIMessage, source_path: str, history: AIConversationHistory) -> dict[str, Any]:
@@ -22,8 +25,8 @@ def encode_message(message: AIMessage, source_path: str, history: AIConversation
 
     Returns:
         The message's identity, who it is from, its content as a tree of
-        Markdown nodes, the names of the files attached to it, and whether it
-        is shown and complete.
+        Markdown nodes, the names of the files attached to it, the Markdown of
+        a prompt, reply or reasoning, and whether it is shown and complete.
     """
     attached = [history.get_attachment(guid) for guid in message.attachments or []]
     return {
@@ -36,6 +39,8 @@ def encode_message(message: AIMessage, source_path: str, history: AIConversation
         "user_name": message.user_name,
         "error": message.error is not None,
         "attachments": [str(attachment["filename"]) for attachment in attached if attachment is not None],
+        # The Markdown a prompt, reply or reasoning was written in, for copying, saving and sharing it.
+        "text": message.content if message.source in _TEXT_SOURCES else "",
     }
 
 

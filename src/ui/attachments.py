@@ -108,6 +108,11 @@ class Attachments:
         self._pending[context_id] = [item for item in self._pending.get(context_id, []) if item[0] != attachment_id]
         self._send_list(context_id)
 
+    def load(self, context_id: str, files: list[tuple[str, str]]) -> None:
+        """Attach to a conversation's next prompt the files of a prompt being edited, in place of what was attached."""
+        self._pending[context_id] = [(uuid.uuid4().hex, name, content) for name, content in files]
+        self._send_list(context_id)
+
     def has(self, context_id: str) -> bool:
         """Return whether a conversation's next prompt has anything attached."""
         return bool(self._pending.get(context_id))

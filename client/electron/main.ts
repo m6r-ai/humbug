@@ -1,10 +1,11 @@
 import { fstatSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, net, protocol, session } from "electron";
+import { BrowserWindow, Menu, ShareMenu, app, dialog, ipcMain, nativeImage, net, protocol, session } from "electron";
 
-import { MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, recentPaths, windowFrame } from "./shell.ts";
+import { MENU_LANGUAGES, QUIT_ID, captureArea, isPlainUrl, menuTemplate, pageFile, recentPaths, savedText, sharedText, windowFrame } from "./shell.ts";
 import type { MenuGroup, MenuLanguage } from "./shell.ts";
 
 /**
@@ -159,6 +160,31 @@ function openWindow(url: string): void {
 
     const chosen = await dialog.showOpenDialog(opened, { properties: ["openFile"] });
     return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+  });
+  // A message saved as Markdown goes where the user chooses in the system's save dialog, and nowhere else.
+  ipcMain.handle("humbug:saveText", async (event, value: unknown) => {
+    const saved = savedText(value);
+    if (event.sender !== opened.webContents || saved === null) {
+      return false;
+    }
+
+    const chosen = await dialog.showSaveDialog(opened, { defaultPath: saved.name, filters: [{ name: "Markdown", extensions: ["md"] }] });
+    if (chosen.canceled || chosen.filePath === undefined) {
+      return false;
+    }
+
+    await writeFile(chosen.filePath, saved.text, "utf8");
+    return true;
+  });
+  // The system's share menu, which macOS has, for a message's text.
+  ipcMain.handle("humbug:share", (event, value: unknown) => {
+    const text = sharedText(value);
+    if (event.sender !== opened.webContents || text === null || process.platform !== "darwin") {
+      return false;
+    }
+
+    new ShareMenu({ texts: [text] }).popup({ window: opened });
+    return true;
   });
   ipcMain.handle("humbug:capture", async (event, value: unknown) => {
     const area = captureArea(value);

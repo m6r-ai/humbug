@@ -23,7 +23,7 @@ from editor_context.editor_context import EditorContext
 from mindspace.mindspace_log_level import MindspaceLogLevel
 from mindspace.mindspace import Mindspace
 from mindspace.journal_entry import JournalActor
-from mindspace.mindspace_error import MindspaceError
+from mindspace.mindspace_error import MindspaceAlreadyOpenError, MindspaceError
 from preview_context.preview_content import IMAGE_EXTENSIONS
 from preview_context.preview_context import PreviewContext, follow_preview_link
 from preview_context.preview_error import PreviewIOError
@@ -34,6 +34,7 @@ from user.user_settings_store import UserError
 from version import CURRENT_VERSION
 
 from ui.attachments import Attachments
+from ui.message_actions import MessageActions
 from ui.backend_actions import BackendActions
 from ui.mindspace_reports import UsageRecorder, log_page, usage_report
 from ui.conversation_settings import settings_from_window, settings_options
@@ -174,6 +175,7 @@ class UIServer:
         self._registry = mindspace.contexts()
         self._token = token
         self._file_watcher = file_watcher
+        self._startup_problem: str | None = None
         self._views: dict[str, RemoteView] = {}
         self._tabs = UITabs(mindspace)
         self._usage = UsageRecorder(mindspace)
@@ -182,6 +184,7 @@ class UIServer:
         self._conversation_actions = ConversationActions(mindspace, self._tabs, self._queue)
         self._file_actions = FileActions(mindspace, self._tabs, self._queue)
         self._attachments = Attachments(mindspace, self._queue)
+        self._message_actions = MessageActions(self._tabs, self._attachments, self._queue, self._resend_conversation)
         self._git_summary = GitSummary(file_watcher, self._queue)
         self._quick_switch = QuickSwitch(mindspace, self._tabs, self._when_shown, self._queue)
         self._journal_panel = JournalPanel(mindspace, file_watcher, self._tabs, self._queue)
@@ -238,6 +241,10 @@ class UIServer:
         self._tabs.stop()
         self._usage.stop()
         self._activity.stop()
+
+    def report_startup_problem(self, message: str) -> None:
+        """Tell the window, once it connects, why the mindspace Humbug was started for is not open."""
+        self._startup_problem = message
 
     def settings_changed(self) -> None:
         """Send the window what the user's settings decide: its colours, in the layout, and the order of files."""
@@ -412,6 +419,10 @@ class UIServer:
         self._logger.info("Client connected")
         self._queue_layout()
         self._follow_git()
+        if self._startup_problem is not None:
+            self._queue({"type": "error", "message": self._startup_problem})
+            self._startup_problem = None
+
         try:
             while True:
                 message = await client.receive()
@@ -592,7 +603,32 @@ class UIServer:
         action = data.get("action")
         text = data.get("text")
         enabled = data.get("enabled")
-        if action == "submit" and isinstance(text, str) and (text.strip() or self._attachments.has(model.context_id())):
+        message_id = data.get("message_id")
+        if action in ("fork", "delete", "edit", "regenerate") and isinstance(message_id, str):
+            try:
+                turn = self._message_actions.act(model, action, message_id, data.get("confirmed") is True)
+
+            except ValueError as e:
+                self._queue({"type": "error", "message": str(e)})
+                return
+
+            if turn is not None:
+                self._run(turn)
+
+        elif action == "cancel_edit":
+            self._attachments.take(model.context_id())
+
+        elif action == "submit" and isinstance(text, str) and (text.strip() or self._attachments.has(model.context_id())):
+            # An edited prompt replaces itself and everything after it, as the Qt desktop's edit does.
+            edit_from = data.get("edit_from")
+            if isinstance(edit_from, str):
+                try:
+                    self._message_actions.truncate(model, edit_from, "Human edited a prompt")
+
+                except ValueError as e:
+                    self._queue({"type": "error", "message": str(e)})
+                    return
+
             # Each attached file is kept in the conversation's history, which the prompt refers to.
             history = model.ai_transcript_conversation().get_conversation_history()
             guids = [history.add_attachment(content, name, "file") for name, content in self._attachments.take(model.context_id())]
@@ -778,6 +814,12 @@ class UIServer:
 
         else:
             model.update_conversation_settings(settings)
+
+    def _resend_conversation(self, context_id: str) -> None:
+        """Send the window a conversation whole again, if it shows it, once messages are taken from it."""
+        view = self._views.get(context_id)
+        if isinstance(view, RemoteConversationView):
+            view.send_conversation()
 
     async def _retry(self, context_id: str, model: ConversationContext) -> None:
         """Try a conversation's failed turn again, and show the window the conversation without the failed attempt."""
@@ -980,7 +1022,7 @@ class UIServer:
                 self._host.open_mindspace(target)
 
             except MindspaceError as e:
-                self._queue({"type": "error", "message": f"Cannot open the mindspace at {target}: {e}"})
+                self._queue({"type": "error", "message": cannot_open_message(target, e)})
                 if previous is not None:
                     self._reopen(previous)
 
@@ -1869,3 +1911,17 @@ class UIServer:
 
         except ConnectionError:
             pass
+
+
+def cannot_open_message(path: str, error: MindspaceError) -> str:
+    """
+    Return what to tell the user when a mindspace cannot be opened.
+
+    A mindspace open in another window is the usual reason, and its error holds
+    only the path, so it is said in words, as the Qt desktop says it.
+    """
+    if isinstance(error, MindspaceAlreadyOpenError):
+        name = os.path.basename(os.path.normpath(path)) or path
+        return f"{name} is already open in another Humbug window, so it cannot be opened here.  Close it there first."
+
+    return f"Cannot open the mindspace at {path}: {error}"

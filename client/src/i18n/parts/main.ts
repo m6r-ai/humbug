@@ -186,4 +186,12 @@ export const PART: Record<string, [french: string, arabic: string]> = {
   "Search shortcuts": ["Rechercher un raccourci", "البحث في الاختصارات"],
   "No shortcut matches.": ["Aucun raccourci ne correspond.", "لا يوجد اختصار مطابق."],
   "Show the uncommitted changes": ["Afficher les modifications non validées", "عرض التغييرات غير المُثبَّتة"],
+  "Delete this prompt and the {count} message after it? This cannot be undone.|Delete this prompt and the {count} messages after it? This cannot be undone.": [
+    "Supprimer ce prompt et le message qui suit ? Cette action est irréversible.|Supprimer ce prompt et les {count} messages qui suivent ? Cette action est irréversible.",
+    "حذف هذا المحث والرسالة التي تليه؟ لا يمكن التراجع عن ذلك.|حذف هذا المحث والرسالتين اللتين تليانه؟ لا يمكن التراجع عن ذلك.|حذف هذا المحث و{count} رسائل تليه؟ لا يمكن التراجع عن ذلك.|حذف هذا المحث و{count} رسالة تليه؟ لا يمكن التراجع عن ذلك.",
+  ],
+  "Asking again replaces this reply and the {count} message after it. Ask again?|Asking again replaces this reply and the {count} messages after it. Ask again?": [
+    "Redemander remplace cette réponse et le message qui suit. Redemander ?|Redemander remplace cette réponse et les {count} messages qui suivent. Redemander ?",
+    "الطلب مجددًا يستبدل هذا الرد والرسالة التي تليه. هل تطلب مجددًا؟|الطلب مجددًا يستبدل هذا الرد والرسالتين اللتين تليانه. هل تطلب مجددًا؟|الطلب مجددًا يستبدل هذا الرد و{count} رسائل تليه. هل تطلب مجددًا؟|الطلب مجددًا يستبدل هذا الرد و{count} رسالة تليه. هل تطلب مجددًا؟",
+  ],
 };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { approvalTitle, currentPrompt, isAtEnd, markdownText, messageLabel, promptMarkers, sizeLabel } from "./conversation.ts";
+import { approvalTitle, currentPrompt, isAtEnd, markdownText, messageLabel, messageActions, promptMarkers, savedFileName, sizeLabel } from "./conversation.ts";
 import type { ConversationEntry, ToolApproval } from "./protocol.ts";
 
 function entry(fields: Partial<ConversationEntry>): ConversationEntry {
@@ -15,6 +15,7 @@ function entry(fields: Partial<ConversationEntry>): ConversationEntry {
     user_name: null,
     error: false,
     attachments: [],
+    text: "",
     ...fields,
   };
 }
@@ -134,5 +135,37 @@ describe("sizeLabel", () => {
     assert.equal(sizeLabel(512), "512 B");
     assert.equal(sizeLabel(2048), "2 KB");
     assert.equal(sizeLabel(3 * 1024 * 1024), "3.0 MB");
+  });
+});
+
+describe("messageActions", () => {
+  test("a prompt is copied, edited, forked from, saved and deleted from, with copy, edit and fork on its toolbar", () => {
+    assert.deepEqual(messageActions("user", false), {
+      all: ["copy", "copyText", "edit", "fork", "save", "delete"],
+      shown: ["copy", "edit", "fork"],
+    });
+  });
+
+  test("a reply is copied, asked for again, forked after and saved, and shared where the system can", () => {
+    assert.deepEqual(messageActions("ai", true), {
+      all: ["copy", "copyText", "regenerate", "fork", "save", "share"],
+      shown: ["copy", "regenerate"],
+    });
+  });
+
+  test("reasoning is only copied, saved and shared, and a tool call has no actions", () => {
+    assert.deepEqual(messageActions("reasoning", true), { all: ["copy", "copyText", "save", "share"], shown: ["copy"] });
+    assert.deepEqual(messageActions("tool_call", true), { all: [], shown: [] });
+  });
+});
+
+describe("savedFileName", () => {
+  test("names a message's file from its first words, without Markdown or punctuation", () => {
+    assert.equal(savedFileName("# How does **part 2** work?"), "how-does-part-2-work.md");
+  });
+
+  test("keeps the name short, and names a message with no words 'message'", () => {
+    assert.ok(savedFileName("word ".repeat(40)).length <= 51);
+    assert.equal(savedFileName("```\n```"), "message.md");
   });
 });

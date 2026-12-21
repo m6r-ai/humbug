@@ -16,7 +16,7 @@ from diff_context.diff_loader import DiffLoad
 from diff_context.diff_row import DiffRow, DiffRowType
 from mindspace.journal_entry import JournalActor
 from mindspace.mindspace import Mindspace
-from mindspace.mindspace_error import MindspaceError
+from mindspace.mindspace_error import MindspaceAlreadyOpenError, MindspaceError
 from ai import AIConversationHistory, AIConversationSettings, AIMessage, AIMessageSource, AIReasoningCapability
 from conversation_context.conversation_context import ConversationContext, create_conversation_context
 from editor_context.editor_context import EditorContext, create_editor_context
@@ -29,7 +29,7 @@ from version import CURRENT_VERSION
 from terminal_context.terminal_context import TerminalContext
 from ui import remote_diff_view as remote_diff_view_module
 from ui.ui_file_watcher import UIFileWatcher
-from ui.ui_server import UIServer
+from ui.ui_server import UIServer, cannot_open_message
 from ui.websocket import OPCODE_CLOSE, OPCODE_TEXT, accept_key
 
 # pylint: disable=unused-import
@@ -1673,6 +1673,50 @@ class TestMindspaces:
         error, layout = _run(test, host=host)
         assert "already open elsewhere" in error["message"]
         assert layout["mindspace"] == previous
+
+    def test_a_mindspace_open_in_another_window_is_said_to_be_so(self, open_mindspace, tmp_path):
+        """A mindspace another Humbug window holds is refused in words that say so, naming the mindspace."""
+        other = self._folder(tmp_path, "DLT", mindspace=True)
+        host = _Host(open_mindspace)
+
+        def refuse(path: str) -> None:
+            if path == other:
+                raise MindspaceAlreadyOpenError(path)
+
+            open_mindspace.open_mindspace(path)
+
+        host.open_mindspace = refuse  # type: ignore[method-assign]
+
+        async def test(_server, port):
+            client = await _connect(port)
+            await _receive_type(client, "layout")
+            await client.send(json.dumps({"type": "open_mindspace", "path": other}))
+            error = await _receive_type(client, "error")
+            await client.close()
+            return error
+
+        error = _run(test, host=host)
+        assert error["message"] == (
+            "DLT is already open in another Humbug window, so it cannot be opened here.  Close it there first."
+        )
+
+    def test_why_the_mindspace_asked_for_at_startup_is_not_open_is_told_to_the_window(self, open_mindspace):
+        """A problem opening the mindspace Humbug was started for is sent when the window connects."""
+        async def test(server, port):
+            server.report_startup_problem("DLT is already open in another Humbug window")
+            client = await _connect(port)
+            error = await _receive_type(client, "error")
+            await client.close()
+            return error
+
+        error = _run(test, open_mindspace)
+        assert error["message"] == "DLT is already open in another Humbug window"
+
+    def test_any_other_reason_a_mindspace_cannot_be_opened_is_given_with_its_path(self):
+        """A failure other than another window holding the mindspace names the path and the failure."""
+        message = cannot_open_message("/work/DLT", MindspaceError("Failed to open mindspace: disk full"))
+
+        assert message == "Cannot open the mindspace at /work/DLT: Failed to open mindspace: disk full"
 
     def test_closing_leaves_no_mindspace_open(self, open_mindspace):
         """Closing the mindspace sends a layout with none open."""
