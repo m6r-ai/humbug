@@ -5,7 +5,8 @@ from typing import cast
 from PySide6.QtCore import QModelIndex, QSortFilterProxyModel, QPersistentModelIndex, Qt
 from PySide6.QtWidgets import QFileSystemModel, QWidget
 
-from desktop.user.user_file_sort_order import UserFileSortOrder
+from user.user_file_sort_order import UserFileSortOrder
+
 from desktop.user.user_manager import UserManager
 from mindspace.mindspace import Mindspace
 

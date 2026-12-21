@@ -2,7 +2,7 @@
 
 import pytest
 
-from terminal.terminal_state import TerminalState
+from terminal.terminal_state import DEFAULT_ANSI_COLORS, TerminalState
 from terminal.terminal_buffer import TerminalBuffer
 
 from conftest import get_screen_text
@@ -276,41 +276,6 @@ class TestTabStops:
         assert state.current_buffer().cursor().col == 39
 
 
-class TestStateMetadata:
-    """State serialisation and restoration."""
-
-    def test_round_trip_preserves_content(self, make_state):
-        state = make_state(rows=5, cols=20)
-        _put(state, 'Hello\r\nWorld')
-        metadata = state.create_state_metadata()
-
-        state2 = make_state(rows=5, cols=20)
-        state2.restore_from_metadata(metadata)
-        rows = get_screen_text(state2.current_buffer())
-        assert rows[0] == 'Hello'
-        assert rows[1] == 'World'
-
-    def test_round_trip_preserves_cursor(self, make_state):
-        state = make_state(rows=5, cols=20)
-        _put(state, 'Hello\r\nWorld')
-        metadata = state.create_state_metadata()
-
-        state2 = make_state(rows=5, cols=20)
-        state2.restore_from_metadata(metadata)
-        buf = state2.current_buffer()
-        assert buf.cursor().row == state.current_buffer().cursor().row
-        assert buf.cursor().col == state.current_buffer().cursor().col
-
-    def test_round_trip_preserves_title(self, make_state):
-        state = make_state(rows=5, cols=20)
-        _put(state, '\x1b]0;Test Title\x07')
-        metadata = state.create_state_metadata()
-
-        state2 = make_state(rows=5, cols=20)
-        state2.restore_from_metadata(metadata)
-        assert state2.terminal_title() == 'Test Title'
-
-
 class TestResizeViaState:
     """Resize through TerminalState (covers both buffers)."""
 
@@ -329,3 +294,13 @@ class TestResizeViaState:
         _put(state, '\x1b[?1049l')   # Leave alternate screen
         assert state.terminal_rows() == 10
         assert state.terminal_columns() == 40
+
+
+def test_colours_written_before_any_view_sets_a_palette_use_the_standard_one():
+    """Coloured output resolves through the standard palette when no view has given its own."""
+    state = TerminalState(2, 10)
+    state.put_data(b"\x1b[31mr\x1b[44mb")
+    line = state.current_buffer().lines()[0]
+
+    assert line.get_character(0)[2] == DEFAULT_ANSI_COLORS[1]
+    assert line.get_character(1)[3] == DEFAULT_ANSI_COLORS[4]

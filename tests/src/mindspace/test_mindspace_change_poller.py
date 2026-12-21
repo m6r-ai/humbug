@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from desktop.mindspace import mindspace_change_poller as poller_module
-from desktop.mindspace.mindspace_change_poller import MindspaceChangePoller
+from mindspace import mindspace_change_poller as poller_module
+from mindspace.mindspace_change_poller import MindspaceChangePoller
 from mindspace.mindspace_tree_scanner import TreeSnapshot
 
 
@@ -22,7 +22,8 @@ class _FakeWatcher:
 class _FakeMindspace:
     """Stands in for the mindspace, counting the walks and checkpoints it is asked for."""
 
-    def __init__(self) -> None:
+    def __init__(self, interval: float = 5.0) -> None:
+        self._interval = interval
         self.walks = 0
         self.checkpoints = 0
         self.fail_walk = False
@@ -31,7 +32,7 @@ class _FakeMindspace:
         return True
 
     def change_watcher(self) -> _FakeWatcher:
-        return _FakeWatcher()
+        return _FakeWatcher(self._interval)
 
     def scan_tree(self) -> TreeSnapshot:
         self.walks += 1
@@ -43,24 +44,6 @@ class _FakeMindspace:
     def checkpoint_change_snapshot(self, snapshot: TreeSnapshot) -> None:
         assert snapshot is not None
         self.checkpoints += 1
-
-
-class _FakeMindspaceManager:
-    """Stands in for the manager, returning one fake mindspace."""
-
-    def __init__(self, mindspace: _FakeMindspace) -> None:
-        self._mindspace = mindspace
-
-    def mindspace(self) -> _FakeMindspace:
-        return self._mindspace
-
-
-@pytest.fixture(autouse=True)
-def _reset_poller(monkeypatch):
-    """Give each test a poller that is not the process-wide singleton."""
-    monkeypatch.setattr(MindspaceChangePoller, "_instance", None)
-    yield
-    MindspaceChangePoller._instance = None
 
 
 @pytest.fixture(autouse=True)
@@ -85,9 +68,7 @@ def _event_loop():
 
 
 def _poller(mindspace: _FakeMindspace) -> MindspaceChangePoller:
-    poller = MindspaceChangePoller()
-    poller._mindspace_manager = _FakeMindspaceManager(mindspace)  # pylint: disable=protected-access
-    return poller
+    return MindspaceChangePoller(mindspace)
 
 
 def _run(coro) -> None:
@@ -178,3 +159,28 @@ def test_a_walk_is_taken_before_the_checkpoint_is_recorded():
 def test_the_poller_does_not_import_time_for_a_throttle():
     """The cadence guards against concurrent walks, not a rate."""
     assert not hasattr(poller_module, "time")
+
+
+def test_a_checkpoint_is_taken_when_the_interval_elapses():
+    mindspace = _FakeMindspace(interval=0.01)
+    poller = _poller(mindspace)
+    poller.start()
+    _run(asyncio.sleep(0))
+    before = mindspace.checkpoints
+
+    _run(asyncio.sleep(0.1))
+
+    assert mindspace.checkpoints > before
+
+
+def test_a_stopped_poller_takes_no_scheduled_checkpoint():
+    mindspace = _FakeMindspace(interval=0.01)
+    poller = _poller(mindspace)
+    poller.start()
+    _run(asyncio.sleep(0))
+    before = mindspace.checkpoints
+
+    poller.stop()
+    _run(asyncio.sleep(0.1))
+
+    assert mindspace.checkpoints == before

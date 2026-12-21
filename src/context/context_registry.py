@@ -9,6 +9,9 @@ import uuid
 from context.context_info import ContextInfo
 
 
+ContextModelFactory = Callable[[ContextInfo, dict[str, Any]], Any]
+ContextModelRelease = Callable[[Any], None]
+
 class ContextEvent(Enum):
     """Events emitted by the ContextRegistry."""
     OPENED = auto()        # args: (context_info: ContextInfo, is_ephemeral: bool, requester_id: str)
@@ -39,7 +42,8 @@ class ContextRegistry:
         """Initialise an empty registry."""
         self._contexts: dict[str, ContextInfo] = {}
         self._models: dict[str, Any] = {}
-        self._content_state: dict[str, dict[str, Any]] = {}
+        self._model_factories: dict[str, ContextModelFactory] = {}
+        self._model_releases: dict[str, ContextModelRelease] = {}
         self._frontend_state: dict[str, dict[str, Any]] = {}
         self._current_by_column: dict[int, str] = {}
         self._callbacks: dict[ContextEvent, set[Callable]] = {
@@ -96,11 +100,11 @@ class ContextRegistry:
         title: str  = "",
         is_ephemeral: bool = False,
         context_id: str  = "",
-        initial_model: Any = None,
         requester_id: str = "",
         column: int = 0,
         position: int | None = None,
         read_only: bool = False,
+        parameters: dict[str, Any] | None = None,
     ) -> str:
         """
         Register a new open context and emit OPENED.
@@ -113,9 +117,6 @@ class ContextRegistry:
                            context is opened in the same column.
             context_id:    Stable ID to use (e.g. when restoring from session).
                            A new UUID is generated if not provided.
-            initial_model: Optional model object to register atomically with
-                           the context.  Stored before OPENED is emitted so
-                           subscribers can retrieve it immediately.
             requester_id:  Optional ID of the context that is requesting this
                            open.  An empty string means the open is
                            user-initiated; a non-empty value means it was
@@ -128,6 +129,9 @@ class ContextRegistry:
                            appended to the end of the column.
             read_only:     True when the context shows state that must not be
                            written back, such as an earlier version of a file.
+            parameters:    What the context type's model factory needs to
+                           build the model, such as a line to show first.
+                           Ignored when the type has no factory.
 
         Returns:
             The context_id for the newly registered context.
@@ -150,11 +154,80 @@ class ContextRegistry:
             position=position,
         )
         self._contexts[context_id] = info
-        if initial_model is not None:
-            self._models[context_id] = initial_model
+        self._create_model(info, parameters or {})
 
         self._emit(ContextEvent.OPENED, info, is_ephemeral, requester_id)
         return context_id
+
+    def register_model_factory(
+        self,
+        context_type: str,
+        factory: ContextModelFactory,
+        release: ContextModelRelease | None = None
+    ) -> None:
+        """
+        Set the function that builds the model for every context of a type.
+
+        The factory runs when a context of that type opens, before OPENED is
+        emitted, so the model exists whether or not any frontend shows it.
+
+        Args:
+            context_type: The kind of context the factory builds models for.
+            factory: Callable taking the context's ContextInfo and its open
+                parameters (or, on restore, its saved content state) and
+                returning the model.
+            release: Callable taking the model and releasing the live resources
+                it holds, such as a running process.  Run when the context
+                closes or the registry is cleared, so those resources last as
+                long as the context rather than as long as a view of it.
+        """
+        self._model_factories[context_type] = factory
+        if release is not None:
+            self._model_releases[context_type] = release
+
+    def _release_model(self, context_type: str, model: Any) -> None:
+        """
+        Release the live resources of a model that is being discarded.
+
+        A release that fails is logged rather than raised, so one model cannot
+        stop the others being released or the context from closing.
+
+        Args:
+            context_type: The kind of context the model belongs to.
+            model: The model being discarded, or None if the context had none.
+        """
+        release = self._model_releases.get(context_type)
+        if release is None or model is None:
+            return
+
+        try:
+            release(model)
+
+        except Exception:
+            self._logger.exception("Failed to release model of a %s context", context_type)
+
+    def _create_model(self, info: ContextInfo, parameters: dict[str, Any]) -> None:
+        """
+        Build and store a context's model with its type's factory, if it has one.
+
+        A factory that fails leaves the context without a model rather than
+        failing the open, so one bad entry cannot stop a session restoring.
+
+        Args:
+            info: The context being opened.
+            parameters: The open parameters, or the restored content state.
+        """
+        factory = self._model_factories.get(info.context_type)
+        if factory is None:
+            return
+
+        try:
+            self._models[info.context_id] = factory(info, parameters)
+
+        except Exception:
+            self._logger.exception(
+                "Failed to create model for context %s (%s)", info.context_id, info.context_type
+            )
 
     def close(self, context_id: str) -> None:
         """
@@ -171,8 +244,10 @@ class ContextRegistry:
         if info is not None:
             self._normalize_positions(info.column)
 
-        self._models.pop(context_id, None)
-        self._content_state.pop(context_id, None)
+        model = self._models.pop(context_id, None)
+        if info is not None:
+            self._release_model(info.context_type, model)
+
         self._frontend_state.pop(context_id, None)
 
         if self._current_context_id == context_id:
@@ -535,11 +610,13 @@ class ContextRegistry:
 
     def clear(self) -> None:
         """
-        Remove all contexts without emitting events.
+        Remove all contexts without emitting events, releasing their models.
         """
+        for context_id, info in self._contexts.items():
+            self._release_model(info.context_type, self._models.get(context_id))
+
         self._contexts.clear()
         self._models.clear()
-        self._content_state.clear()
         self._frontend_state.clear()
         self._current_by_column.clear()
         self._current_context_id = None
@@ -623,10 +700,10 @@ class ContextRegistry:
         """
         Rebuild the workspace from a dictionary produced by save_state.
 
-        Existing state is cleared first.  Each context's content state and
-        opaque frontend state are retained and made available via
-        get_content_state and get_frontend_state before OPENED is emitted, so
-        that subscribers handling OPENED can reconstruct the context.
+        Existing state is cleared first.  Each context's content state is passed
+        to its type's model factory, and its opaque frontend state is retained
+        and made available via get_frontend_state before OPENED is emitted, so
+        that subscribers handling OPENED can restore their views.
 
         Args:
             state: Dictionary with contexts, focused_id, num_columns, and
@@ -653,7 +730,6 @@ class ContextRegistry:
             if not context_type or not context_id:
                 continue
 
-            self._content_state[context_id] = entry.get("content", {})
             self._frontend_state[context_id] = entry.get("frontend", {})
             self.open(
                 context_type=context_type,
@@ -664,28 +740,12 @@ class ContextRegistry:
                 context_id=context_id,
                 column=layout.get("column", 0),
                 position=layout.get("position", 0),
+                parameters=entry.get("content", {}),
             )
 
         focused_id = state.get("focused_id")
         if focused_id is not None:
             self.focus(focused_id)
-
-    def get_content_state(self, context_id: str) -> dict[str, Any]:
-        """
-        Return the content state retained for a context during restore.
-
-        Content state is populated by restore_state and holds the information
-        a frontend needs to reconstruct a context that is not already present
-        in its ContextInfo (for example a terminal's command).  It is empty for
-        contexts opened normally rather than restored.
-
-        Args:
-            context_id: ID of the context to retrieve content state for.
-
-        Returns:
-            The retained dictionary, or an empty dictionary if none was set.
-        """
-        return self._content_state.get(context_id, {})
 
     def get(self, context_id: str) -> ContextInfo | None:
         """
@@ -744,20 +804,6 @@ class ContextRegistry:
         return max(info.column for info in self._contexts.values()) + 1
 
     T = TypeVar('T')
-
-    def register_model(self, context_id: str, model: Any) -> None:
-        """
-        Associate a context model object with a context_id.
-
-        The model is stored alongside the ContextInfo entry and can be
-        retrieved by any code that has access to the registry.  It is
-        automatically removed when the context is closed.
-
-        Args:
-            context_id: ID of the context to associate the model with.
-            model: The context model object (e.g. TerminalContext).
-        """
-        self._models[context_id] = model
 
     def get_model(self, context_id: str, model_type: 'type[T]') -> 'T | None':
         """

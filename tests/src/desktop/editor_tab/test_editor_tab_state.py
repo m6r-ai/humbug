@@ -1,6 +1,7 @@
 """Tests for the editor tab's view-state and migration-state contracts."""
 
 from desktop.editor_tab.editor_tab import EditorTab
+from tests.src.desktop.conftest import make_editor_context
 
 
 class TestEditorTabViewState:
@@ -8,7 +9,7 @@ class TestEditorTabViewState:
 
     def test_view_state_excludes_buffer_content(self, qapp) -> None:
         """View state describes the view only, never the unsaved buffer."""
-        tab = EditorTab("t1", "")
+        tab = EditorTab("t1", make_editor_context())
         tab._editor_widget.setPlainText("unsaved text")  # pylint: disable=protected-access
 
         state = tab.capture_view_state()
@@ -17,7 +18,7 @@ class TestEditorTabViewState:
 
     def test_view_state_includes_find_widget(self, qapp) -> None:
         """The find widget's state is part of the view state."""
-        tab = EditorTab("t1", "")
+        tab = EditorTab("t1", make_editor_context())
 
         state = tab.capture_view_state()
 
@@ -25,7 +26,7 @@ class TestEditorTabViewState:
 
     def test_restore_view_state_applies_scroll(self, qapp) -> None:
         """A saved scroll offset is reapplied to the editor."""
-        tab = EditorTab("t1", "")
+        tab = EditorTab("t1", make_editor_context())
         tab._editor_widget.setPlainText("\n".join(f"line {i}" for i in range(200)))  # pylint: disable=protected-access
 
         tab.restore_view_state({"vertical_scroll": 4, "horizontal_scroll": 0})
@@ -38,7 +39,7 @@ class TestEditorTabMigrationState:
 
     def test_migration_state_includes_buffer_content(self, qapp) -> None:
         """Migration state carries the unsaved buffer across a column move."""
-        tab = EditorTab("t1", "")
+        tab = EditorTab("t1", make_editor_context())
         tab._editor_widget.setPlainText("unsaved text")  # pylint: disable=protected-access
 
         state = tab.capture_migration_state()
@@ -47,7 +48,7 @@ class TestEditorTabMigrationState:
 
     def test_rebuild_preserves_unsaved_content(self, qapp) -> None:
         """Rebuilding from migration state reproduces the unsaved buffer."""
-        tab = EditorTab("t1", "")
+        tab = EditorTab("t1", make_editor_context())
         tab._editor_widget.setPlainText("unsaved text")  # pylint: disable=protected-access
 
         state = tab.capture_migration_state()
@@ -57,7 +58,7 @@ class TestEditorTabMigrationState:
 
     def test_rebuild_preserves_tab_id(self, qapp) -> None:
         """The rebuilt tab keeps the original tab id."""
-        tab = EditorTab("t1", "")
+        tab = EditorTab("t1", make_editor_context())
 
         state = tab.capture_migration_state()
         rebuilt = EditorTab.rebuild_from_migration_state(state, None)

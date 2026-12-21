@@ -19,7 +19,6 @@ from terminal import TerminalCharacterAttributes, TerminalBuffer, TerminalState
 from desktop.color_role import ColorRole
 from desktop.style_manager import StyleManager
 from desktop.terminal_tab.terminal_selection import TerminalSelection
-from desktop.terminal_tab.terminal_status import TerminalWidgetStatusInfo
 
 
 @dataclass
@@ -40,19 +39,17 @@ class TerminalWidget(QAbstractScrollArea):
 
     def __init__(
         self,
-        parent: QWidget | None = None,
-        scrollback_limit: int | None = None,
+        terminal_state: TerminalState,
         fixed_width: int | None = None,
-        terminal_state: TerminalState | None = None,
+        parent: QWidget | None = None,
     ) -> None:
         """
         Initialize terminal widget.
 
         Args:
-            parent: Parent widget
-            scrollback_limit: Maximum total lines to keep (including visible rows), None for unlimited
+            terminal_state: The emulator state this widget renders, owned by the terminal's model
             fixed_width: Fixed terminal width in columns, None for no fixed width
-            terminal_state: Existing TerminalState to use, or None to create a new one
+            parent: Parent widget
         """
         super().__init__(parent)
         self._logger = logging.getLogger("TerminalWidget")
@@ -74,13 +71,7 @@ class TerminalWidget(QAbstractScrollArea):
 
         self.setViewportMargins(4, 4, 4, 4)
 
-        # Initialize terminal state with scrollback limit
-        if terminal_state is not None:
-            self._state = terminal_state
-            self._state.set_response_callback(self._on_terminal_response)
-
-        else:
-            self._state = TerminalState(24, fixed_width or 80, scrollback_limit, self._on_terminal_response)
+        self._state = terminal_state
 
         # Initialize highlight tracking
         self._search_highlights: dict[int, list[tuple[int, int, bool]]] = {}
@@ -1294,19 +1285,8 @@ class TerminalWidget(QAbstractScrollArea):
         # Show menu at click position
         menu.exec_(self.mapToGlobal(pos))
 
-    def _on_terminal_response(self, response: bytes) -> None:
-        """
-        Handle responses from terminal state that need to be sent back to the terminal process.
-
-        Args:
-            response: Response bytes to send to terminal process
-        """
-        # Emit the response so it gets sent back to the terminal process
-        self.data_ready.emit(response)
-
-    def put_data(self, data: bytes) -> None:
-        """Display received data with ANSI sequence handling."""
-        self._state.put_data(data)
+    def show_output(self) -> None:
+        """Show output that has just been written into the terminal state."""
         self.viewport().update()
         self._update_scrollbar()
 
@@ -1378,17 +1358,6 @@ class TerminalWidget(QAbstractScrollArea):
         self._fixed_width = width
         self._update_dimensions()
         self.viewport().update()
-
-    def create_migration_state(self) -> dict:
-        """Create a dictionary capturing the state needed to rebuild this terminal."""
-        return self._state.create_state_metadata()
-
-    def restore_migration_state(self, state: dict) -> None:
-        """Restore terminal state after a column move."""
-        self._state.restore_from_metadata(state)
-        self._clear_selection()
-        self.viewport().update()
-        self._update_scrollbar()
 
     def get_title(self) -> str:
         """Get current terminal title."""
@@ -1603,67 +1572,3 @@ class TerminalWidget(QAbstractScrollArea):
             return 0, 0, False
 
         return self._current_match + 1, self._total_logical_matches, self._total_logical_matches == 500
-
-    def get_buffer_content(self, max_lines: int | None = None) -> str:
-        """
-        Get terminal buffer content as text.
-
-        Args:
-            max_lines: Maximum number of lines to return (None for all)
-
-        Returns:
-            Terminal buffer content as string
-        """
-        buffer = self._state.current_buffer()
-        history_lines = buffer.history_lines()
-        cols = buffer.cols()
-
-        # Determine which lines to read
-        if max_lines is None:
-            start_line = 0
-            end_line = history_lines
-
-        else:
-            max_cursor_row = buffer.max_cursor_row()
-            rows = buffer.rows()
-            empty_lines = rows - (max_cursor_row + 1)
-            history_lines -= empty_lines
-            start_line = max(0, history_lines - max_lines)
-            end_line = history_lines
-
-        # Extract text content
-        extracted_lines = []
-        lines = buffer.lines()
-        for line_idx in range(start_line, end_line):
-            if line_idx < len(lines):
-                line = lines[line_idx]
-                line_text = ""
-
-                # Extract characters from the line
-                for col in range(cols):
-                    char, _, _, _ = line.get_character(col)
-                    line_text += char
-
-                # Remove trailing spaces
-                line_text = line_text.rstrip()
-                extracted_lines.append(line_text)
-
-        return '\n'.join(extracted_lines)
-
-    def get_widget_status_info(self) -> TerminalWidgetStatusInfo:
-        """
-        Get widget-level status information.
-
-        Returns:
-            TerminalWidgetStatusInfo containing widget status
-        """
-        buffer = self._state.current_buffer()
-        rows, cols = self._state.get_terminal_size()
-        cursor = buffer.cursor()
-
-        return TerminalWidgetStatusInfo(
-            terminal_size=(rows, cols),
-            cursor_position=(cursor.row, cursor.col),
-            cursor_visible=cursor.visible,
-            buffer_lines=buffer.history_lines()
-        )

@@ -15,10 +15,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from user.instance_registry import InstanceRegistry
+
 from desktop.color_role import ColorRole
 from desktop.language.language_manager import LanguageManager
 from desktop.mindspace.mindspace_manager import MindspaceManager
-from desktop.user.instance_registry import InstanceRegistry
 from desktop.sidebar.sidebar_base import SidebarBase
 from desktop.sidebar.sidebar_section_header import SidebarSectionHeader
 from desktop.style_manager import StyleManager

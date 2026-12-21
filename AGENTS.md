@@ -184,6 +184,15 @@ tool classifies its own requests, because only it knows the paths it resolved, b
 whether the classification matters: `AIConversation` holds the user's turn-scoped standing
 approval and is the only thing that can resolve a request without asking.  See ADR-0022.
 
+### `src/ai_tool_setup/`
+The one definition of the AI tool set: `register_ai_tools(mindspace, get_user_settings)`
+registers every tool with `AIToolManager`, together with the path resolver the filesystem
+and document converter tools use and the access lists built from the user's settings.  The
+filesystem denylist always gains the open mindspace's `.humbug/**`.  Every front-end calls
+this rather than registering tools itself, so a new tool, or a change to an access rule, is
+made once.  A new tool is added here, and to the README's capability list.  The AI system
+prompt is defined here too (`set_ai_system_prompt`), for the same reason.
+
 ### `src/ai_transcript_conversation/`
 AI transcript and conversation support.
 
@@ -197,11 +206,41 @@ open, their column, position, and focus) and serialises session state.  Each
 context model supplies its own content state via `save_content_state`; the
 frontend supplies view state as an opaque blob.  See ADR-0008.
 
+A context type with a model factory (`register_model_factory`) gets its model from the
+registry: the factory runs as the context opens, before `OPENED`, with the opener's
+`parameters`, and on restore with the saved content state, so the model exists with or
+without a frontend.  A frontend attaches its view to that model and detaches it when the
+view goes away.  A factory registered with a `release` function holds live resources,
+such as a terminal's process; the registry releases them when the context closes or the
+registry is cleared, never when a view goes away.  See ADR-0026.
+
+### `src/context_model_setup/`
+The one definition of how context models are built: `register_model_factories(mindspace,
+on_terminal_activity)` gives the mindspace's registry each context type's factory.  The
+callback is the front-end's hook for terminal input and output, which the desktop uses to
+trigger the change poller.  Every front-end calls this, as it calls
+`register_ai_tools`, so a context type moved to a factory is moved for all of them.
+
 ### `src/conversation_ai_tool/`
 AI tool implementation for conversation tab operations (read, search, navigate messages).
 
 ### `src/conversation_context/`
-Context model for open conversation tabs (`ConversationContext`).
+Context model for open conversation tabs (`ConversationContext`).  `create_conversation_context`
+is the conversation type's model factory: it adopts a conversation created before it was
+opened (a fork, a delegated child, or one given settings by the shell or system tool),
+passed as the `transcript` open parameter, and otherwise reads the transcript at the path,
+starting from the default settings.  On restore it applies the settings saved with the
+session.  `ConversationContextView` is what a frontend implements to be attached as a
+conversation's view.
+
+`ConversationContext` is also what every frontend acts through when the user sends a prompt,
+answers a tool approval, interrupts a tool's wait, retries a failed turn or cancels a turn, and it records the
+conversation's activity in the interaction log (prompts, responses, tool approvals, failures)
+for as long as the context is open, whether or not a view shows it.  A frontend must not call
+the transcript's `submit_message`, `approve_pending_tool_calls`, `retry_last_request` and the like directly, or
+those actions would go unrecorded.  The log is written through a function the factory is given
+(`context_model_setup.conversation_interaction_log`), because `mindspace` depends on this
+module.  `is_displayable` is the one rule for which messages a conversation view shows.
 
 ### `src/conversation_dag/`
 Frontend-agnostic DAG model of the conversation files in a mindspace conversations
@@ -230,12 +269,15 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 - `diff_tab/` - Diff tab implementation
 - `editor_tab/` - Editor tab implementation
 - `file_sidebar/` - Files panel implementation
-- `file_watcher/` - Singleton file/directory polling service
+- `file_watcher/` - Singleton file/directory polling service: drives
+  `file_watcher.FileChangeTracker` from a Qt timer that runs only while something is watched
 - `icons/` - Application icon pack
 - `language/` - Localization support
 - `log_tab/` - Log tab implementation
 - `markdown/` - Markdown and code rendering stack
-- `mindspace/` - Qt-facing mindspace singleton (`MindspaceManager`), directory tracking, VCS polling, and mindspace folder management
+- `mindspace/` - Qt-facing mindspace singleton (`MindspaceManager`, which wraps
+  `mindspace.MindspaceSession` with Qt signals), directory tracking, the VCS poller's Qt
+  wrapper, and mindspace folder management
 - `preview_sidebar/` - Preview panel implementation
 - `preview_tab/` - Preview tab implementation
 - `search_sidebar/` - Search panel implementation
@@ -248,9 +290,10 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 - `terminal_tab/` - Terminal tab implementation
 - `trash_sidebar/` - Trash panel: lists deleted conversations and restores or destroys
   them
-- `user/` - User management: global settings (`UserManager`, `UserSettings`), the
-  registry of running instances (`InstanceRegistry`), and launching a second instance
-  with the same configuration (`LaunchContext`)
+- `user/` - Qt-facing user management: the settings singleton (`UserManager`) that
+  wraps `user.UserSettingsStore`, re-emits its changes as a Qt signal and gives it the
+  desktop `FileWatcher` to watch with, and launching a second instance with the same
+  configuration (`LaunchContext`)
 - `vcs_sidebar/` - VCS/diff panel implementation
 - `widgets/` - Reusable Qt widgets
 
@@ -258,7 +301,12 @@ modules, etc.). It is one of potentially several front-ends (e.g. a future CLI).
 Unified diff parsing and application with fuzzy matching.
 
 ### `src/diff_context/`
-Context model for open diff tabs (`DiffContext`).
+Context model for open diff tabs (`DiffContext`), the sources a diff is loaded from
+(`GitWorkingTreeDiffSource`, `JournalDiffSource`), and the row model a diff view is
+built from (`DiffRow`, `DiffViewBuilder`).  No Qt dependencies.
+`create_diff_context` is the diff type's model factory, and `DiffContextView` is what a
+frontend implements to be attached as a diff's view.  `load_diff` builds the rows a view
+shows, or the message it shows instead; every frontend loads a diff through it.
 
 ### `src/document_converter_ai_tool/`
 AI tool implementation for converting documents between supported formats (e.g. Markdown ↔ DOCX).
@@ -278,7 +326,21 @@ answers is the file change and the buffer is never a separate persistence step. 
 failed write is undone in the buffer.  See ADR-0025.
 
 ### `src/editor_context/`
-Context model for open editor tabs (`EditorContext`, `EditorDiffApplier`).
+Context model for open editor tabs (`EditorContext`, `EditorDiffApplier`).  The model owns
+the document a view edits: `create_editor_context` reads it from the file, or takes the
+`content` open parameter for text that is not on disk, such as an earlier version.
+`EditorContext.write_to_file` is the one place an editor's content reaches its file, and
+it records the write in the change journal, so a save made with no tab open is recorded
+like any other.  With a view attached, edits and saves go through the view, so they join
+its undo history and file watching; `EditorContextView` is what a frontend implements.
+
+### `src/file_watcher/`
+Front-end-agnostic file and directory change detection (`FileChangeTracker`).  It polls
+modification times and directory listings rather than using OS notifications, so it
+works on network filesystems and needs only the standard library.  Each
+(path, callback) registration keeps its own baseline.  It has no clock of its own: the
+front-end calls `poll()` and is told through `on_active_changed` when there is anything
+to poll for.
 
 ### `src/filesystem_ai_tool/`
 AI tool implementation for file operations.
@@ -287,6 +349,11 @@ AI tool implementation for file operations.
 Lightweight, GUI-free tools for git operations. Provides repository discovery (including
 mindspace-bounded resolution), status, diff, log, branch, file-at-ref, and changed-files-at-ref queries. No GUI
 dependencies. Used by the VCS sidebar, diff tabs, and the git AI tool.
+
+`GitStatusPoller` keeps a mindspace's working-tree status current on the asyncio event loop: git
+runs on the executor, a 10-second timer catches edits, and the front-end's file watching function
+(passed in) triggers an immediate poll when `.git/HEAD`, `.git/index` or the mindspace root
+changes.  The desktop's `MindspaceVCSPoller` wraps it and re-emits its callbacks as Qt signals.
 
 ### `src/git_ai_tool/`
 AI tool implementation for version control operations. Exposes read-only git operations
@@ -317,6 +384,13 @@ No external dependencies.  Provides `HttpClient` and `HttpResponse` with GET/HEA
 TLS, streaming, timeouts, redirect following, transparent gzip/deflate decompression,
 HTTP CONNECT/SOCKS5 proxy tunneling, and a structured exception hierarchy.
 
+### `src/json_store/`
+Atomic JSON file helpers shared by the settings, the instance registry and the
+mindspace's home config: reads that treat a missing or corrupt file as absent, writes
+through a temporary file and rename, read-modify-write under a file lock, and a
+non-blocking claim held for as long as a process keeps it (`acquire`, which is what marks
+a mindspace as open).  Standard library only.
+
 ### `src/markdown_/`
 Advanced markdown support, including converting to/from a markdown AST.
 Includes `doc_ir_to_markdown.py` for serialising a doc_ir tree to Markdown text.
@@ -330,6 +404,15 @@ Front-end-agnostic mindspace model. Manages the mindspace path, settings, search
 interactions log, the context registry, and the conversations directory (`.humbug/conversations/`).
 Conversations are migrated from the legacy `conversations/` root directory on open.
 No Qt or GUI dependencies.
+
+`MindspaceSession` is a process's hold on the mindspace it has open, and is what a
+front-end opens and closes a mindspace through.  It owns the `Mindspace` model, the
+exclusive claim (a `json_store.acquire` lock under `.humbug/`) that refuses a mindspace
+another instance already has open, the last and recently opened mindspaces in
+`~/.humbug/mindspace.json` (merged on write so every instance's entries survive), and the
+change poller.  Every front-end must open mindspaces through it, or two front-ends could
+hold the same mindspace at once.  A front-end that is quitting calls `shut_down` rather than
+`close_mindspace`, so the mindspace stays recorded as the last one opened.
 
 The interaction log (`MindspaceInteractions`) is an append-only store of segmented JSON Lines
 files under `.humbug/log/`, addressed by contiguous sequence numbers that start at 1.  It never
@@ -365,7 +448,9 @@ only one for a conversation: a transcript lives under `.humbug/`, which the jour
 covers.  `Mindspace.remove_path()` is the single entry point a removal takes, for the AI's
 filesystem tool and for the desktop panels alike, and it decides between the two with
 `Mindspace.journal_target()`.  Do not add a second removal path, or a second place for
-removed content to survive; see ADR-0021.
+removed content to survive; see ADR-0021.  A conversation, or an empty conversations folder,
+is moved to the trash with `Mindspace.move_to_trash()`, which every front-end's Conversations
+panel uses.
 
 `Mindspace.journalled_path()` is the same scope test without the journal itself, and it is what
 an AI tool calls to classify a request as a change the journal will record.  That classification
@@ -390,6 +475,12 @@ baseline is a file under `.humbug/watch/`, which is what makes a change made whi
 Humbug was closed reportable at the next open, and it is written on the assumption that
 only one instance has a mindspace open.  A checkpoint never names a command, an actor
 or a process as the cause of a change.
+
+Checkpoints are taken by `MindspaceChangePoller`, on the asyncio event loop: on the
+watcher's interval, and whenever a front-end calls `trigger()` (the desktop does so on
+terminal input and output).  The walk runs on the executor and the journal write on the
+loop's thread, and two walks never run at once.  The desktop's `MindspaceManager` owns
+the one poller and exposes it as `change_poller()`.
 
 What the walk covers is a per-mindspace setting (`changes.prunedPaths`, edited on the
 Changes page of the settings dialog) rather than a constant.
@@ -439,10 +530,18 @@ Public API: `parse(data: bytes) -> PDFDocument` and `extract_text(doc: PDFDocume
 AI tool implementation for preview tab operations (search, scroll).
 
 ### `src/preview_context/`
-Context model for open preview tabs (`PreviewContext`).
+Context model for open preview tabs (`PreviewContext`) and the reader that builds a
+preview's content for a file or directory (`PreviewContent`).  The model owns the content:
+it reads it when first needed and again whenever a view reloads it, so the AI searches
+what the tab shows.  `create_preview_context` is the preview type's model factory, and
+`PreviewContextView` is what a frontend implements to be attached as a preview's view.
+`follow_preview_link` is what every frontend does when the user follows a link in a
+preview: it opens, or focuses, a preview of the path the link names, and leaves an
+external link to the frontend.
 
 ### `src/syntax/`
-Language-specific syntax highlighting system.
+Language-specific syntax highlighting system.  `TOKEN_STYLES` is the one table of which style
+each kind of token is coloured in; each front-end turns a style number into its theme's colour.
 
 **Language subdirectories:**
 - `bash/`, `batch/`, `c/`, `cpp/`, `csharp/`, `css/`, `diff/`, `go/`, `html/`, `java/`
@@ -460,7 +559,22 @@ Cross-platform terminal emulator with Unix and Windows implementations.
 AI tool implementation for terminal tab operations (read, write, status).
 
 ### `src/terminal_context/`
-Context model for open terminal tabs (`TerminalContext`).
+Context model for open terminal tabs (`TerminalContext`).  The model owns the terminal's
+process and emulator state and runs the loop that reads the process's output into that
+state, so a terminal runs whether or not a view shows it, and a column move only moves the
+view.  `create_terminal_context` is the terminal type's model factory; the process is
+terminated when the context closes.  `TerminalContextView` is what a frontend implements
+to be told about new output.  Input is written to the process in the order `write_input`
+was given it, by one task at a time, so keys that arrive together never overtake each other.
+
+### `src/user/`
+Front-end-agnostic user state: the store that loads and saves the global settings and
+keeps the AI backends in step with them (`UserSettingsStore`, which reports changes
+through a callback and reloads when another instance writes a newer revision, using
+whatever file watching function the front-end passes to `start_watching`), the global
+settings dataclass (`UserSettings`) and the values it holds (`ColorTheme`,
+`LanguageCode`, `OnboardingTourStatus`, `UserFileSortOrder`), and the registry of
+running instances (`InstanceRegistry`).  No Qt dependencies.
 
 ### `src/version/`
 The single source of truth for the Humbug version number (`CURRENT_VERSION`).  The

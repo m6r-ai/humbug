@@ -1,11 +1,9 @@
 """Main window implementation for Humbug application."""
 
 import asyncio
-from datetime import datetime, timezone
 import logging
 import os
 import sys
-from pathlib import Path
 from typing import cast
 
 from PySide6.QtWidgets import (
@@ -16,31 +14,24 @@ from PySide6.QtCore import Qt, QTimer, QEvent, QPoint
 from PySide6.QtGui import QKeyEvent, QMouseEvent, QAction, QKeySequence, QActionGroup, QResizeEvent
 
 from ai.ai_conversation_settings import AIConversationSettings
-from ai_tool import AIToolManager
-from ai_transcript_conversation import AITranscriptConversation
-from clock_ai_tool.clock_ai_tool import ClockAITool
+from ai_tool_setup import register_ai_tools
 from context.context_info import ContextInfo
 from context.context_registry import ContextRegistry
-from conversation_ai_tool.conversation_ai_tool import ConversationAITool
-from diff_context.diff_context import JournalDiffTarget
-from delegate_ai_tool import DelegateAITool
-from document_converter_ai_tool.document_converter_ai_tool import DocumentConverterAITool
-from editor_ai_tool.editor_ai_tool import EditorAITool
-from filesystem_ai_tool.filesystem_ai_tool import FileSystemAITool
-from filesystem_ai_tool.filesystem_access_settings import FilesystemAccessSettings
-from git_ai_tool.git_ai_tool import GitAITool
-from help_ai_tool.help_ai_tool import HelpAITool
-from http_ai_tool.http_access_settings import HttpAccessSettings
-from http_ai_tool.http_ai_tool import HttpAITool
-from menai_ai_tool.menai_ai_tool import MenaiAITool
+from context_model_setup import register_model_factories
+from conversation_context.conversation_context import ConversationContext
+from diff_context.diff_context import DiffContext
+from editor_context.editor_context import EditorContext
 from mindspace.mindspace_error import (
-    MindspaceAlreadyOpenError, MindspaceError, MindspaceExistsError, MindspaceHumbugPathError
+    MindspaceAlreadyOpenError, MindspaceError, MindspaceExistsError
 )
 from mindspace.mindspace_log_level import MindspaceLogLevel
 from mindspace.mindspace_settings import MindspaceSettings
-from preview_ai_tool.preview_ai_tool import PreviewAITool
-from system_ai_tool.system_ai_tool import SystemAITool
-from terminal_ai_tool.terminal_ai_tool import TerminalAITool
+from preview_context.preview_context import PreviewContext
+from terminal_context.terminal_context import TerminalContext
+from user.color_theme import ColorTheme
+from user.instance_registry import InstanceRecord, InstanceRegistry
+from user.user_settings import UserSettings
+from user.user_settings_store import UserError
 
 from desktop.about_dialog import AboutDialog
 from desktop.color_role import ColorRole
@@ -57,7 +48,6 @@ from desktop.log_tab.log_tab import LogTab
 from desktop.message_box import MessageBox, MessageBoxButton, MessageBoxType
 from desktop.mindspace.mindspace_folders_dialog import MindspaceFoldersDialog
 from desktop.mindspace.mindspace_manager import MindspaceManager
-from desktop.mindspace.mindspace_change_poller import MindspaceChangePoller
 from desktop.main_window_splitter import MainWindowSplitter
 from desktop.preview_sidebar.preview_sidebar import PreviewSidebar
 from desktop.preview_tab.preview_tab import PreviewTab
@@ -81,7 +71,6 @@ from desktop.sidebar_manager import SidebarManager
 from desktop.usage_tab.usage_tab import UsageTab
 from desktop.style_manager import StyleManager
 from desktop.tab.tab_base import TabBase
-from desktop.color_theme import ColorTheme
 from desktop.status_message import StatusMessage
 from desktop.tab_manager import TabManager
 from desktop.terminal_tab.terminal_tab import TerminalTab
@@ -92,42 +81,33 @@ from desktop.journal_sidebar.journal_sidebar import JournalSidebar
 from desktop.journal_sidebar.recorded_version import open_recorded_version
 from desktop.update_checker import UpdateChecker
 from desktop.update_dialog import UpdateDialog
-from desktop.user.user_manager import UserManager, UserError
-from desktop.user.instance_registry import InstanceRecord, InstanceRegistry
+from desktop.user.user_manager import UserManager
 from desktop.user.launch_context import LaunchContext
-from desktop.user.user_settings import UserSettings
 from desktop.vcs_sidebar.vcs_sidebar import VCSSidebar
 
 
 def _create_conversation_tab(
     info: ContextInfo, registry: ContextRegistry, parent: QWidget
-) -> ConversationTab:
+) -> ConversationTab | None:
     """Context factory for ConversationTab."""
-    transcript = registry.get_model(info.context_id, AITranscriptConversation)
-    if transcript is not None:
-        tab = ConversationTab(
-            info.context_id, transcript.path(), parent,
-            ai_transcript_conversation=transcript,
-        )
+    conversation_context = registry.get_model(info.context_id, ConversationContext)
+    if conversation_context is None:
+        return None
 
-    else:
-        tab = ConversationTab(info.context_id, info.path, parent)
-
-    return tab
+    path = conversation_context.ai_transcript_conversation().path()
+    return ConversationTab(info.context_id, path, conversation_context, parent)
 
 
 def _create_editor_tab(
     info: ContextInfo, registry: ContextRegistry, parent: QWidget
-) -> EditorTab:
+) -> EditorTab | None:
     """Context factory for EditorTab."""
-    historical_content = registry.get_model(info.context_id, str)
-    tab = EditorTab(
-        info.context_id, info.path, None, parent, read_only=info.read_only
-    )
-    if historical_content is not None:
-        tab.set_content(historical_content)
+    editor_context = registry.get_model(info.context_id, EditorContext)
+    if editor_context is None:
+        return None
 
-    goto = registry.get_model(info.context_id, tuple)
+    tab = EditorTab(info.context_id, editor_context, None, parent)
+    goto = editor_context.initial_position()
     if goto is not None:
         # Zero-delay timer deferring the jump until the tab is laid out. Parented to
         # the tab so it is destroyed with it and can never fire after teardown.
@@ -141,18 +121,25 @@ def _create_editor_tab(
 
 def _create_terminal_tab(
     info: ContextInfo, registry: ContextRegistry, parent: QWidget
-) -> TerminalTab:
+) -> TerminalTab | None:
     """Context factory for TerminalTab."""
-    command = registry.get_content_state(info.context_id).get("command")
-    return TerminalTab(info.context_id, command, parent)
+    terminal_context = registry.get_model(info.context_id, TerminalContext)
+    if terminal_context is None:
+        return None
+
+    return TerminalTab(info.context_id, terminal_context, parent)
 
 
 def _create_preview_tab(
-    info: ContextInfo, _registry: ContextRegistry, parent: QWidget
-) -> PreviewTab:
+    info: ContextInfo, registry: ContextRegistry, parent: QWidget
+) -> PreviewTab | None:
     """Context factory for PreviewTab."""
-    tab = PreviewTab(info.context_id, info.path, parent)
-    line = _registry.get_model(info.context_id, int)
+    preview_context = registry.get_model(info.context_id, PreviewContext)
+    if preview_context is None:
+        return None
+
+    tab = PreviewTab(info.context_id, info.path, preview_context, parent)
+    line = preview_context.initial_line()
     if line is not None:
         # Zero-delay timer deferring the jump until the tab is laid out. Parented to
         # the tab so it is destroyed with it and can never fire after teardown.
@@ -168,12 +155,12 @@ def _create_diff_tab(
     info: ContextInfo, _registry: ContextRegistry, parent: QWidget
 ) -> DiffTab:
     """Context factory for DiffTab."""
-    target = _registry.get_model(info.context_id, JournalDiffTarget)
+    diff_context = _registry.get_model(info.context_id, DiffContext)
     tab = DiffTab(
         info.context_id, info.path, parent,
-        journal_sequence=target.sequence if target is not None else None,
+        journal_sequence=diff_context.journal_sequence() if diff_context is not None else None,
     )
-    line = _registry.get_model(info.context_id, int)
+    line = diff_context.initial_line() if diff_context is not None else None
     if line is not None:
         # Zero-delay timer deferring the jump until the tab is laid out. Parented to
         # the tab so it is destroyed with it and can never fire after teardown.
@@ -838,57 +825,8 @@ class MainWindow(QMainWindow):
         # Register help command last so it can see all other commands
         self._command_registry.register_command(ShellCommandHelp(self._command_registry))
 
-        self._ai_tool_manager = AIToolManager()
-
-        # Store Menai tool instance so we can update its module path when mindspace changes
-        self._menai_tool = MenaiAITool()
-        self._menai_tool.set_mindspace(mindspace)
-        self._ai_tool_manager.register_tool(ClockAITool(), "Clock: gets the current time and date")
-        self._ai_tool_manager.register_tool(
-            ConversationAITool(mindspace), "Conversation: operations for interacting with conversation tabs"
-        )
-        self._ai_tool_manager.register_tool(
-            DelegateAITool(mindspace), "Delegate: delegates tasks to specialized AI instances"
-        )
-        self._ai_tool_manager.register_tool(
-            DocumentConverterAITool(self._resolve_mindspace_path, mindspace),
-            "DocumentConverter: converts documents between supported formats in the current mindspace"
-        )
-        self._ai_tool_manager.register_tool(
-            EditorAITool(mindspace), "Editor: operations for interacting with editor tabs"
-        )
-        self._ai_tool_manager.register_tool(
-            FileSystemAITool(
-                self._resolve_mindspace_path,
-                self._get_filesystem_access_settings,
-                mindspace
-            ),
-            "FileSystem: handles file operations in the current mindspace"
-        )
-        self._ai_tool_manager.register_tool(
-            GitAITool(mindspace),
-            "Git: version control operations for git repositories in the current mindspace"
-        )
-        self._ai_tool_manager.register_tool(
-            HelpAITool(self._ai_tool_manager), "Help: provides detailed documentation for AI tools and operations"
-        )
-        self._ai_tool_manager.register_tool(
-            HttpAITool(mindspace, self._get_http_access_settings),
-            "HTTP: fetch URLs, make POST requests, and download files"
-        )
-        self._ai_tool_manager.register_tool(
-            self._menai_tool, "Menai: evaluates expressions using Menai Language syntax"
-        )
-        self._ai_tool_manager.register_tool(
-            PreviewAITool(mindspace), "Preview: operations for interacting with preview tabs"
-        )
-        self._ai_tool_manager.register_tool(
-            SystemAITool(mindspace),
-            "System: manages UI tab lifecycle operations (create, open, close, organize tabs)"
-        )
-        self._ai_tool_manager.register_tool(
-            TerminalAITool(mindspace), "Terminal: operations for interacting with terminal tabs"
-        )
+        register_ai_tools(mindspace, self._user_manager.settings)
+        register_model_factories(mindspace, lambda: self._mindspace_manager.change_poller().trigger())
 
         self._startup_timer = QTimer(self)
         self._startup_timer.setSingleShot(True)
@@ -1489,7 +1427,7 @@ class MainWindow(QMainWindow):
             # has one open, making it invisible to other instances' deduplication checks.
             self._update_instance_registry()
             self._sidebar_manager.set_mindspace(mindspace_path)
-            MindspaceChangePoller().start()
+            self._mindspace_manager.change_poller().start()
             self._restore_mindspace_state()
             self._restore_prompt_marker_setting()
 
@@ -1811,7 +1749,7 @@ class MainWindow(QMainWindow):
             # has one open, making it invisible to other instances' deduplication checks.
             self._update_instance_registry()
             self._sidebar_manager.set_mindspace(path)
-            MindspaceChangePoller().start()
+            self._mindspace_manager.change_poller().start()
 
         except MindspaceAlreadyOpenError:
             strings = self._language_manager.strings()
@@ -1847,7 +1785,7 @@ class MainWindow(QMainWindow):
         if not self._close_all_tabs():
             return
 
-        MindspaceChangePoller().stop()
+        self._mindspace_manager.change_poller().stop()
         self._sidebar_manager.set_mindspace("")
 
         self._mindspace_manager.close_mindspace()
@@ -2857,22 +2795,6 @@ class MainWindow(QMainWindow):
         self._splitter.update()
         self._splitter.apply_sidebar_width()
 
-    def _generate_conversation_path(self, relative_folder: str | None = None) -> tuple[str, str]:
-        """
-        Generate a timestamped title and absolute path for a new conversation file.
-
-        Args:
-            relative_folder: Optional folder path relative to mindspace. Defaults to 'conversations'.
-
-        Returns:
-            Tuple of (title, absolute_path).
-        """
-        timestamp = datetime.now(timezone.utc)
-        title = timestamp.strftime("%Y-%m-%d-%H-%M-%S-%f")[:23]
-        folder = relative_folder if relative_folder is not None else self._mindspace_manager.mindspace().conversations_rel_path()
-        filename = os.path.join(folder, f"{title}.conv")
-        return title, self._mindspace_manager.get_absolute_path(filename)
-
     def _on_new_conversation(self) -> None:
         """Create new conversation tab."""
         self._create_new_conversation()
@@ -2900,7 +2822,7 @@ class MainWindow(QMainWindow):
             return None
 
         try:
-            title, full_path = self._generate_conversation_path()
+            title, full_path = self._mindspace_manager.mindspace().new_conversation_path()
             context_id = self._mindspace_manager.mindspace().contexts().open(
                 context_type="conversation",
                 path=full_path,
@@ -2935,7 +2857,7 @@ class MainWindow(QMainWindow):
         try:
             self._mindspace_manager.ensure_mindspace_dir(self._mindspace_manager.mindspace().conversations_rel_path())
             relative_folder = self._mindspace_manager.get_relative_path(folder_path)
-            title, full_path = self._generate_conversation_path(relative_folder)
+            title, full_path = self._mindspace_manager.mindspace().new_conversation_path(relative_folder)
             context_id = self._mindspace_manager.mindspace().contexts().open(
                 context_type="conversation",
                 path=full_path,
@@ -2962,79 +2884,6 @@ class MainWindow(QMainWindow):
         )
 
         self._sidebar_manager.reveal_and_select_file("conversations", full_path)
-
-    def _get_canonical_mindspace_path(self, path: str) -> str | None:
-        """Get the canonical path of the current mindspace."""
-        if not self._mindspace_manager.has_mindspace():
-            return None
-
-        # Get the absolute path of the current mindspace
-        return self._mindspace_manager.get_relative_path(path)
-
-    def _resolve_mindspace_path(self, path: str) -> tuple[Path, str]:
-        """Resolve a path to an absolute filesystem path and a mindspace-relative path."""
-        if not self._mindspace_manager.has_mindspace():
-            raise ValueError("No mindspace open")
-
-        # If the path is absolute and already resolves within the mindspace, use it directly.
-        # Otherwise, if it starts with a separator, treat it as mindspace-root-relative by
-        # stripping the leading separator before joining to the mindspace root.
-        if os.path.isabs(path):
-            abs_path = os.path.abspath(path)
-
-        elif path.startswith(os.sep):
-            abs_path = self._mindspace_manager.get_absolute_path(path[1:])
-
-        else:
-            abs_path = self._mindspace_manager.get_absolute_path(path)
-
-        resolved_path = Path(abs_path).resolve()
-
-        # Verify the resolved path is within the mindspace and outside .humbug/.
-        # This is the single tool-facing path rule; see Mindspace.resolve_tool_path.
-        try:
-            _, relative_path = self._mindspace_manager.mindspace().resolve_tool_path(str(resolved_path))
-
-        except MindspaceHumbugPathError:
-            # A .humbug/ path is always forbidden and must never be treated as a
-            # candidate for external access.  Let it propagate unchanged.
-            raise
-
-        except MindspaceError as e:
-            raise ValueError(str(e)) from e
-
-        return resolved_path, relative_path
-
-    def _get_filesystem_access_settings(self) -> FilesystemAccessSettings:
-        """Get filesystem access settings from user settings."""
-        user_settings = self._user_manager.settings()
-
-        # The mindspace's own .humbug/ directory is always denied, in addition to the
-        # user-configured denylist.  This is defence in depth: resolve_tool_path already
-        # rejects .humbug/ paths, but including it here guarantees a hard denial rather
-        # than an approval prompt even if a path reaches the denylist check by another route.
-        denylist = list(user_settings.external_file_denylist)
-        if self._mindspace_manager.has_mindspace():
-            humbug_dir = os.path.join(
-                self._mindspace_manager.mindspace_path(), MindspaceManager.MINDSPACE_DIR
-            )
-            denylist.append(os.path.join(humbug_dir, "**"))
-
-        return FilesystemAccessSettings(
-            allow_external_access=user_settings.allow_external_file_access,
-            external_allowlist=user_settings.external_file_allowlist,
-            external_denylist=denylist
-        )
-
-    def _get_http_access_settings(self) -> HttpAccessSettings:
-        """Get HTTP access settings from user settings."""
-        user_settings = self._user_manager.settings()
-
-        return HttpAccessSettings(
-            allow_external_http_access=user_settings.allow_external_http_access,
-            external_http_allowlist=user_settings.external_http_allowlist,
-            external_http_denylist=user_settings.external_http_denylist
-        )
 
     def _on_open_conversation(self) -> None:
         """Show open conversation dialog and create conversation tab."""

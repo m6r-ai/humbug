@@ -298,31 +298,14 @@ class EditorContextDocument:
         Raises:
             OSError: If the file cannot be read.
         """
-        with open(self._path, 'r', encoding='utf-8') as f:
+        # Undecodable bytes are replaced rather than raising, so files that are
+        # not valid UTF-8 still open (matching the diff and conversation views).
+        with open(self._path, 'r', encoding='utf-8', errors='replace') as f:
             content = f.read()
 
         self._lines = content.split('\n')
         self._saved_content = content
         self._notify_listeners()
-
-    def save_to_disk(self) -> None:
-        """
-        Write the current content to the file path.
-
-        Calls ``mark_saved`` on success.
-
-        Raises:
-            OSError: If the file cannot be written.
-        """
-        if self._read_only:
-            raise OSError("the document is a read-only view and cannot be written back")
-
-        content = self.to_plain_text()
-
-        with open(self._path, 'w', encoding='utf-8') as f:
-            f.write(content)
-
-        self._saved_content = content
 
     def get_diff(self, context_lines: int = 3) -> str:
         """

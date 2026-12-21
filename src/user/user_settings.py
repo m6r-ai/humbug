@@ -9,11 +9,11 @@ from ai import AIBackendSettings
 from filesystem_ai_tool.filesystem_access_settings import FilesystemAccessSettings
 from http_ai_tool.http_access_settings import HttpAccessSettings
 
-from desktop import json_store
-from desktop.language.language_code import LanguageCode
-from desktop.color_theme import ColorTheme
-from desktop.user.onboarding_tour_status import OnboardingTourStatus
-from desktop.user.user_file_sort_order import UserFileSortOrder
+from json_store import json_store
+from user.language_code import LanguageCode
+from user.color_theme import ColorTheme
+from user.onboarding_tour_status import OnboardingTourStatus
+from user.user_file_sort_order import UserFileSortOrder
 
 
 @dataclass

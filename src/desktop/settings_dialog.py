@@ -18,10 +18,14 @@ from ai.ai_model import AIReasoningEffort
 from ai.ollama.ollama_backend import OllamaBackend
 from ai_tool import AIToolManager
 from mindspace.mindspace_settings import MindspaceSettings
+from user.color_theme import ColorTheme
+from user.language_code import LanguageCode
+from user.onboarding_tour_status import OnboardingTourStatus
+from user.user_file_sort_order import UserFileSortOrder
+from user.user_settings import UserSettings
 
 from desktop.ai_backend_display import get_all_backend_display_names, get_backend_display_name
 from desktop.color_picker_dialog import ThemeColorPickerDialog
-from desktop.language.language_code import LanguageCode
 from desktop.color_role import ColorRole
 from desktop.fetch_error import fetch_error_message as _fetch_error_message
 from desktop.fetch_error import pull_error_message as _pull_error_message
@@ -40,10 +44,6 @@ from desktop.settings.settings_switch import SettingsSwitch
 from desktop.settings.settings_text_area import SettingsTextArea
 from desktop.settings.settings_text_field import SettingsTextField
 from desktop.style_manager import StyleManager
-from desktop.color_theme import ColorTheme
-from desktop.user.user_file_sort_order import UserFileSortOrder
-from desktop.user.onboarding_tour_status import OnboardingTourStatus
-from desktop.user.user_settings import UserSettings
 
 _FETCHED_MODELS_CACHE = os.path.join(os.path.expanduser("~"), ".humbug", "fetched-models.json")
 

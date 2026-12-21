@@ -15,7 +15,6 @@ from mindspace.file_journal import FileJournal, JournalPurgeResult
 from mindspace.journal_entry import JournalEntry, JournalActor
 from mindspace.journal_reversal import JournalRevertOutcome
 
-from diff_context.diff_context import JournalDiffTarget
 from desktop.drop_payload import journal_mime_data
 from desktop.language.language_manager import LanguageManager
 from desktop.file_watcher.file_watcher import FileWatcher
@@ -790,7 +789,7 @@ class JournalSidebar(SidebarBase):
             path=os.path.join(mindspace.mindspace_path(), entry.path),
             title=os.path.basename(entry.path) or entry.path,
             is_ephemeral=True,
-            initial_model=JournalDiffTarget(sequence=entry.sequence),
+            parameters={"journal_sequence": entry.sequence},
         )
 
     @staticmethod
@@ -882,7 +881,7 @@ class JournalSidebar(SidebarBase):
             title=os.path.basename(entry.path) or entry.path,
             is_ephemeral=True,
             read_only=True,
-            initial_model=text,
+            parameters={"content": text},
         )
 
     def _preview_version(self, entry: JournalEntry) -> None:

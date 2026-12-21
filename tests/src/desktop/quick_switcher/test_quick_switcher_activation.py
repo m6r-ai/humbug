@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from desktop.editor_tab.editor_tab import EditorTab
 from desktop.main_window import MainWindow
 from desktop.tab.tab_base import TabBase
+from tests.src.desktop.conftest import make_editor_context
 
 
 class FakeContexts:
@@ -45,7 +46,7 @@ class FakeEditorTab(EditorTab):
     """A tab that records the lines it is asked to go to."""
 
     def __init__(self) -> None:
-        super().__init__("fake-tab", "")
+        super().__init__("fake-tab", make_editor_context())
         self.goto_lines: list[int] = []
 
     def goto_line_clamped(self, line: int) -> None:

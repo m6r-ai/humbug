@@ -25,21 +25,21 @@ three, in reverse.
 | `tabs-and-columns.md` | `src/desktop/tab_manager/`, `src/desktop/tab/`, `src/context/` (ADR-0008) |
 | `conversations.md` | `src/ai/`, `src/desktop/conversation_tab/` (`prompt_minimap.py`), `src/conversation_context/`, `src/desktop/language/` (status bar strings) |
 | `ai-models-and-backends.md` | `src/ai/ai_model.py`, `src/ai/ai_conversation_settings.py`, `src/ai/<backend>/`, the AI Backends settings page |
-| `managing-files.md` | `src/desktop/file_sidebar/`, `src/desktop/file_watcher/` |
+| `managing-files.md` | `src/desktop/file_sidebar/`, `src/desktop/file_watcher/`, `src/file_watcher/` |
 | `trash.md` | `src/desktop/trash_sidebar/`, `Mindspace.trash_dir()`, `restore_trashed()`, `purge_trashed()`, `src/mindspace/trash_manifest.py` |
 | `journal.md` | `src/desktop/journal_sidebar/`, `src/mindspace/file_journal.py`, `journal_reversal.py`, `mindspace_change_watcher.py`, `mindspace_scan_pruned_paths.py`, `src/path_matching/` (ADR-0018, ADR-0020) |
 | `editing-files.md` | `src/desktop/editor_tab/`, `src/editor_context/`, `src/syntax/` |
 | `terminal.md` | `src/desktop/terminal_tab/`, `src/terminal/` |
-| `preview.md` | `src/desktop/preview_tab/`, `src/markdown_/`, `src/html_/`, `src/pdf/`, `src/docx/` |
+| `preview.md` | `src/desktop/preview_tab/`, `src/preview_context/`, `src/markdown_/`, `src/html_/`, `src/pdf/`, `src/docx/` |
 | `git-diffs.md` | `src/desktop/diff_tab/`, `src/desktop/vcs_sidebar/`, `src/diff/`, `src/git/` |
-| `ai-tools.md` | `src/ai_tool/` (the registry and `main_window.py`'s tool registrations); per-tool approval behaviour in each `src/*_ai_tool/` module |
+| `ai-tools.md` | `src/ai_tool/` (the registry) and `src/ai_tool_setup/` (the tool registrations); per-tool approval behaviour in each `src/*_ai_tool/` module |
 | `searching.md` | `src/desktop/search_sidebar/`, `src/mindspace/mindspace_search_engine.py`, `mindspace_ignored_dirs.py`, `src/desktop/widgets/find_widget.py` |
 | `quick-switcher.md` | `src/desktop/quick_switcher/`, `src/desktop/palette.py` |
 | `attachments.md` | `src/desktop/conversation_tab/conversation_input.py`, attachment extraction for PDF/DOCX |
 | `forking-conversations.md` | `src/desktop/conversation_sidebar/` (folders, pinning, undo/redo), `src/conversation_dag/`, ADR-0019 |
 | `delegation.md` | `src/delegate_ai_tool/`, `src/conversation_dag/`, ADR-0011 |
 | `token-usage.md` | `src/desktop/usage_tab/`, `src/mindspace/mindspace_usage.py` |
-| `user-settings.md` | `src/desktop/user/`, `src/desktop/settings_dialog.py` (`_build_display_page`, `_build_file_access_page`, `_build_network_access_page`, `_build_ai_backends_page`), `src/filesystem_ai_tool/filesystem_access_settings.py`, `src/http_ai_tool/http_access_settings.py` |
+| `user-settings.md` | `src/user/`, `src/desktop/user/`, `src/desktop/settings_dialog.py` (`_build_display_page`, `_build_file_access_page`, `_build_network_access_page`, `_build_ai_backends_page`), `src/filesystem_ai_tool/filesystem_access_settings.py`, `src/http_ai_tool/http_access_settings.py` |
 | `mindspace-settings.md` | `src/mindspace/mindspace_settings.py`, `src/desktop/settings_dialog.py` (the `This Mindspace` pages) |
 | `conversation-settings.md` | `src/desktop/conversation_tab/conversation_settings_dialog.py`, `src/ai/ai_conversation_settings.py` |
 | `keyboard-shortcuts.md` | every `setShortcut` call in `src/desktop/main_window.py`, plus per-tab key handling |
@@ -54,7 +54,7 @@ three, in reverse.
 - **Settings pages and their contents.** `src/desktop/settings_dialog.py` builds them; a new
   `_build_*_page` method means a new section in `user-settings.md` or `mindspace-settings.md`.
 - **The tool table in `ai-tools.md` and `mindspace-settings.md`.** Both list the registered tools;
-  `main_window.py` registers them.
+  `src/ai_tool_setup/ai_tool_setup.py` registers them.
 - **Defaults.** Values such as the checkpoint interval, scrollback limit, and tab size are quoted in
   the manual; they come from `src/mindspace/mindspace_settings.py` and the `user_settings.py`
   dataclass.

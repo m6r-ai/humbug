@@ -4,7 +4,6 @@ import asyncio
 import os
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Any
 
 from ai import (
@@ -613,11 +612,9 @@ class DelegateAITool(AITool):
         Returns:
             Absolute path for the new transcript file.
         """
-        timestamp = datetime.now(timezone.utc)
-        title = "dAI-" + timestamp.strftime("%Y-%m-%d-%H-%M-%S-%f")[:23]
-        filename = os.path.join(self._mindspace.conversations_rel_path(), f"{title}.conv")
         self._mindspace.ensure_mindspace_dir(self._mindspace.conversations_rel_path())
-        return self._mindspace.get_absolute_path(filename)
+        _, path = self._mindspace.new_conversation_path(prefix="dAI-")
+        return path
 
     def _get_default_temperature(self) -> float | None:
         """
@@ -656,7 +653,7 @@ class DelegateAITool(AITool):
                 context_type="conversation",
                 path=child_transcript.path(),
                 title=title,
-                initial_model=child_transcript,
+                parameters={"transcript": child_transcript},
                 requester_id=parent_context_id or "",
             )
             self._context_ids[session_id] = context_id

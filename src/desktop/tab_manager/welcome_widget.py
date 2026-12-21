@@ -4,11 +4,12 @@ from PySide6.QtWidgets import QVBoxLayout, QLabel, QFrame, QWidget, QPushButton
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QPainter, QPaintEvent, QPixmap
 
+from user.user_settings import UserSettings
+
 from desktop.color_role import ColorRole
 from desktop.drop_payload import DropPayload, read_drop_payload
 from desktop.style_manager import StyleManager
 from desktop.language.language_manager import LanguageManager
-from desktop.user.user_settings import UserSettings
 from desktop.widgets.gradient_label import GradientBorderLabel, GradientLabel
 from version import CURRENT_VERSION
 

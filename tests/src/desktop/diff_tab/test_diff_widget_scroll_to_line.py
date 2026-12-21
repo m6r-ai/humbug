@@ -1,6 +1,7 @@
 """Tests for scrolling a diff view to a working-tree line."""
 
-from desktop.diff_tab.diff_row import DiffRow, DiffRowType, DiffViewMode
+from diff_context.diff_row import DiffRow, DiffRowType, DiffViewMode
+
 from desktop.diff_tab.diff_widget import DiffWidget
 
 

@@ -3,15 +3,13 @@
 import asyncio
 import logging
 
-from PySide6.QtCore import QObject, QTimer, Signal
-
-from desktop.mindspace.mindspace_manager import MindspaceManager
+from mindspace.mindspace import Mindspace
 from mindspace.mindspace_tree_scanner import TreeSnapshot
 
 
-class MindspaceChangePoller(QObject):
+class MindspaceChangePoller:
     """
-    Takes a checkpoint on a timer, keeping the walk off the Qt main thread.
+    Takes a checkpoint on a timer, keeping the walk off the event loop's thread.
 
     A checkpoint has two halves that must not share a thread.  Walking the tree is
     blocking I/O and runs on the executor, on the same terms as the VCS poller.  The
@@ -26,35 +24,23 @@ class MindspaceChangePoller(QObject):
     way gets a slower cadence instead of a permanent load, and the guarantee shortens
     to match rather than the interface stalling.
 
-    One instance, because there is one open mindspace and one journal.
+    One instance per mindspace model, because there is one open mindspace and one
+    journal.
     """
 
-    checkpoint_taken = Signal()
-
-    _instance = None
     _logger = logging.getLogger("MindspaceChangePoller")
 
-    def __new__(cls) -> 'MindspaceChangePoller':
-        """Create or return the singleton instance."""
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
+    def __init__(self, mindspace: Mindspace) -> None:
+        """
+        Initialise the poller.
 
-        return cls._instance
-
-    def __init__(self) -> None:
-        """Initialise the poller if not already done."""
-        if hasattr(self, '_initialized'):
-            return
-
-        super().__init__()
-        self._initialized = True
-
-        self._mindspace_manager = MindspaceManager()
+        Args:
+            mindspace: The mindspace whose tree is checkpointed while it is open.
+        """
+        self._mindspace = mindspace
         self._running = False
         self._in_flight = False
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self._on_trigger)
+        self._timer: asyncio.TimerHandle | None = None
 
     def start(self) -> None:
         """Begin checkpointing the open mindspace, taking one immediately."""
@@ -65,11 +51,7 @@ class MindspaceChangePoller(QObject):
     def stop(self) -> None:
         """Stop checkpointing, leaving any walk already dispatched to finish."""
         self._running = False
-        self._timer.stop()
-
-    def is_running(self) -> bool:
-        """Return True if checkpoints are being taken."""
-        return self._running
+        self._cancel_timer()
 
     def trigger(self) -> None:
         """
@@ -93,23 +75,34 @@ class MindspaceChangePoller(QObject):
 
         self._on_trigger()
 
+    def _cancel_timer(self) -> None:
+        """Cancel the pending scheduled checkpoint, if there is one."""
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
     def _schedule(self) -> None:
         """Arm the timer for the next checkpoint, at the configured interval."""
         if not self._running:
             return
 
-        mindspace = self._mindspace_manager.mindspace()
         interval = 5.0
-        if mindspace.has_mindspace():
-            watcher = mindspace.change_watcher()
+        if self._mindspace.has_mindspace():
+            watcher = self._mindspace.change_watcher()
             interval = watcher.interval_seconds()
 
-        self._timer.start(max(1, int(interval * 1000)))
+        self._cancel_timer()
+        delay_ms = max(1, int(interval * 1000))
+        self._timer = asyncio.get_event_loop().call_later(delay_ms / 1000, self._on_timer)
+
+    def _on_timer(self) -> None:
+        """Take the checkpoint the timer was armed for."""
+        self._timer = None
+        self._on_trigger()
 
     def _on_trigger(self) -> None:
         """Dispatch a checkpoint to the event loop if one is not already running."""
-        mindspace = self._mindspace_manager.mindspace()
-        if not self._running or not mindspace.has_mindspace() or self._in_flight:
+        if not self._running or not self._mindspace.has_mindspace() or self._in_flight:
             return
 
         self._in_flight = True
@@ -118,7 +111,7 @@ class MindspaceChangePoller(QObject):
 
     async def _run_checkpoint(self) -> None:
         """Walk on the executor, then record on the main thread."""
-        mindspace = self._mindspace_manager.mindspace()
+        mindspace = self._mindspace
         if not mindspace.has_mindspace():
             self._in_flight = False
             return
@@ -142,9 +135,6 @@ class MindspaceChangePoller(QObject):
 
         except Exception as e:
             self._logger.error("Failed to record a checkpoint: %s", e)
-
-        else:
-            self.checkpoint_taken.emit()
 
         finally:
             self._in_flight = False
